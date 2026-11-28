@@ -114,7 +114,7 @@ func TestIntegrationModelProposalsFromSubmitAndUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("初始化存储失败: %v", err)
 	}
-	demoSvc := demo.New(pool, q, files, storage.DefaultLimits(), 200<<20, 0, nil)
+	demoSvc := demo.New(pool, q, files, storage.DefaultLimits(), 200<<20, nil)
 	h := New(pool, q, idSvc, nil, demoSvc)
 	ctx := context.Background()
 
@@ -313,7 +313,7 @@ func TestIntegrationModelProposalsRejectsInvalidAndGenericEndpoint(t *testing.T)
 	if err != nil {
 		t.Fatalf("初始化存储失败: %v", err)
 	}
-	demoSvc := demo.New(pool, q, files, storage.DefaultLimits(), 200<<20, 0, nil)
+	demoSvc := demo.New(pool, q, files, storage.DefaultLimits(), 200<<20, nil)
 	h := New(pool, q, idSvc, nil, demoSvc)
 	ctx := context.Background()
 
@@ -400,7 +400,7 @@ func TestIntegrationModelProposalsUploadFailureCompensates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("初始化存储失败: %v", err)
 	}
-	demoSvc := demo.New(pool, q, failingPutStore{Store: local}, storage.DefaultLimits(), 200<<20, 0, nil)
+	demoSvc := demo.New(pool, q, failingPutStore{Store: local}, storage.DefaultLimits(), 200<<20, nil)
 	h := New(pool, q, idSvc, nil, demoSvc)
 	ctx := context.Background()
 
