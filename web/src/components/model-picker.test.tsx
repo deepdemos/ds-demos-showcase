@@ -1,25 +1,33 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { ModelPicker } from './model-picker';
+import { ModelPicker, serializeModelProposals, type ModelProposalDraft } from './model-picker';
 
-// 目录内容由用例控制：一条正常模型，外加「目录为空」那条分支要用的空数组。
 const catalog = vi.hoisted(() => ({
-  items: [{ slug: 'deepseek-chat', name: 'DeepSeek Chat', vendor: 'DeepSeek' }] as {
+  items: [
+    { slug: 'deepseek-chat', name: 'DeepSeek Chat', vendor: 'DeepSeek', aliases: ['ds-v3'] },
+  ] as {
     slug: string;
     name: string;
     vendor?: string;
+    aliases?: string[];
   }[],
 }));
 
+const searchUpstreamModelsMock = vi.hoisted(() => vi.fn());
+
 vi.mock('@/api', () => ({
   listModels: () => Promise.resolve({ status: 200, data: catalog }),
+  searchUpstreamModels: searchUpstreamModelsMock,
 }));
 
 function renderPicker(props: {
   value: string[];
   extra?: string[];
   onChange: (next: string[]) => void;
+  proposals?: ModelProposalDraft[];
+  onProposalsChange?: (next: ModelProposalDraft[]) => void;
 }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -29,17 +37,43 @@ function renderPicker(props: {
   );
 }
 
+/** 受控包装：便于验证连续添加多条提案与移除行为。 */
+function ControlledPicker({
+  initialSlugs = [],
+  onSlugs,
+  onProposals,
+}: {
+  initialSlugs?: string[];
+  onSlugs?: (next: string[]) => void;
+  onProposals?: (next: ModelProposalDraft[]) => void;
+}) {
+  const [slugs, setSlugs] = useState<string[]>(initialSlugs);
+  const [proposals, setProposals] = useState<ModelProposalDraft[]>([]);
+  return (
+    <ModelPicker
+      value={slugs}
+      onChange={(next) => {
+        setSlugs(next);
+        onSlugs?.(next);
+      }}
+      proposals={proposals}
+      onProposalsChange={(next) => {
+        setProposals(next);
+        onProposals?.(next);
+      }}
+    />
+  );
+}
+
 describe('ModelPicker', () => {
   beforeEach(() => {
-    catalog.items = [{ slug: 'deepseek-chat', name: 'DeepSeek Chat', vendor: 'DeepSeek' }];
+    catalog.items = [
+      { slug: 'deepseek-chat', name: 'DeepSeek Chat', vendor: 'DeepSeek', aliases: ['ds-v3'] },
+    ];
+    searchUpstreamModelsMock.mockReset();
+    searchUpstreamModelsMock.mockResolvedValue({ status: 200, data: { items: [] } });
   });
 
-  /**
-   * 作品上带着目录外的 slug（已退役 / 已合并 / 还没核验）时，它必须仍然显示出来。
-   *
-   * 不显示的话，作者既看不到也删不掉；保存一次就被悄悄清掉，而他什么都没改。
-   * 这条同时钉住「能取消」：取消后提交的声明里不再有它。
-   */
   test('目录外的声明仍显示且可取消', async () => {
     const onChange = vi.fn();
     renderPicker({ value: ['deepseek-chat', 'retired-model'], extra: ['retired-model'], onChange });
@@ -52,19 +86,225 @@ describe('ModelPicker', () => {
     expect(onChange).toHaveBeenCalledWith(['deepseek-chat']);
   });
 
-  /**
-   * 目录为空是合法的（主数据还没导入）：此时没有可选项，也不该给手填入口。
-   *
-   * 2026-11-06 曾有一版手填入口，2026-11-17 撤掉（#296 → #465）。这条按结构断言
-   * 「没有文本框」，而不是按某个 aria 名——换个 label 就能绕过的断言不算判据。
-   */
-  test('目录为空时不给手填入口', async () => {
+  test('未启用提案模式且目录为空时不给手填入口', async () => {
     catalog.items = [];
     const onChange = vi.fn();
     renderPicker({ value: [], onChange });
 
     expect(await screen.findByText('模型目录还没有内容，暂时无法声明模型。')).toBeTruthy();
     expect(screen.queryAllByRole('textbox')).toEqual([]);
-    expect(screen.queryByRole('button', { name: '添加' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '加入收录提案' })).toBeNull();
+  });
+
+  test('三层顺序：同名模型站内层排在上游层之前，已收录上游条目归入站内层不重复出现在上游层', async () => {
+    searchUpstreamModelsMock.mockResolvedValue({
+      status: 200,
+      data: {
+        items: [
+          // 已被站内 active 模型认领（slug 非空）：必须归入站内层，绝不出现在上游层。
+          {
+            source: 'models.dev',
+            providerId: 'deepseek',
+            providerName: 'DeepSeek',
+            externalId: 'deepseek-chat',
+            name: 'DeepSeek Chat',
+            canonicalId: 'deepseek/deepseek-chat',
+            upstreamStatus: '',
+            slug: 'deepseek-chat',
+          },
+          // 已被站内非 active 模型认领（slug 非空但不在 active 目录）：同样提升至站内层，不出现在上游层。
+          {
+            source: 'models.dev',
+            providerId: 'deepseek',
+            providerName: 'DeepSeek',
+            externalId: 'deepseek-cand',
+            name: 'DeepSeek Candidate',
+            canonicalId: 'deepseek/deepseek-cand',
+            upstreamStatus: '',
+            slug: 'deepseek-cand',
+          },
+          // 未收录且与站内同名（slug === null）：留在上游层，排在站内层之后。
+          {
+            source: 'models.dev',
+            providerId: 'openrouter',
+            providerName: 'OpenRouter',
+            externalId: 'deepseek/deepseek-chat:free',
+            name: 'DeepSeek Chat',
+            canonicalId: 'deepseek/deepseek-chat',
+            upstreamStatus: '',
+            slug: null,
+          },
+          // 未收录新型号（slug === null）：留在上游层可点选申请收录。
+          {
+            source: 'models.dev',
+            providerId: 'deepseek',
+            providerName: 'DeepSeek',
+            externalId: 'deepseek-v4',
+            name: 'DeepSeek V4',
+            canonicalId: 'deepseek/deepseek-v4',
+            upstreamStatus: '',
+            slug: null,
+          },
+        ],
+      },
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <ControlledPicker />
+      </QueryClientProvider>,
+    );
+
+    const searchInput = await screen.findByLabelText(/搜索模型/);
+    fireEvent.change(searchInput, { target: { value: 'DeepSeek' } });
+
+    await waitFor(() => expect(searchUpstreamModelsMock).toHaveBeenCalledWith({ q: 'DeepSeek' }));
+    expect(await screen.findByText('DeepSeek V4')).toBeInTheDocument();
+
+    const siteLayer = container.querySelector('[data-layer="site"]') as HTMLElement;
+    const upstreamLayer = container.querySelector('[data-layer="upstream"]') as HTMLElement;
+    expect(siteLayer).toBeTruthy();
+    expect(upstreamLayer).toBeTruthy();
+
+    // DOM 顺序：站内层严格位于上游层之前。
+    expect(
+      siteLayer.compareDocumentPosition(upstreamLayer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // 站内层同时包含原有 active 模型与被提升的已收录上游条目。
+    expect(within(siteLayer).getByLabelText('DeepSeek Chat（DeepSeek）')).toBeInTheDocument();
+    expect(
+      within(siteLayer).getByLabelText('DeepSeek Candidate（deepseek-cand · 已收录）'),
+    ).toBeInTheDocument();
+
+    // 上游层只含 slug === null 的条目，绝不出现已收录的 deepseek-chat 或 deepseek-cand。
+    expect(within(upstreamLayer).queryByText(/deepseek-cand/)).toBeNull();
+    expect(within(upstreamLayer).queryByText('DeepSeek · deepseek-chat')).toBeNull();
+    expect(within(upstreamLayer).getByText(/deepseek\/deepseek-chat:free/)).toBeInTheDocument();
+    expect(within(upstreamLayer).getByText('DeepSeek V4')).toBeInTheDocument();
+  });
+
+  test('支持同时添加上游条目与手填条目、IME 组合态回车不误触发、重复名字拦截与移除', async () => {
+    searchUpstreamModelsMock.mockResolvedValue({
+      status: 200,
+      data: {
+        items: [
+          {
+            source: 'models.dev',
+            providerId: 'deepseek',
+            providerName: 'DeepSeek',
+            externalId: 'deepseek-v4',
+            name: 'DeepSeek V4',
+            canonicalId: 'deepseek/deepseek-v4',
+            upstreamStatus: '',
+            slug: null,
+          },
+        ],
+      },
+    });
+
+    const latestProposals = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ControlledPicker onProposals={latestProposals} />
+      </QueryClientProvider>,
+    );
+
+    const searchInput = await screen.findByLabelText(/搜索模型/);
+    fireEvent.change(searchInput, { target: { value: 'DeepSeek V4' } });
+
+    const upstreamBtn = await screen.findByRole('button', { name: '申请收录 DeepSeek V4' });
+    fireEvent.click(upstreamBtn);
+
+    expect(latestProposals).toHaveBeenLastCalledWith([
+      {
+        name: 'DeepSeek V4',
+        vendor: 'DeepSeek',
+        source: 'models.dev',
+        providerId: 'deepseek',
+        externalId: 'deepseek-v4',
+      },
+    ]);
+
+    // 手填第二个模型：IME 组合态（keyCode 229）按回车不得提前加入。
+    const manualName = screen.getByLabelText('模型名称');
+    const manualVendor = screen.getByLabelText('厂商（可选）');
+    fireEvent.change(manualName, { target: { value: 'Private-LLM-X' } });
+    fireEvent.change(manualVendor, { target: { value: '自研团队' } });
+    fireEvent.keyDown(manualName, { key: 'Enter', keyCode: 229 });
+    expect(latestProposals).toHaveBeenCalledTimes(1);
+
+    // 正常点击加入收录提案：队列里应有两条。
+    fireEvent.click(screen.getByRole('button', { name: '加入收录提案' }));
+    expect(latestProposals).toHaveBeenLastCalledWith([
+      {
+        name: 'DeepSeek V4',
+        vendor: 'DeepSeek',
+        source: 'models.dev',
+        providerId: 'deepseek',
+        externalId: 'deepseek-v4',
+      },
+      { name: 'Private-LLM-X', vendor: '自研团队' },
+    ]);
+
+    // 重复规范化名字会被拦截并提示，不产生重复项。
+    fireEvent.change(manualName, { target: { value: '  private-llm-x  ' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入收录提案' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/已在本次待提交的收录提案中/);
+    expect(latestProposals).toHaveBeenCalledTimes(2);
+
+    // 移除其中一条后，只剩另一条。
+    fireEvent.click(screen.getByRole('button', { name: '移除 DeepSeek V4' }));
+    expect(latestProposals).toHaveBeenLastCalledWith([
+      { name: 'Private-LLM-X', vendor: '自研团队' },
+    ]);
+  });
+
+  test('serializeModelProposals 规整空白、按规范名去重并省略空可选字段', () => {
+    const out = serializeModelProposals([
+      {
+        name: '  DeepSeek   V4 ',
+        vendor: ' DeepSeek ',
+        providerId: 'deepseek',
+        externalId: 'deepseek-v4',
+      },
+      { name: 'deepseek v4' }, // 重复规范名
+      { name: '   ' }, // 空白跳过
+      { name: 'Solo Model', vendor: '  ' },
+    ]);
+    expect(out.map((s) => JSON.parse(s))).toEqual([
+      {
+        name: 'DeepSeek   V4',
+        vendor: 'DeepSeek',
+        source: 'models.dev',
+        providerId: 'deepseek',
+        externalId: 'deepseek-v4',
+      },
+      { name: 'Solo Model' },
+    ]);
+  });
+
+  test('站内目录为空或上游搜索失败时，仍支持手填申请收录不挡投稿', async () => {
+    catalog.items = [];
+    searchUpstreamModelsMock.mockResolvedValue({ status: 503, data: { code: 'unavailable' } });
+
+    const latestProposals = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ControlledPicker onProposals={latestProposals} />
+      </QueryClientProvider>,
+    );
+
+    const searchInput = await screen.findByLabelText(/搜索模型/);
+    fireEvent.change(searchInput, { target: { value: 'NewModel' } });
+
+    expect(await screen.findByText(/上游目录暂时不可用/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '直接申请收录「NewModel」' }));
+    expect(latestProposals).toHaveBeenLastCalledWith([{ name: 'NewModel' }]);
   });
 });
