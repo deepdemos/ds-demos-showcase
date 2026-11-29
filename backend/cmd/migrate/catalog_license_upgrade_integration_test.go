@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// 真实升级：0043 旧库存在空 raw_json 与旧同步指纹，0044 必须安全执行并触发自愈。
+// 真实升级：0043 旧库存在空 raw_json 与旧同步指纹，许可证迁移（现 0045）必须安全执行并触发自愈。
 func TestIntegrationCatalogLicenseUpgradeWithExistingRows(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -62,7 +62,7 @@ func TestIntegrationCatalogLicenseUpgradeWithExistingRows(t *testing.T) {
 		VALUES ('models.dev', 'ok', repeat('a',64)), ('other', 'ok', 'keep')`); err != nil {
 		t.Fatalf("写入升级前存量行失败: %v", err)
 	}
-	copySQLFilesThrough(t, "../../../db/migrations", migrationDir, 44)
+	copySQLFilesThrough(t, "../../../db/migrations", migrationDir, 45)
 	applyUp(ctx, conn, schemaDir, migrationDir)
 
 	for _, tc := range []struct{ provider, want string }{
