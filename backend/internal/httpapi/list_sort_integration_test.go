@@ -152,15 +152,6 @@ func TestIntegrationListDemosSortRandomStable(t *testing.T) {
 		t.Fatalf("首屏覆盖 %d 件，想要 5 件：%v", len(seen), first)
 	}
 
-	firstKeys := make([]string, len(first))
-	for i, slug := range first {
-		if err := pool.QueryRow(context.Background(),
-			"SELECT md5(d.slug || ':' || '42') FROM demos d WHERE d.slug = $1", slug).
-			Scan(&firstKeys[i]); err != nil {
-			t.Fatalf("读取 %s 的初始排序键失败: %v", slug, err)
-		}
-	}
-
 	// 同 seed 再请求一次：顺序必须逐位相同（否则翻页必然重复或漏项）。
 	again := ownSlugs(t, listSlugs(t, h, "?sort=random&seed=42"), made)
 	for i := range first {
@@ -168,32 +159,51 @@ func TestIntegrationListDemosSortRandomStable(t *testing.T) {
 			t.Fatalf("同一 seed 两次顺序不同：%v vs %v", first, again)
 		}
 	}
+	assertRandomSeedOrder(t, h, pool, made, "42")
 
-	// 换 seed 要真的进入 md5 排序键，而不是要求两组随机排列必不相同。
-	// 五件作品有 1/120 概率恰好同序；CI 曾在 seed=42 与 seed=7 撞上这种情况。
+	// 不要求两个 seed 的排列必不同（五件作品有 1/120 合法同序概率）；
+	// 两个端点请求都必须分别按各自 seed 的 md5 键与 id 倒序决胜排序。
+	assertRandomSeedOrder(t, h, pool, made, "7")
+}
+
+func assertRandomSeedOrder(t *testing.T, h *Handler, pool *pgxpool.Pool, own map[string]bool, seed string) {
+	t.Helper()
 	rows, err := pool.Query(context.Background(), `
-		SELECT d.slug, md5(d.slug || ':' || '42'), md5(d.slug || ':' || '7')
-		FROM demos d JOIN unnest($1::text[]) AS own(slug) ON own.slug = d.slug`, first)
+		SELECT d.slug FROM demos d
+		JOIN unnest($1::text[]) AS own(slug) ON own.slug = d.slug
+		ORDER BY md5(d.slug || ':' || $2), d.id DESC`, mapKeys(own), seed)
 	if err != nil {
-		t.Fatalf("读取随机排序键失败: %v", err)
+		t.Fatalf("计算 seed=%s 的期望顺序失败: %v", seed, err)
 	}
 	defer rows.Close()
-	keys := map[string][2]string{}
+	var want []string
 	for rows.Next() {
-		var slug, a, b string
-		if err := rows.Scan(&slug, &a, &b); err != nil {
-			t.Fatalf("解析随机排序键失败: %v", err)
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			t.Fatalf("读取期望顺序失败: %v", err)
 		}
-		keys[slug] = [2]string{a, b}
+		want = append(want, slug)
 	}
 	if err := rows.Err(); err != nil {
-		t.Fatalf("读取随机排序键失败: %v", err)
+		t.Fatalf("遍历期望顺序失败: %v", err)
 	}
-	for i, slug := range first {
-		if keys[slug][0] != firstKeys[i] || keys[slug][1] == firstKeys[i] {
-			t.Fatalf("seed=7 未改变 %s 的排序键: %v", slug, keys[slug])
+	got := ownSlugs(t, listSlugs(t, h, "?sort=random&seed="+seed), own)
+	if len(got) != len(want) {
+		t.Fatalf("seed=%s 条数=%d，想要 %d", seed, len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("seed=%s 顺序=%v，想要按该 seed 的键排序 %v", seed, got, want)
 		}
 	}
+}
+
+func mapKeys(own map[string]bool) []string {
+	keys := make([]string, 0, len(own))
+	for slug := range own {
+		keys = append(keys, slug)
+	}
+	return keys
 }
 
 // resetPublished 把库里所有公开作品清掉（共享测试库，前序用例会留数据）。
