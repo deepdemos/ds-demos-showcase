@@ -13,13 +13,19 @@ import (
 
 func TestIntegrationPublishedModelCountSurvivesRevisionReview(t *testing.T) {
 	h, idSvc, pool := newModelTestHandler(t)
-	insertModel(t, pool, "it-model-review-count", "复审计数模型", "active")
+	ctx := t.Context()
+	tag := uniq()
+	modelA := "it-review-a-" + tag
+	modelB := "it-review-b-" + tag
+	insertModel(t, pool, modelA, "复审旧模型 "+tag, "active")
+	insertModel(t, pool, modelB, "复审新模型 "+tag, "active")
 	author, sid := registerVerified(t, pool, idSvc, identity.RegisterInput{
 		Email: "it-model-rc@example.com", Password: "modelcount1234",
 		Username: "it-model-rc", DisplayName: "复审计数作者",
 	})
 	t.Cleanup(func() { cleanupAuthor(t, pool, author.Sub) })
-	rec := submitHTMLWithModels(t, h, sid, "复审期仍公开-"+uniq(), "<!doctype html><p>old</p>", []string{"it-model-review-count"})
+	title := "复审期仍公开-" + tag
+	rec := submitHTMLWithModels(t, h, sid, title, "<!doctype html><p>old</p>", []string{modelA})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("投稿 = %d，想要 201；响应体：%s", rec.Code, rec.Body.String())
 	}
@@ -29,78 +35,108 @@ func TestIntegrationPublishedModelCountSurvivesRevisionReview(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("解析投稿回执失败: %v", err)
 	}
-	var current int64
-	if err := pool.QueryRow(t.Context(), "SELECT current_revision_id FROM demos WHERE slug = $1", created.Slug).
-		Scan(&current); err != nil {
-		t.Fatalf("读取首次待审版本失败: %v", err)
+
+	// 首次待审既没有对外版本，也不能因 current_revision_id 存在就提前公开。
+	var demoID int64
+	if err := pool.QueryRow(ctx, "SELECT id FROM demos WHERE slug=$1", created.Slug).Scan(&demoID); err != nil {
+		t.Fatalf("读取作品 id 失败: %v", err)
 	}
 	var visible int
-	if err := pool.QueryRow(t.Context(), `
-		SELECT count(*) FROM demo_public_demos WHERE demo_id = $1`, current).Scan(&visible); err != nil {
+	if err := pool.QueryRow(ctx,
+		"SELECT count(*) FROM demo_public_demos WHERE demo_id=$1", demoID).Scan(&visible); err != nil {
 		t.Fatalf("读取首次待审公开性失败: %v", err)
 	}
 	if visible != 0 {
-		t.Fatal("首次待审版本不能因已有指针提前公开")
+		t.Fatal("首次待审作品不能进入公开集合")
 	}
-	// 先经服务层审核通过并发布，再产生新的待审核 revision。
+	if rec := getDetailFrom(t, h, created.Slug, "", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("首次待审匿名详情 = %d，想要 404", rec.Code)
+	}
+
 	adminSid := mkAdmin(t, pool, idSvc, "review-count")
-	admin, err := idSvc.Me(t.Context(), adminSid)
+	admin, err := idSvc.Me(ctx, adminSid)
 	if err != nil {
 		t.Fatalf("读取审核员身份失败: %v", err)
 	}
 	actor := demo.Actor{AccountID: admin.ID, UserID: admin.UserID, Role: admin.Role}
-	if _, err := h.demos.Review(t.Context(), actor,
+	if _, err := h.demos.Review(ctx, actor,
 		demo.ReviewInput{Slug: created.Slug, Approve: true}); err != nil {
 		t.Fatalf("首次审核通过失败: %v", err)
 	}
-	if _, err := h.demos.Publish(t.Context(), actor,
+	if _, err := h.demos.Publish(ctx, actor,
 		demo.PublishInput{Slug: created.Slug, Channel: "deep", Visibility: "listed"}); err != nil {
 		t.Fatalf("首次发布失败: %v", err)
 	}
 	var published int64
-	if err := pool.QueryRow(t.Context(),
-		"SELECT current_revision_id, published_revision_id FROM demos WHERE slug = $1", created.Slug).
-		Scan(&current, &published); err != nil {
-		t.Fatalf("读取已发布版本失败: %v", err)
-	}
-	// 真实更新必须新建 revision；不能只把同一个 revision 标成 pending 来模拟复审。
-	if _, err := pool.Exec(t.Context(), `
-		INSERT INTO demo_revisions (demo_id, rev_no, demo_type, source, entry_path)
-		SELECT d.id, r.rev_no + 1, r.demo_type, r.source, r.entry_path
-		FROM demos d JOIN demo_revisions r ON r.id = d.current_revision_id WHERE d.slug = $1`, created.Slug); err != nil {
-		t.Fatalf("准备复审版本失败: %v", err)
-	}
-	if _, err := pool.Exec(t.Context(), `
-		UPDATE demos SET current_revision_id = (
-			SELECT r.id FROM demo_revisions r WHERE r.demo_id = demos.id ORDER BY rev_no DESC LIMIT 1
-		), moderation_state = 'pending' WHERE slug = $1`, created.Slug); err != nil {
-		t.Fatalf("模拟复审失败: %v", err)
-	}
-	var currentAfter int64
-	if err := pool.QueryRow(t.Context(),
-		"SELECT current_revision_id, published_revision_id FROM demos WHERE slug = $1", created.Slug).
-		Scan(&currentAfter, &published); err != nil {
-		t.Fatalf("读取复审版本失败: %v", err)
-	}
-	if currentAfter == published {
-		t.Fatalf("新 revision 应与已发布版本分离，二者都是 %d", currentAfter)
+	if err := pool.QueryRow(ctx,
+		"SELECT published_revision_id FROM demos WHERE slug=$1", created.Slug).Scan(&published); err != nil {
+		t.Fatalf("读取首次发布版本失败: %v", err)
 	}
 
-	rec = httptest.NewRecorder()
-	h.GetModel(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models/it-model-review-count", nil), "it-model-review-count")
-	var page api.ModelProfile
-	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
-		t.Fatalf("模型页响应不是合法 JSON: %v", err)
+	// 真实改稿：新 revision 改挂模型 B，旧版仍对外服务 A。
+	if _, err := h.demos.Update(ctx, demo.UpdateInput{
+		Slug: created.Slug, AuthorID: author.UserID, Title: title + "（新稿）",
+		Description: "复审新稿", DemoType: "web", ModelSlugs: []string{modelB},
+	}); err != nil {
+		t.Fatalf("真实改稿失败: %v", err)
 	}
-	if rec.Code != http.StatusOK || page.Site.DemoCount != 1 {
-		var modelState string
-		if err := pool.QueryRow(t.Context(), `
-			SELECT d.slug || ' public=' || count(p.demo_id) || ' links=' ||
-				(SELECT count(*) FROM demo_revision_models rm WHERE rm.revision_id = d.published_revision_id)
-			FROM demos d LEFT JOIN demo_public_demos p ON p.demo_id = d.id
-			WHERE d.slug = $1 GROUP BY d.slug, d.published_revision_id`, created.Slug).Scan(&modelState); err != nil {
-			t.Logf("读取复审现场失败: %v", err)
+	var current int64
+	if err := pool.QueryRow(ctx, `SELECT current_revision_id, moderation_state
+		FROM demos WHERE slug=$1`, created.Slug).Scan(&current, new(string)); err != nil {
+		t.Fatalf("读取复审版本失败: %v", err)
+	}
+	if current == published {
+		t.Fatal("改稿后当前 revision 与已发布版本仍相同")
+	}
+
+	assertPublicState(t, h, created.Slug, modelA, modelB, true)
+	if _, err := h.demos.Review(ctx, actor,
+		demo.ReviewInput{Slug: created.Slug, Approve: true}); err != nil {
+		t.Fatalf("复审通过失败: %v", err)
+	}
+	var switched bool
+	if err := pool.QueryRow(ctx,
+		"SELECT published_revision_id = current_revision_id FROM demos WHERE slug=$1", created.Slug).
+		Scan(&switched); err != nil || !switched {
+		t.Fatalf("复审通过未切换对外版本: switched=%v err=%v", switched, err)
+	}
+	assertPublicState(t, h, created.Slug, modelB, modelA, true)
+}
+
+// 匿名详情、模型页、作品筛选必须同源：old 为当前对外模型，pending 为未发布新模型。
+func assertPublicState(t *testing.T, h *Handler, slug, old, pending string, wantOld bool) {
+	t.Helper()
+	if !wantOld {
+		t.Fatal("断言模式无效")
+	}
+	detailRec := getDetailFrom(t, h, slug, "", "")
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("匿名详情 = %d，想要 200；body=%s", detailRec.Code, detailRec.Body.String())
+	}
+	detail := decodeDetail(t, detailRec)
+	if len(detail.Models) != 1 || detail.Models[0].Slug != old {
+		t.Fatalf("匿名详情模型 = %+v，想要 %s", detail.Models, old)
+	}
+	for _, tc := range []struct {
+		model string
+		count int
+		want  bool
+	}{{old, 1, true}, {pending, 0, false}} {
+		rec := httptest.NewRecorder()
+		h.GetModel(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models/"+tc.model, nil), tc.model)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("模型页 %s = %d", tc.model, rec.Code)
 		}
-		t.Fatalf("复审期应继续统计已发布旧版，状态=%d，计数=%d，slug=%q，现场=%s，响应=%s", rec.Code, page.Site.DemoCount, created.Slug, modelState, rec.Body.String())
+		var page api.ModelProfile
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+			t.Fatalf("解析模型页失败: %v", err)
+		}
+		if page.Site.DemoCount != tc.count {
+			t.Fatalf("模型页 %s 计数 = %d，想要 %d", tc.model, page.Site.DemoCount, tc.count)
+		}
+		got := ownSlugs(t, listSlugs(t, h, "?model="+tc.model), map[string]bool{slug: true})
+		if (len(got) == 1) != tc.want {
+			t.Fatalf("公开筛选 %s = %v，作品存在应为 %v", tc.model, got, tc.want)
+		}
 	}
 }
