@@ -148,6 +148,7 @@ func Parse(raw []byte) ([]Entry, error) {
 				CostOut:                  m.Cost.Output,
 				ReleaseDate:              Date(m.ReleaseDate),
 				Knowledge:                m.Knowledge,
+				License:                  m.License,
 				OpenWeights:              boolInt(m.OpenWeights),
 				ModelType:                m.ModelType,
 				UpstreamState:            m.Status,

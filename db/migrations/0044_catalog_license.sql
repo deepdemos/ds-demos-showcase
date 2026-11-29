@@ -8,3 +8,6 @@ UPDATE model_catalog_items
    SET license = NULLIF(btrim(raw_json::jsonb ->> 'license'), '')
  WHERE license IS NULL
    AND raw_json::jsonb ? 'license';
+
+-- 旧版 raw_json 可能已裁掉 license；即使上游字节没变，也必须重新解析一次才能自愈。
+UPDATE model_source_sync SET payload_hash = NULL WHERE source = 'models.dev';

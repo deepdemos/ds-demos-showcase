@@ -819,6 +819,7 @@ ON CONFLICT (source, provider_id, external_id) DO UPDATE SET
     cost_out                   = EXCLUDED.cost_out,
     release_date               = EXCLUDED.release_date,
     knowledge_cutoff           = EXCLUDED.knowledge_cutoff,
+    license                    = EXCLUDED.license,
     open_weights               = EXCLUDED.open_weights,
     model_type                 = EXCLUDED.model_type,
     upstream_status            = EXCLUDED.upstream_status,

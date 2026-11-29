@@ -3,10 +3,15 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/model"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/platform/catalog"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
 func TestIntegrationModelImportPersistsSelectedLicense(t *testing.T) {
@@ -14,12 +19,42 @@ func TestIntegrationModelImportPersistsSelectedLicense(t *testing.T) {
 	ctx := t.Context()
 	providerID := "it-license-" + uniq()
 	const externalID = "catalog-license"
-	putCatalogItem(t, pool, providerID, externalID, "IT Catalog License", nil)
-	if _, err := pool.Exec(ctx,
-		"UPDATE model_catalog_items SET license = 'Apache-2.0' WHERE provider_id = $1 AND external_id = $2",
-		providerID, externalID); err != nil {
-		t.Fatalf("准备许可证失败: %v", err)
+	raw := fmt.Sprintf(`{%q:{"id":%q,"name":"IT Provider","models":{%q:{
+		"id":%q,"name":"IT Catalog License","license":"Apache-2.0",
+		"future":{"enabled":true}}}}}`, providerID, providerID, externalID, externalID)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(raw))
+	}))
+	t.Cleanup(server.Close)
+	syncer := model.New(pool, store.New(pool), catalog.NewFetcher(server.URL, nil), nil)
+	if result, err := syncer.Sync(ctx); err != nil || result.Skipped {
+		t.Fatalf("首次同步失败: %+v err=%v", result, err)
 	}
+
+	// 升级前快照可能裁掉 license 与未知字段；0044 使旧指纹失效后，同字节也必须重解析。
+	if _, err := pool.Exec(ctx, `UPDATE model_catalog_items SET license=NULL,
+		raw_json=jsonb_build_object('id', external_id)
+		WHERE provider_id=$1 AND external_id=$2`, providerID, externalID); err != nil {
+		t.Fatalf("构造升级前快照失败: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		"UPDATE model_source_sync SET payload_hash=NULL WHERE source='models.dev'"); err != nil {
+		t.Fatalf("模拟迁移指纹失效失败: %v", err)
+	}
+	if result, err := syncer.Sync(ctx); err != nil || result.Skipped {
+		t.Fatalf("相同字节的升级同步不应跳过: %+v err=%v", result, err)
+	}
+	var mirrorLicense, future string
+	if err := pool.QueryRow(ctx, `SELECT license,
+		jsonb_extract_path_text(raw_json::jsonb, 'future', 'enabled')
+		FROM model_catalog_items WHERE provider_id=$1 AND external_id=$2`,
+		providerID, externalID).Scan(&mirrorLicense, &future); err != nil {
+		t.Fatalf("读取同步后的镜像失败: %v", err)
+	}
+	if mirrorLicense != "Apache-2.0" || future != "true" {
+		t.Fatalf("升级同步未恢复原始字段: license=%q future=%q", mirrorLicense, future)
+	}
+
 	t.Cleanup(func() {
 		if _, err := pool.Exec(context.Background(),
 			"DELETE FROM models WHERE name = 'IT Catalog License'"); err != nil {
@@ -27,7 +62,6 @@ func TestIntegrationModelImportPersistsSelectedLicense(t *testing.T) {
 		}
 	})
 	sid := mkAdmin(t, pool, idSvc, "license")
-
 	body := `{"source":"models.dev","providerId":"` + providerID +
 		`","externalId":"` + externalID + `","fields":["license"]}`
 	rec := postJSONWithSession(t, h, "/api/v1/admin/models/import/apply", sid, body)
