@@ -104,10 +104,13 @@ func (q *Queries) GetNotificationReadAt(ctx context.Context, arg GetNotification
 
 const insertNotification = `-- name: InsertNotification :exec
 INSERT INTO notifications (
-    account_id, kind, object_type, object_key, object_title, payload
+    account_id, kind, object_type, object_key, object_title, demo_slug, demo_title, payload
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6::jsonb
+    $1, $2, $3, $4, $5,
+    CASE WHEN $3 = 'demo' THEN $4 ELSE NULL END,
+    CASE WHEN $3 = 'demo' THEN $5 ELSE NULL END,
+    $6::jsonb
 )
 `
 
@@ -124,7 +127,7 @@ type InsertNotificationParams struct {
 //
 // 对象用「类型 + 键 + 快照标题」写，不存外键（NTF-007）。作品类事件把 slug 与标题写进
 // object_key / object_title；模型与提案同理，库结构不要求「每条通知都得挂一件作品」
-// （旧列 demo_slug / demo_title 已由迁移 0042 删除）。
+// 兼容期内作品通知继续双写 demo_slug / demo_title，供滚动发布与回滚的旧实例读取。
 func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) error {
 	_, err := q.db.Exec(ctx, insertNotification,
 		arg.AccountID,
@@ -184,7 +187,7 @@ type ListNotificationsRow struct {
 //	· 非作品（model / proposal）：**不套**作品可见性——它们的读取入口由各自域决定，
 //	  当前过渡口径是「对象键在就算可访问」；各域的判据落地时在这里加分支。
 //
-// 对象快照只读 object_type / object_key / object_title 三列；旧的作品列已在迁移 0042 删除。
+// 新实例只读对象快照三列；旧的作品列仅用于兼容滚动发布与回滚。
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error) {
 	rows, err := q.db.Query(ctx, listNotifications, arg.AccountID, arg.RowOffset, arg.RowLimit)
 	if err != nil {
