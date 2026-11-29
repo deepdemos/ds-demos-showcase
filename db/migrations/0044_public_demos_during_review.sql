@@ -1,4 +1,4 @@
--- 0045：编辑 / 回滚进入复审时，已审核的对外版本继续公开。
+-- 0044：编辑 / 回滚进入复审时，已审核的对外版本继续公开。
 --
 -- current_revision_id 回到 pending 不等于 published_revision_id 已失效。
 -- 首次投稿待审没有 published_revision_id，不能因指针相同就提前公开。
