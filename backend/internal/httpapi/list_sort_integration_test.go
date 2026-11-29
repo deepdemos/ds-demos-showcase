@@ -152,6 +152,15 @@ func TestIntegrationListDemosSortRandomStable(t *testing.T) {
 		t.Fatalf("首屏覆盖 %d 件，想要 5 件：%v", len(seen), first)
 	}
 
+	firstKeys := make([]string, len(first))
+	for i, slug := range first {
+		if err := pool.QueryRow(context.Background(),
+			"SELECT md5(d.slug || ':' || '42') FROM demos d WHERE d.slug = $1", slug).
+			Scan(&firstKeys[i]); err != nil {
+			t.Fatalf("读取 %s 的初始排序键失败: %v", slug, err)
+		}
+	}
+
 	// 同 seed 再请求一次：顺序必须逐位相同（否则翻页必然重复或漏项）。
 	again := ownSlugs(t, listSlugs(t, h, "?sort=random&seed=42"), made)
 	for i := range first {
@@ -160,17 +169,30 @@ func TestIntegrationListDemosSortRandomStable(t *testing.T) {
 		}
 	}
 
-	// 换 seed 应该换顺序（5 件作品、两个种子恰好的概率极低）。
-	other := ownSlugs(t, listSlugs(t, h, "?sort=random&seed=7"), made)
-	same := true
-	for i := range first {
-		if first[i] != other[i] {
-			same = false
-			break
-		}
+	// 换 seed 要真的进入 md5 排序键，而不是要求两组随机排列必不相同。
+	// 五件作品有 1/120 概率恰好同序；CI 曾在 seed=42 与 seed=7 撞上这种情况。
+	rows, err := pool.Query(context.Background(), `
+		SELECT d.slug, md5(d.slug || ':' || '42'), md5(d.slug || ':' || '7')
+		FROM demos d JOIN unnest($1::text[]) AS own(slug) ON own.slug = d.slug`, first)
+	if err != nil {
+		t.Fatalf("读取随机排序键失败: %v", err)
 	}
-	if same {
-		t.Fatalf("换 seed 顺序没变（seed=42 与 seed=7 都是 %v）——随机序没生效", first)
+	defer rows.Close()
+	keys := map[string][2]string{}
+	for rows.Next() {
+		var slug, a, b string
+		if err := rows.Scan(&slug, &a, &b); err != nil {
+			t.Fatalf("解析随机排序键失败: %v", err)
+		}
+		keys[slug] = [2]string{a, b}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("读取随机排序键失败: %v", err)
+	}
+	for i, slug := range first {
+		if keys[slug][0] != firstKeys[i] || keys[slug][1] == firstKeys[i] {
+			t.Fatalf("seed=7 未改变 %s 的排序键: %v", slug, keys[slug])
+		}
 	}
 }
 
