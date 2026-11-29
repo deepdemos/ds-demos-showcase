@@ -171,7 +171,7 @@ func assertRandomSeedOrder(t *testing.T, h *Handler, pool *pgxpool.Pool, own map
 	rows, err := pool.Query(context.Background(), `
 		SELECT d.slug FROM demos d
 		JOIN unnest($1::text[]) AS own(slug) ON own.slug = d.slug
-		ORDER BY md5(d.slug || ':' || $2), d.id DESC`, mapKeys(own), seed)
+		ORDER BY md5(d.slug || ':' || $2), d.created_at DESC, d.id DESC`, mapKeys(own), seed)
 	if err != nil {
 		t.Fatalf("计算 seed=%s 的期望顺序失败: %v", seed, err)
 	}
