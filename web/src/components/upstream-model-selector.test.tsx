@@ -76,6 +76,34 @@ test('点选条目把整行交给调用方', async () => {
   expect(onSelect.mock.calls[0][0]).toMatchObject({
     providerId: 'deepseek',
     externalId: 'deepseek-v4',
+    canonicalId: 'deepseek/deepseek-v4',
     slug: 'deepseek-v4',
+  });
+});
+
+test('默认列表不含深链目标时按 provider 与 externalId 精确恢复', async () => {
+  const onSelect = vi.fn();
+  vi.mocked(searchUpstreamModels).mockImplementation(
+    async (params) =>
+      ({
+        status: 200,
+        data: { items: params?.providerId === 'deepseek' ? [claimed] : [] },
+      }) as never,
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <UpstreamModelSelector
+        q=""
+        selectedRef="deepseek/deepseek-v4"
+        onSearch={() => {}}
+        onSelect={onSelect}
+      />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(onSelect).toHaveBeenCalledWith(claimed));
+  expect(vi.mocked(searchUpstreamModels)).toHaveBeenCalledWith({
+    externalId: 'deepseek-v4',
+    providerId: 'deepseek',
   });
 });

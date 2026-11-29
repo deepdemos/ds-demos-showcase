@@ -73,6 +73,7 @@ const statusOk = {
 
 const previewCreate = {
   mode: 'create',
+  canonicalId: 'deepseek/deepseek-v4.1-flash',
   fields: [
     {
       field: 'name',
@@ -234,20 +235,23 @@ test('点选目录条目会拉差异并显示上游值', async () => {
 test('人工写过的字段不可勾，并写明原因', async () => {
   renderPage('/admin/models?ref=deepseek/deepseek-flash');
   await waitFor(() => expect(screen.getByText(/人工写过：同步不覆盖人工内容/)).toBeTruthy());
-  const box = screen.getByRole('checkbox', { name: '选择 description' }) as HTMLInputElement;
+  const box = (await screen.findByRole('checkbox', {
+    name: '选择 description',
+  })) as HTMLInputElement;
   expect(box.disabled).toBe(true);
 });
 
 // 加入清单 → 批量导入 → 逐条结果。三段里断一段，这条路就走不完。
 test('加入待导入后能批量提交并看到逐条结果', async () => {
   renderPage('/admin/models?ref=deepseek/deepseek-flash');
-  await waitFor(() => expect(screen.getByText('加入待导入')).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('button', { name: '加入待导入' })).toBeEnabled());
   screen.getByText('加入待导入').click();
   await waitFor(() => expect(screen.getByText('批量导入')).toBeTruthy());
   screen.getByText('批量导入').click();
   await waitFor(() => expect(vi.mocked(applyModelImportBatch)).toHaveBeenCalled());
   const body = vi.mocked(applyModelImportBatch).mock.calls[0][0];
   expect(body.items[0].providerId).toBe('deepseek');
+  expect(body.items[0].canonicalId).toBe('deepseek/deepseek-v4.1-flash');
   expect(body.items[0].fields).toEqual(['name', 'contextWindow']);
   await waitFor(() => expect(screen.getByText(/成功 1 条/)).toBeTruthy());
 });
@@ -304,6 +308,30 @@ test('目录读取失败时给出重试', async () => {
   renderPage();
   await waitFor(() => expect(screen.getByText('目录读取失败')).toBeTruthy());
   expect(screen.getByText('重试')).toBeTruthy();
+});
+
+test('深链回查失败时 preview 进入可重试的错误终态', async () => {
+  vi.mocked(searchUpstreamModels).mockImplementation(async (params) =>
+    params?.externalId
+      ? ({ status: 503 } as never)
+      : ({ status: 200, data: { items: [] } } as never),
+  );
+  vi.mocked(previewModelImport).mockResolvedValue({ status: 503 } as never);
+  renderPage('/admin/models?ref=deepseek/deepseek-flash');
+  expect(await screen.findByText('差异读取失败')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+});
+
+test('深链条目已删除时明确提示并允许重试', async () => {
+  vi.mocked(searchUpstreamModels).mockImplementation(async (params) =>
+    params?.externalId
+      ? ({ status: 200, data: { items: [] } } as never)
+      : ({ status: 200, data: { items: [] } } as never),
+  );
+  vi.mocked(previewModelImport).mockResolvedValue({ status: 404 } as never);
+  renderPage('/admin/models?ref=deepseek/deepseek-flash');
+  expect(await screen.findByText('目录里已经没有这条了，重新同步一次再看')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
 });
 
 // #596：筛选与分页参数进 URL，刷新可复原，切换状态自动回第一页。

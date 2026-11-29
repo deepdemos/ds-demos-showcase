@@ -115,6 +115,17 @@ export function ProposalsPage() {
                     #{proposal.id} · {proposal.kind} · {proposal.source} ·{' '}
                     {STATUS_LABEL[proposal.status] ?? proposal.status}
                   </p>
+                  {proposal.sourceDemo ? (
+                    <p className="m-0 mt-1 text-xs text-gray-600">
+                      来源作品：
+                      <Link
+                        className="underline underline-offset-2"
+                        to={`/demos/${encodeURIComponent(proposal.sourceDemo.slug)}`}
+                      >
+                        {proposal.sourceDemo.title || proposal.sourceDemo.slug}
+                      </Link>
+                    </p>
+                  ) : null}
                 </div>
                 <span className="text-xs text-gray-500">
                   {new Date(proposal.createdAt).toLocaleDateString('zh-CN')}

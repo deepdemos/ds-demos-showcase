@@ -1,20 +1,27 @@
 import { useQuery } from '@tanstack/react-query';
-import { listModels, type Model } from '@/api';
-import { Button, Checkbox } from '@/components/ui';
+import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { listModels, searchUpstreamModels, type Model, type UpstreamModel } from '@/api';
+import { Button, Checkbox, Input } from '@/components/ui';
+import { ModelProposalPanel } from './model-proposal-panel';
+import {
+  MAX_MODEL_PROPOSALS,
+  MAX_PROPOSAL_NAME_LEN,
+  MAX_PROPOSAL_VENDOR_LEN,
+  normalizeModelProposalName,
+  partitionModelLayers,
+  serializeModelProposals,
+  type ModelProposalDraft,
+} from './model-proposals';
 
-// 模型声明是「作者自己说用了哪些模型」。目录来自后端 `GET /api/v1/models`，
-// 不写死在前端：写死一份就要在新增模型时发一次前端版本，而且那份迟早与库里不一致。
-//
-// 目录就是可声明范围
-//
-// 2026-11-06 曾有过「目录里没有也能手填，服务端解析不到就建一条 candidate」，
-// 2026-11-17 撤掉（#296 → 撤销见 #465）。理由不是「灰测模型不该能声明」，
-// 而是那条路把模型表变成了任何登录用户都能写的表：脏名字只能靠人工归并消化，
-// 而归并端点至今没有；需求 MODEL-001~021 里也没有「作者可以造模型名」这一条。
-// 灰测模型要能声明，走的是「申请收录 → 管理员审核进目录」，不是让作者现编一个。
-//
-// 只把 `active` 的放进勾选列表：目录端点默认返回全部状态（候选 / 未核验 / 已退役），
-// 那是给目录页用的。这里让人从已确认的模型里挑，候选与已退役不该混在选择题里。
+export { normalizeModelProposalName, serializeModelProposals, type ModelProposalDraft };
+
+// 投稿 / 编辑页的三层模型选择器（#590）：
+// ① 站内已有模型（最高优先级，含已收录上游条目提升，直接勾选声明进 modelSlugs）；
+// ② 上游有、站内没有的条目（slug === null，点选加入 modelProposals）；
+// ③ 手填模型（前两层都没有时可手填名称与可选厂商，加入 modelProposals）。
+
+const SEARCH_DEBOUNCE_MS = 250;
+
 async function fetchModels(): Promise<Model[]> {
   const response = await listModels({ status: 'active' });
   if (response.status === 200) return response.data.items;
@@ -22,24 +29,61 @@ async function fetchModels(): Promise<Model[]> {
 }
 
 export type ModelPickerProps = {
-  /** 已选中的模型 slug。 */
+  /** 已选中的模型 slug（提交到 modelSlugs）。 */
   value: string[];
   onChange: (next: string[]) => void;
+  /** 拟随作品一起提交的「收录模型」提案；不传 onProposalsChange 时退化为仅选站内模型。 */
+  proposals?: ModelProposalDraft[];
+  onProposalsChange?: (next: ModelProposalDraft[]) => void;
   disabled?: boolean;
-  /**
-   * 作品上已有、但不在可选目录里的 slug（已退役 / 已合并 / 还没核验）。
-   *
-   * 不给它的话，预填时这些 slug 既不在勾选列表里、也不在 value 里，
-   * 保存一次就被悄悄清掉——作者看不出发生过什么。
-   */
+  /** 作品上已有、但不在可选目录里的 slug（已退役 / 已合并 / 还没核验）。 */
   extra?: string[];
 };
 
-export function ModelPicker({ value, onChange, disabled, extra = [] }: ModelPickerProps) {
+export function ModelPicker({
+  value,
+  onChange,
+  proposals = [],
+  onProposalsChange,
+  disabled,
+  extra = [],
+}: ModelPickerProps) {
+  const canPropose = typeof onProposalsChange === 'function';
+  const searchId = useId();
+  const searchHelpId = useId();
+
+  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [proposalNotice, setProposalNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed === '') {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(trimmed), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
   const { data, isPending, isError, refetch, isFetching } = useQuery({
     queryKey: ['models'],
     queryFn: fetchModels,
     staleTime: 5 * 60 * 1000,
+  });
+
+  const upstream = useQuery({
+    queryKey: ['models', 'upstream', debouncedQuery],
+    queryFn: async (): Promise<UpstreamModel[]> => {
+      const response = await searchUpstreamModels({ q: debouncedQuery });
+      if (response.status !== 200) {
+        throw new Error(`上游目录读取失败（HTTP ${response.status}）`);
+      }
+      return response.data.items;
+    },
+    enabled: canPropose && debouncedQuery.length > 0,
+    staleTime: 60 * 1000,
+    retry: false,
   });
 
   const toggle = (slug: string, checked: boolean) => {
@@ -48,7 +92,78 @@ export function ModelPicker({ value, onChange, disabled, extra = [] }: ModelPick
     );
   };
 
-  if (isPending) {
+  const siteModels = useMemo(() => data ?? [], [data]);
+  const trimmedQuery = query.trim();
+  const { layerOneSite, layerOneElevated, layerTwoUpstream } = useMemo(
+    () =>
+      partitionModelLayers(
+        siteModels,
+        debouncedQuery.length > 0 ? (upstream.data ?? []) : [],
+        trimmedQuery,
+      ),
+    [siteModels, debouncedQuery, upstream.data, trimmedQuery],
+  );
+
+  const proposalNorms = useMemo(
+    () => new Set(proposals.map((p) => normalizeModelProposalName(p.name))),
+    [proposals],
+  );
+
+  const addProposal = (draft: ModelProposalDraft): boolean => {
+    if (!onProposalsChange) return false;
+    const name = draft.name.trim();
+    if (name === '') {
+      setProposalNotice('请填写要申请收录的模型名称');
+      return false;
+    }
+    if ([...name].length > MAX_PROPOSAL_NAME_LEN) {
+      setProposalNotice(`模型名称最长 ${MAX_PROPOSAL_NAME_LEN} 个字`);
+      return false;
+    }
+    const vendor = draft.vendor?.trim();
+    if (vendor && [...vendor].length > MAX_PROPOSAL_VENDOR_LEN) {
+      setProposalNotice(`厂商名最长 ${MAX_PROPOSAL_VENDOR_LEN} 个字`);
+      return false;
+    }
+    const norm = normalizeModelProposalName(name);
+    if (proposalNorms.has(norm)) {
+      setProposalNotice(`「${name}」已在本次待提交的收录提案中`);
+      return false;
+    }
+    if (proposals.length >= MAX_MODEL_PROPOSALS) {
+      setProposalNotice(`单次提交最多同时提出 ${MAX_MODEL_PROPOSALS} 条收录提案`);
+      return false;
+    }
+    setProposalNotice(null);
+    onProposalsChange([
+      ...proposals,
+      {
+        name,
+        ...(vendor ? { vendor } : {}),
+        ...(draft.providerId && draft.externalId
+          ? {
+              source: draft.source || 'models.dev',
+              providerId: draft.providerId,
+              externalId: draft.externalId,
+            }
+          : {}),
+      },
+    ]);
+    return true;
+  };
+
+  const removeProposal = (normToRemove: string) => {
+    if (!onProposalsChange) return;
+    setProposalNotice(null);
+    onProposalsChange(proposals.filter((p) => normalizeModelProposalName(p.name) !== normToRemove));
+  };
+
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // 防止在搜索模型框按回车意外触发表单整页提交。
+    if (event.key === 'Enter') event.preventDefault();
+  };
+
+  if (isPending && !canPropose) {
     return (
       <div className="flex flex-col gap-1 text-sm">
         <span>模型声明（可留空）</span>
@@ -57,9 +172,23 @@ export function ModelPicker({ value, onChange, disabled, extra = [] }: ModelPick
     );
   }
 
-  // 目录读不到时**不挡投稿**：声明是可选项，读不到就当作这次不声明。
-  // 挡住的代价是作者上传一个大包之后才发现提交不了。
-  if (isError || !data) {
+  if (
+    !canPropose &&
+    !isError &&
+    data &&
+    data.length === 0 &&
+    value.length === 0 &&
+    extra.length === 0
+  ) {
+    return (
+      <div className="flex flex-col gap-1 text-sm">
+        <span>模型声明（可留空）</span>
+        <span className="text-xs text-gray-500">模型目录还没有内容，暂时无法声明模型。</span>
+      </div>
+    );
+  }
+
+  if (!canPropose && (isError || !data)) {
     return (
       <div className="flex flex-col gap-1 text-sm">
         <span>模型声明（可留空）</span>
@@ -76,67 +205,147 @@ export function ModelPicker({ value, onChange, disabled, extra = [] }: ModelPick
     );
   }
 
-  // 目录为空是合法的：主数据还没导入。此时没有可选项，也不给手填入口。
-  if (data.length === 0 && value.length === 0 && extra.length === 0) {
-    return (
-      <div className="flex flex-col gap-1 text-sm">
-        <span>模型声明（可留空）</span>
-        <span className="text-xs text-gray-500">模型目录还没有内容，暂时无法声明模型。</span>
-      </div>
-    );
-  }
-
-  const known = new Set(data.map((m) => m.slug));
-  // 目录里没有、但作品上带着的：仍要显示出来，否则作者既看不到也删不掉。
-  // 含早先手填留下的名字：它们不在可选目录里，但仍是可勾选的——取消即从声明里去掉，
-  // 勾回来就重新提交（服务端仍能解析这些 slug，只是不再新建）。
-  const orphans = [...new Set([...extra, ...value])].filter((s) => !known.has(s));
+  const catalogReady = !isPending && !isError && data !== undefined;
+  const known = new Set(siteModels.map((m) => m.slug));
+  const elevatedSlugs = new Set(layerOneElevated.map((e) => e.slug));
+  const orphans = catalogReady
+    ? [...new Set([...extra, ...value])].filter((s) => !known.has(s) && !elevatedSlugs.has(s))
+    : [];
 
   return (
-    <fieldset className="flex flex-col gap-2 text-sm">
-      <legend className="mb-1">模型声明（可留空，可多选）</legend>
+    <fieldset className="flex flex-col gap-3 rounded-lg border border-gray-200 p-3 text-sm">
+      <legend className="px-1">模型声明（可留空，可多选）</legend>
       <span className="text-xs text-gray-500">
-        勾选目录里的模型。这是作者自己的声明，不是平台核验过的结论。
+        {canPropose
+          ? '先从站内已有模型勾选声明；搜不到时可从上游目录或手动提交收录提案（随本次作品一同提交，审核后进入候选）。'
+          : '勾选目录里的模型。这是作者自己的声明，不是平台核验过的结论。'}
       </span>
-      {data.length === 0 ? (
-        <span className="text-xs text-gray-500">模型目录还没有内容。</span>
-      ) : (
-        data.map((model) => (
-          <Checkbox
-            key={model.slug}
-            checked={value.includes(model.slug)}
-            onChange={(e) => toggle(model.slug, e.currentTarget.checked)}
-            disabled={disabled}
-            indeterminate={false}
-            label={model.vendor ? `${model.name}（${model.vendor}）` : model.name}
-          />
-        ))
-      )}
-      {orphans.length > 0 ? (
+
+      {canPropose ? (
         <div className="flex flex-col gap-1">
-          <span className="text-xs text-gray-600">
-            作品上还声明了这些模型，但当前可选目录里没有（可能已退役、已合并或还没核验）：
+          <label htmlFor={searchId} className="text-xs text-gray-700">
+            搜索模型（先匹配站内，再查上游目录）
+          </label>
+          <Input
+            id={searchId}
+            type="search"
+            fullWidth
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
+            placeholder="输入模型名、别名、slug 或厂商，例如 DeepSeek V4"
+            maxLength={100}
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="search"
+            aria-describedby={searchHelpId}
+            disabled={disabled}
+          />
+          <span id={searchHelpId} className="text-xs text-gray-500">
+            同名模型优先排在站内层；已收录的上游条目自动归入站内层。
           </span>
-          {orphans.map((slug) => (
-            <Checkbox
-              key={slug}
-              checked={value.includes(slug)}
-              onChange={(e) => toggle(slug, e.currentTarget.checked)}
-              disabled={disabled}
-              indeterminate={false}
-              label={`${slug}（不在可选目录中）`}
-            />
-          ))}
         </div>
       ) : null}
-      <span className="text-xs text-gray-500">
-        目录里没有的模型现在声明不了——需要先收录进目录，缺了哪一条可以告诉管理员。
-      </span>
+
+      {/* 第 ① 层：站内已有模型（始终位于上游层之前） */}
+      <div data-layer="site" className="flex flex-col gap-1.5">
+        {canPropose ? (
+          <span className="text-xs font-medium text-gray-700">站内已有模型</span>
+        ) : null}
+
+        {isPending ? (
+          <span className="text-xs text-gray-500">正在读取模型目录…</span>
+        ) : isError ? (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-gray-500">
+              站内模型目录暂时读不到，仍可搜索上游或手填收录提案，稍后也可在编辑页补充声明。
+            </span>
+            <SelectedList value={value} onRemove={(s) => toggle(s, false)} disabled={disabled} />
+            <span className="self-start">
+              <Button type="button" inline onClick={() => void refetch()} disabled={isFetching}>
+                {isFetching ? '重试中…' : '重试'}
+              </Button>
+            </span>
+          </div>
+        ) : layerOneSite.length === 0 && layerOneElevated.length === 0 ? (
+          <span className="text-xs text-gray-500">
+            {trimmedQuery ? `站内暂无匹配「${trimmedQuery}」的模型。` : '模型目录还没有内容。'}
+          </span>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {layerOneSite.map((model) => (
+              <Checkbox
+                key={model.slug}
+                checked={value.includes(model.slug)}
+                onChange={(e) => toggle(model.slug, e.currentTarget.checked)}
+                disabled={disabled}
+                indeterminate={false}
+                label={model.vendor ? `${model.name}（${model.vendor}）` : model.name}
+              />
+            ))}
+            {layerOneElevated.map((item) => (
+              <Checkbox
+                key={item.slug}
+                checked={value.includes(item.slug)}
+                onChange={(e) => toggle(item.slug, e.currentTarget.checked)}
+                disabled={disabled}
+                indeterminate={false}
+                label={`${item.name}（${item.slug} · 已收录）`}
+              />
+            ))}
+          </div>
+        )}
+
+        {catalogReady && trimmedQuery !== '' && value.length > 0 ? (
+          <div className="mt-1 flex flex-col gap-1">
+            <span className="text-xs text-gray-500">已勾选的站内模型（{value.length}）：</span>
+            <SelectedList value={value} onRemove={(s) => toggle(s, false)} disabled={disabled} />
+          </div>
+        ) : null}
+
+        {orphans.length > 0 ? (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-gray-600">
+              作品上还声明了这些模型，但当前可选目录里没有（可能已退役、已合并或还没核验）：
+            </span>
+            {orphans.map((slug) => (
+              <Checkbox
+                key={slug}
+                checked={value.includes(slug)}
+                onChange={(e) => toggle(slug, e.currentTarget.checked)}
+                disabled={disabled}
+                indeterminate={false}
+                label={`${slug}（不在可选目录中）`}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      {canPropose ? (
+        <ModelProposalPanel
+          trimmedQuery={trimmedQuery}
+          debouncedQuery={debouncedQuery}
+          upstream={upstream}
+          layerTwoUpstream={layerTwoUpstream}
+          proposals={proposals}
+          proposalNorms={proposalNorms}
+          proposalNotice={proposalNotice}
+          onClearNotice={() => setProposalNotice(null)}
+          onAddProposal={addProposal}
+          onRemoveProposal={removeProposal}
+          disabled={disabled}
+        />
+      ) : (
+        <span className="text-xs text-gray-500">
+          目录里没有的模型现在声明不了——需要先收录进目录，缺了哪一条可以告诉管理员。
+        </span>
+      )}
     </fieldset>
   );
 }
 
-/** SelectedList 用于目录读不到时仍要能看到「已经声明的有哪些」。 */
 function SelectedList({
   value,
   onRemove,
@@ -148,11 +357,17 @@ function SelectedList({
 }) {
   if (value.length === 0) return null;
   return (
-    <ul className="flex flex-col gap-1 text-xs">
+    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-xs">
       {value.map((ref) => (
         <li key={ref} className="flex items-center gap-2">
           <span>{ref}</span>
-          <Button type="button" inline onClick={() => onRemove(ref)} disabled={disabled}>
+          <Button
+            type="button"
+            inline
+            aria-label={`移除 ${ref}`}
+            onClick={() => onRemove(ref)}
+            disabled={disabled}
+          >
             移除
           </Button>
         </li>

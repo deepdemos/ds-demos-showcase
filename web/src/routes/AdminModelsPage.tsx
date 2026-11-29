@@ -189,6 +189,7 @@ export function AdminModelsPage() {
         page={page}
         onStatusChange={onStatusChange}
         onPageChange={onPageChange}
+        canConfirm={hasAnyPermission(me, ['model.govern'])}
       />
 
       {/* 上游目录里没有的私有模型只能手建。放在这一页是因为它是管理端唯一的模型入口；

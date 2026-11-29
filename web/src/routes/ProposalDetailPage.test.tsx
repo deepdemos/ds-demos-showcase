@@ -75,6 +75,24 @@ describe('ProposalDetailPage', () => {
     expect(screen.getByText(/new_prompt · user · 待处理/)).toBeInTheDocument();
     expect(screen.getByText(/一句话说明/)).toBeInTheDocument();
     expect(screen.getByText('通过（执行器未接入）')).toBeInTheDocument();
+    expect(screen.queryByText(/来源作品/)).toBeNull();
+  });
+
+  test('携带 sourceDemo 时显示来源作品链接', async () => {
+    vi.mocked(getAdminProposal).mockResolvedValue({
+      status: 200,
+      data: detail({
+        kind: 'new_model',
+        payload: { name: 'DeepSeek V4' },
+        sourceDemo: { slug: 'demo-starfield', title: '星空粒子' },
+      }),
+    } as never);
+
+    renderPage();
+
+    const link = await screen.findByRole('link', { name: '星空粒子' });
+    expect(link).toHaveAttribute('href', '/demos/demo-starfield');
+    expect(screen.getByText('（demo-starfield）')).toBeInTheDocument();
   });
 
   test('new_model 可以通过，并提示批准后只建候选模型', async () => {

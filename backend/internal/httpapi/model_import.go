@@ -363,12 +363,12 @@ func (h *Handler) previewImport(ctx context.Context, ref catalogRef) (api.ModelI
 		return api.ModelImportPreview{}, err
 	}
 
-	target, err := h.diffTarget(ctx, ref)
+	target, err := h.diffTarget(ctx, ref, item)
 	if err != nil {
 		return api.ModelImportPreview{}, err
 	}
 
-	out := api.ModelImportPreview{Mode: "create"}
+	out := api.ModelImportPreview{Mode: "create", CanonicalId: item.CanonicalID.String}
 	if target != nil {
 		// 已被认领：对方是 candidate / unverified 时提示可合并，但不是这条路能做的，
 		// 所以这里只把「是谁占着」说清楚（模型域 §4.7.4）。
@@ -397,16 +397,15 @@ func (h *Handler) catalogItem(ctx context.Context, ref catalogRef) (store.GetCat
 }
 
 // diffTarget 找这条上游条目认领到的本地模型（没有就是新建）。
-func (h *Handler) diffTarget(ctx context.Context, ref catalogRef) (*store.GetModelByIDRow, error) {
-	var canonical pgtype.Text
-	if ref.CanonicalID != "" {
-		canonical = pgtype.Text{String: ref.CanonicalID, Valid: true}
-	}
+func (h *Handler) diffTarget(ctx context.Context, ref catalogRef, item store.GetCatalogItemRow) (*store.GetModelByIDRow, error) {
+	// 镜像中的 canonical 才是权威；深链省略它时，preview 与 apply 也必须走同一匹配链。
+	canonical := item.CanonicalID
 	row, err := h.queries.GetModelDiffTarget(ctx, store.GetModelDiffTargetParams{
 		Authority:   ref.Source,
 		ProviderID:  ref.ProviderID,
 		ExternalID:  ref.ExternalID,
 		CanonicalID: canonical,
+		Name:        item.Name,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
