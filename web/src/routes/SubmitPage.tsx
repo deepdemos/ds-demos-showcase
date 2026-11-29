@@ -4,7 +4,11 @@ import { Link, Navigate } from 'react-router';
 import { Button, FileInput, Input, Select, Textarea } from '@/components/ui';
 import { Page } from '@/components/layout/page';
 import { ClassificationPicker } from '@/components/classification-picker';
-import { ModelPicker } from '@/components/model-picker';
+import {
+  ModelPicker,
+  serializeModelProposals,
+  type ModelProposalDraft,
+} from '@/components/model-picker';
 import { listDemoTypes, submitDemo, type DemoType, type Error as ApiError } from '@/api';
 import { useAuth } from '@/features/auth/AuthContext';
 
@@ -86,13 +90,14 @@ export function SubmitPage() {
   // 将来多一个「只收链接」的类型时这里不用改。
   const urlOnly = currentFormats.length === 1 && currentFormats[0] === 'url';
   const [modelSlugs, setModelSlugs] = useState<string[]>([]);
+  const [modelProposals, setModelProposals] = useState<ModelProposalDraft[]>([]);
   const [classificationSlugs, setClassificationSlugs] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [externalUrl, setExternalUrl] = useState('');
   const [fileError, setFileError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ slug: string } | null>(null);
+  const [done, setDone] = useState<{ slug: string; proposalCount: number } | null>(null);
 
   // 会话还在读时不判，避免刷新瞬间把已登录的人弹去登录页。
   // 已经交完稿的回执不受会话影响：会话过期时只是少一个「我的作品」入口，
@@ -128,6 +133,7 @@ export function SubmitPage() {
     setBusy(true);
     setError(null);
     try {
+      const serializedProposals = serializeModelProposals(modelProposals);
       const response = await submitDemo({
         title,
         description: description === '' ? undefined : description,
@@ -135,6 +141,7 @@ export function SubmitPage() {
         // 不传空数组：契约里 modelSlugs 可省略，空数组和不传在服务端是同一个语义
         // （整体替换），但省略能让请求体少一个字段、日志少一行噪音。
         ...(modelSlugs.length > 0 ? { modelSlugs: modelSlugs } : {}),
+        ...(serializedProposals.length > 0 ? { modelProposals: serializedProposals } : {}),
         // 分类同理：空数组与不传在服务端都是「没打分类」，省略少一个字段。
         ...(classificationSlugs.length > 0 ? { classificationSlugs: classificationSlugs } : {}),
         // 外链作品交地址，普通作品交文件：两者互斥，服务端两个都拒。
@@ -144,7 +151,10 @@ export function SubmitPage() {
       // 浏览器这一侧目前不发这个头，但重放一旦能发生，它就该被当成成功——
       // 否则用户会看到一条空的报错（后端对 200 的 body 是完整回执）。
       if (response.status === 201 || response.status === 200) {
-        setDone({ slug: response.data.slug });
+        setDone({
+          slug: response.data.slug,
+          proposalCount: response.data.modelProposalIds?.length ?? 0,
+        });
         return;
       }
       const body = response.data as ApiError;
@@ -159,7 +169,9 @@ export function SubmitPage() {
   };
 
   if (done) {
-    return <SubmitReceipt slug={done.slug} signedIn={me !== null} />;
+    return (
+      <SubmitReceipt slug={done.slug} signedIn={me !== null} proposalCount={done.proposalCount} />
+    );
   }
 
   return (
@@ -229,7 +241,13 @@ export function SubmitPage() {
           disabled={busy}
         />
 
-        <ModelPicker value={modelSlugs} onChange={setModelSlugs} disabled={busy} />
+        <ModelPicker
+          value={modelSlugs}
+          onChange={setModelSlugs}
+          proposals={modelProposals}
+          onProposalsChange={setModelProposals}
+          disabled={busy}
+        />
 
         {urlOnly ? (
           <label className="flex flex-col gap-1 text-sm">
@@ -288,12 +306,25 @@ export function SubmitPage() {
  * 作者这时最想看的是刚上传的内容本身。详情页对作者也开放（#462），但它给的是
  * 元信息与动态，不是作品的渲染结果——预览才是这个阶段的查看入口。
  */
-export function SubmitReceipt({ slug, signedIn }: { slug: string; signedIn: boolean }) {
+export function SubmitReceipt({
+  slug,
+  signedIn,
+  proposalCount = 0,
+}: {
+  slug: string;
+  signedIn: boolean;
+  proposalCount?: number;
+}) {
   return (
     <Page
       title="投稿已提交"
       description="作品处于待审核状态，审核通过并发布前，只有你自己能看到这件作品。"
     >
+      {proposalCount > 0 ? (
+        <p className="mt-4 text-sm text-gray-700">
+          同时提交了 {proposalCount} 条模型收录提案，待管理员审核通过后进入候选模型列表。
+        </p>
+      ) : null}
       <p className="mt-4 flex flex-wrap gap-3">
         <Link
           to={`/preview/${encodeURIComponent(slug)}/`}

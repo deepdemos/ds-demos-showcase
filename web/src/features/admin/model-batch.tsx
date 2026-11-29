@@ -41,6 +41,7 @@ export function ModelBatch({ queue, onRemove, onClear }: ModelBatchProps) {
           source: 'models.dev',
           providerId: q.ref.providerId,
           externalId: q.ref.externalId,
+          ...(q.ref.canonicalId ? { canonicalId: q.ref.canonicalId } : {}),
           ...(q.label ? { name: q.label } : {}),
           fields: q.fields,
         })),

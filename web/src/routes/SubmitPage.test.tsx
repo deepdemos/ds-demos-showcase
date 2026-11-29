@@ -51,11 +51,13 @@ const demoTypes = vi.hoisted(() => ({
 }));
 
 const listDemoTypesMock = vi.hoisted(() => vi.fn());
+const searchUpstreamModelsMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/api', () => ({
   submitDemo: vi.fn(),
   listDemoTypes: listDemoTypesMock,
   listModels: () => Promise.resolve({ status: 200, data: models }),
+  searchUpstreamModels: searchUpstreamModelsMock,
   listClassifications: () => Promise.resolve({ status: 200, data: classificationCatalog }),
 }));
 
@@ -92,6 +94,8 @@ beforeEach(() => {
   vi.mocked(submitDemo).mockReset();
   listDemoTypesMock.mockReset();
   listDemoTypesMock.mockResolvedValue({ status: 200, data: demoTypes });
+  searchUpstreamModelsMock.mockReset();
+  searchUpstreamModelsMock.mockResolvedValue({ status: 200, data: { items: [] } });
 });
 
 describe('SubmitPage', () => {
@@ -175,26 +179,81 @@ describe('SubmitPage', () => {
   });
 
   /**
-   * 模型声明只能从目录里挑：不再有「手填模型名」的入口。
-   *
-   * 2026-11-06 曾有一版手填入口（服务端解析不到就建 candidate），2026-11-17 撤掉
-   * （#296 → #465）。这条钉的是「入口真的没了」：只改服务端、留着输入框的话，
-   * 作者打完字提交才收到 400——撤销的代价被转给了作者。
+   * #590 三层选择器：未入库模型（上游条目 + 纯手填）进入 modelProposals 而不是 modelSlugs，
+   * 多个未入库模型各自序列化为一条提案，且回执提示新建的提案条数。
    */
-  test('模型声明没有手填入口', async () => {
+  test('未入库模型通过三层选择器提交进 modelProposals（可同时提多条）', async () => {
     auth.me = { sub: 'x', username: 'u', displayName: 'U' };
     auth.isLoading = false;
+    searchUpstreamModelsMock.mockResolvedValue({
+      status: 200,
+      data: {
+        items: [
+          {
+            source: 'models.dev',
+            providerId: 'deepseek',
+            providerName: 'DeepSeek',
+            externalId: 'deepseek-v4-preview',
+            name: 'DeepSeek V4 Preview',
+            canonicalId: 'deepseek/deepseek-v4-preview',
+            upstreamStatus: '',
+            slug: null,
+          },
+        ],
+      },
+    });
+    vi.mocked(submitDemo).mockResolvedValue({
+      status: 201,
+      data: {
+        slug: 'demo-p',
+        lifecycleState: 'draft',
+        moderationState: 'pending',
+        modelProposalIds: [11, 12],
+      },
+    } as never);
 
     renderAt('/submit');
+    fireEvent.change(screen.getByLabelText('标题'), { target: { value: '带新模型提案的作品' } });
+    pickFile();
 
-    // 等目录渲染出来，再按结构断言：模型声明这一组里只有复选框，没有任何文本输入框。
-    // 只断言「手填模型名」这个 aria 名不够——把 label 换个名字、或者用无 label 的
-    // <input type="text"> 把入口加回来，那种断言照样绿。
-    await screen.findByLabelText('DeepSeek Reasoner（DeepSeek）');
+    // 1. 勾选一个站内已有模型（仍走 modelSlugs）。
+    fireEvent.click(await screen.findByLabelText('DeepSeek Chat（DeepSeek）'));
+
+    // 2. 第 ② 层：搜索并添加上游未收录条目。
     const section = screen.getByRole('group', { name: '模型声明（可留空，可多选）' });
-    expect(within(section).queryAllByRole('textbox')).toEqual([]);
-    expect(within(section).queryByRole('button', { name: '添加' })).toBeNull();
-    expect(within(section).getAllByRole('checkbox').length).toBeGreaterThan(0);
+    fireEvent.change(within(section).getByLabelText(/搜索模型/), {
+      target: { value: 'DeepSeek V4' },
+    });
+    fireEvent.click(
+      await within(section).findByRole('button', { name: '申请收录 DeepSeek V4 Preview' }),
+    );
+
+    // 3. 第 ③ 层：再纯手填一个自研模型。
+    fireEvent.change(within(section).getByLabelText('模型名称'), {
+      target: { value: 'Custom-Lab-1B' },
+    });
+    fireEvent.change(within(section).getByLabelText('厂商（可选）'), {
+      target: { value: '某实验室' },
+    });
+    fireEvent.click(within(section).getByRole('button', { name: '加入收录提案' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '提交投稿' }));
+
+    await waitFor(() => expect(submitDemo).toHaveBeenCalled());
+    const [body] = vi.mocked(submitDemo).mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(body.modelSlugs).toEqual(['deepseek-chat']);
+    expect((body.modelProposals as string[]).map((s) => JSON.parse(s))).toEqual([
+      {
+        name: 'DeepSeek V4 Preview',
+        vendor: 'DeepSeek',
+        source: 'models.dev',
+        providerId: 'deepseek',
+        externalId: 'deepseek-v4-preview',
+      },
+      { name: 'Custom-Lab-1B', vendor: '某实验室' },
+    ]);
+
+    expect(await screen.findByText(/同时提交了 2 条模型收录提案/)).toBeInTheDocument();
   });
 
   /**
@@ -238,6 +297,7 @@ describe('SubmitPage', () => {
     await waitFor(() => expect(submitDemo).toHaveBeenCalled());
     const [body] = vi.mocked(submitDemo).mock.calls[0] as unknown as [Record<string, unknown>];
     expect(body.modelSlugs).toBeUndefined();
+    expect(body.modelProposals).toBeUndefined();
   });
 });
 

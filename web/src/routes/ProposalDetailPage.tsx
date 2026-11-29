@@ -162,6 +162,21 @@ export function ProposalDetailPage() {
         formatAt(data.createdAt)
       }
     >
+      {data.sourceDemo ? (
+        <p className="mt-4 text-sm text-gray-700">
+          来源作品：
+          <Link
+            className="underline underline-offset-2"
+            to={`/demos/${encodeURIComponent(data.sourceDemo.slug)}`}
+          >
+            {data.sourceDemo.title || data.sourceDemo.slug}
+          </Link>
+          {data.sourceDemo.title && data.sourceDemo.title !== data.sourceDemo.slug ? (
+            <span className="ml-1 text-xs text-gray-500">（{data.sourceDemo.slug}）</span>
+          ) : null}
+        </p>
+      ) : null}
+
       <h2 className="mt-6 text-lg font-semibold text-gray-900">内容</h2>
       <pre className="mt-2 overflow-x-auto rounded border border-gray-200 bg-gray-50 p-3 text-xs">
         {JSON.stringify(data.payload ?? {}, null, 2)}
