@@ -23,4 +23,8 @@ func TestParsePreservesUnknownSourceFields(t *testing.T) {
 	if got["future"] == nil || got["retries"] != float64(3) {
 		t.Fatalf("源 JSON 未知字段被裁剪：%s", entries[0].RawJSON)
 	}
+	want := `{"id":"deepseek-v3","name":"DeepSeek V3","license":"Apache-2.0","future":{"enabled":true},"retries":3}`
+	if entries[0].RawJSON != want {
+		t.Fatalf("原始片段不是字节级保留:\n%s\n想要:\n%s", entries[0].RawJSON, want)
+	}
 }

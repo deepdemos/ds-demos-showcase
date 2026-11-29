@@ -64,6 +64,25 @@ func TestIntegrationModelImportPersistsSelectedLicense(t *testing.T) {
 	sid := mkAdmin(t, pool, idSvc, "license")
 	body := `{"source":"models.dev","providerId":"` + providerID +
 		`","externalId":"` + externalID + `","fields":["license"]}`
+	previewBody := `{"source":"models.dev","providerId":"` + providerID +
+		`","externalId":"` + externalID + `"}`
+	previewRec := postJSONWithSession(t, h, "/api/v1/admin/models/import/preview", sid, previewBody)
+	if previewRec.Code != http.StatusOK {
+		t.Fatalf("预览许可证 = %d body=%s", previewRec.Code, previewRec.Body.String())
+	}
+	var preview struct{ Fields []api.ModelImportField }
+	if err := json.Unmarshal(previewRec.Body.Bytes(), &preview); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, field := range preview.Fields {
+		if field.Field == "license" && field.Upstream == "Apache-2.0" && field.Selectable {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("预览未给出可选许可证: %+v", preview.Fields)
+	}
 	rec := postJSONWithSession(t, h, "/api/v1/admin/models/import/apply", sid, body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("导入许可证 = %d，想要 200；响应体：%s", rec.Code, rec.Body.String())
