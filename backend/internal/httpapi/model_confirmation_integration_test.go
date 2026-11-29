@@ -48,7 +48,7 @@ func TestIntegrationConfirmModelCandidate(t *testing.T) {
 	h, idSvc, pool := newModelTestHandler(t)
 	h.WithPool(pool)
 	tag := uniq()
-	sid := mkAdmin(t, pool, idSvc, "conf-"+tag)
+	sid := mkAdmin(t, pool, idSvc, "conf-"+tag[:8])
 	slug := "it-conf-" + tag
 	seedConfirmationModel(t, pool, slug, "待确认模型 "+tag, "candidate")
 	actor, err := idSvc.Me(context.Background(), sid)
@@ -97,7 +97,7 @@ WHERE m.slug = $1`, slug).Scan(&audits, &specs, &offerings, &actorID, &before, &
 	}
 
 	author, authorSID := registerVerified(t, pool, idSvc, identity.RegisterInput{
-		Email: "it-conf-author-" + tag + "@example.com", Username: "it-conf-a-" + tag,
+		Email: "it-conf-author-" + tag + "@example.com", Username: "it-conf-a-" + tag[:8],
 		Password: "confirmationtest123", DisplayName: "确认测试作者",
 	})
 	t.Cleanup(func() { cleanupAuthor(t, pool, author.Sub) })
@@ -117,7 +117,7 @@ func TestIntegrationModelCandidateSuggestionsAndClaim(t *testing.T) {
 	h, idSvc, pool := newModelTestHandler(t)
 	h.WithPool(pool)
 	tag := uniq()
-	sid := mkAdmin(t, pool, idSvc, "sugg-"+tag)
+	sid := mkAdmin(t, pool, idSvc, "sugg-"+tag[:8])
 	candidate := "it-sugg-" + tag
 	owner := "it-sugg-owner-" + tag
 	provider := "it-official-" + tag
@@ -172,7 +172,7 @@ func TestIntegrationModelCandidateConfirmationPermissions(t *testing.T) {
 	slug := "it-conf-perm-" + tag
 	seedConfirmationModel(t, pool, slug, "候选权限 "+tag, "candidate")
 	account, sid := registerVerified(t, pool, idSvc, identity.RegisterInput{
-		Email: "it-conf-mod-" + tag + "@example.com", Username: "it-conf-m-" + tag,
+		Email: "it-conf-mod-" + tag + "@example.com", Username: "it-conf-m-" + tag[:8],
 		Password: "confirmationtest123", DisplayName: "提案审核员",
 	})
 	t.Cleanup(func() { cleanupAuthor(t, pool, account.Sub) })
@@ -194,7 +194,7 @@ func TestIntegrationModelCandidateConfirmationConcurrentClaim(t *testing.T) {
 	h, idSvc, pool := newModelTestHandler(t)
 	h.WithPool(pool)
 	tag := uniq()
-	sid := mkAdmin(t, pool, idSvc, "race-"+tag)
+	sid := mkAdmin(t, pool, idSvc, "race-"+tag[:8])
 	first, second := "it-race-a-"+tag, "it-race-b-"+tag
 	seedConfirmationModel(t, pool, first, "并发甲 "+tag, "candidate")
 	seedConfirmationModel(t, pool, second, "并发乙 "+tag, "candidate")

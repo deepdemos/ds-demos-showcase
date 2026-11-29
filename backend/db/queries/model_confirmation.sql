@@ -15,7 +15,8 @@ SELECT i.source,
        i.external_id,
        i.name,
        i.provider_name,
-       COALESCE(i.provider_id <> '' AND i.provider_id = i.vendor_slug, false)::bool AS official,
+       COALESCE(strpos(i.canonical_id, '/') > 1
+           AND i.provider_id = split_part(i.canonical_id, '/', 1), false)::bool AS official,
        COALESCE(owner.slug, '')::text AS owner_slug
 FROM model_catalog_items i
 CROSS JOIN needle
