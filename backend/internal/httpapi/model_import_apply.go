@@ -335,10 +335,6 @@ func (h *Handler) writeSelectedSpecs(
 		params.KnowledgeCutoff = item.KnowledgeCutoff
 		touchedSpec = true
 	}
-	if _, ok := selected["license"]; ok && values["license"] != "" {
-		params.License = pgtype.Text{String: values["license"], Valid: true}
-		touchedSpec = true
-	}
 	if _, ok := selected["openWeights"]; ok {
 		params.OpenWeights = item.OpenWeights
 		touchedSpec = true
