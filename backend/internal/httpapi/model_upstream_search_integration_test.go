@@ -243,13 +243,28 @@ func TestIntegrationUpstreamSearchFiltersByProvider(t *testing.T) {
 	externalID := strings.Repeat("x", 150) + tag
 	putCatalogItem(t, pool, "it-first-"+tag, externalID, "同名条目-"+tag, nil)
 	putCatalogItem(t, pool, "it-second-"+tag, externalID, "同名条目-"+tag, nil)
+	// 同 provider 下另有 20 条模糊命中；精确 externalId 仍必须取到目标。
+	for i := 0; i < 20; i++ {
+		putCatalogItem(t, pool, "it-second-"+tag, fmt.Sprintf("decoy-%02d-%s", i, tag),
+			"同名条目-"+tag, nil)
+	}
 
 	rec := httptest.NewRecorder()
 	h.SearchUpstreamModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models/upstream", nil),
-		api.SearchUpstreamModelsParams{ExternalId: &externalID, ProviderId: strPtr("it-second-" + tag)})
+		api.SearchUpstreamModelsParams{Q: strPtr("同名条目-" + tag), ExternalId: &externalID, ProviderId: strPtr("it-second-" + tag)})
 	got := decodeUpstreamSearch(t, rec)
 	if len(got.Items) != 1 || got.Items[0].ProviderId != "it-second-"+tag {
 		t.Fatalf("精确 provider 过滤失败: %+v", got.Items)
+	}
+}
+
+func TestIntegrationUpstreamSearchRejectsLongProvider(t *testing.T) {
+	h, _, _ := newModelTestHandler(t)
+	rec := httptest.NewRecorder()
+	h.SearchUpstreamModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models/upstream", nil),
+		api.SearchUpstreamModelsParams{ProviderId: strPtr(strings.Repeat("p", 129))})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("超长 providerId = %d，想要 400", rec.Code)
 	}
 }
 

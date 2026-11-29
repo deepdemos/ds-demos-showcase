@@ -182,7 +182,8 @@ func (h *Handler) applyImport(
 
 		// 认领：让「这条上游条目 ↔ 这个本地模型」成为事实。唯一键保证一条上游条目
 		// 只能被一个模型认领，所以重复导入是覆盖而不是新增。
-		canonical := item.CanonicalID
+		canonicalText := strings.TrimSpace(item.CanonicalID.String)
+		canonical := pgtype.Text{String: canonicalText, Valid: canonicalText != ""}
 		if err := q.UpsertModelOffering(ctx, store.UpsertModelOfferingParams{
 			ModelID:      modelID,
 			Authority:    ref.Source,

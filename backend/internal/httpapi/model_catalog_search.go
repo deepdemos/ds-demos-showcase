@@ -55,10 +55,18 @@ func (h *Handler) SearchUpstreamModels(w http.ResponseWriter, r *http.Request, p
 	var providerID pgtype.Text
 	if params.ProviderId != nil && strings.TrimSpace(*params.ProviderId) != "" {
 		providerID = pgtype.Text{String: strings.TrimSpace(*params.ProviderId), Valid: true}
+		if len([]rune(providerID.String)) > 128 {
+			writeError(w, http.StatusBadRequest, api.InvalidParam, "providerId 最长 128 个字")
+			return
+		}
 	}
 	var externalID pgtype.Text
 	if params.ExternalId != nil && strings.TrimSpace(*params.ExternalId) != "" {
 		externalID = pgtype.Text{String: strings.TrimSpace(*params.ExternalId), Valid: true}
+		if len([]rune(externalID.String)) > 256 {
+			writeError(w, http.StatusBadRequest, api.InvalidParam, "externalId 最长 256 个字")
+			return
+		}
 	}
 
 	// 长度按**用户输入**判定（上面那行），转义放在判定之后：转义会改变字符数，

@@ -159,7 +159,7 @@ func TestIntegrationModelImportEmptyCanonicalDoesNotClaim(t *testing.T) {
 	// 同一个镜像 externalId 连续覆盖 NULL 与空串，两种都不能误认到旧模型。
 	putCatalogItem(t, pool, providerID, "new", "No Match "+tag, map[string]any{"canonical": nil})
 	sid := mkAdmin(t, pool, idSvc, "ec-"+tag[:6])
-	for _, canonical := range []any{nil, ""} {
+	for _, canonical := range []any{nil, "", "   "} {
 		putCatalogItem(t, pool, providerID, "new", "No Match "+tag, map[string]any{"canonical": canonical})
 		rec := postJSONWithSession(t, h, "/api/v1/admin/models/import/preview", sid,
 			`{"providerId":"`+providerID+`","externalId":"new"}`)
