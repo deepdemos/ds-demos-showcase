@@ -392,9 +392,8 @@ type GetModelBySlugRow struct {
 // 三块独立取数：档案（model_specs）、站内表现（demo_models + demo_stats）、
 // 第三方基准（benchmark_*）。不合并成一个「总分」——三个口径的置信度差得远。
 //
-// 站内表现一律**按当前 revision**（G18）：`demo_models` 视图就是
-// `demos ⋈ demo_revision_models(current_revision_id)` 的投影。作者改稿换模型，
-// 归属立刻跟着变，即使线上展示的还是上一版。
+// 站内表现按**对外 revision**（G18）：公开模型页与公开作品详情必须同源。
+// 作者改稿只切 current_revision_id，未审核的新声明不应把作品从旧模型的公开页挪走。
 // ---------------------------------------------------------------------------
 // 模型页的主对象。字段面与 `ListModels` 逐字一致，只是按 slug 取。
 func (q *Queries) GetModelBySlug(ctx context.Context, slug string) (GetModelBySlugRow, error) {
@@ -985,7 +984,7 @@ SELECT d.slug,
        d.created_at,
        COALESCE(s.rating_avg, 0)::double precision AS rating_avg,
        COALESCE(s.rating_count, 0)::bigint AS rating_count
-  FROM demo_models dm
+  FROM demo_public_models dm
   JOIN demo_public_demos pd ON pd.demo_id = dm.demo_id
   JOIN demos d ON d.id = dm.demo_id
   LEFT JOIN demo_stats s ON s.demo_id = dm.demo_id
@@ -1045,7 +1044,7 @@ SELECT dm.provider_id,
            END,
            0
        )::double precision AS avg_rating
-  FROM demo_models dm
+  FROM demo_public_models dm
   JOIN demo_public_demos pd ON pd.demo_id = dm.demo_id
   LEFT JOIN demo_stats s ON s.demo_id = dm.demo_id
   LEFT JOIN providers p ON p.id = dm.provider_id
@@ -1403,7 +1402,7 @@ WITH site AS (
     SELECT COALESCE(SUM(s.rating_avg * s.rating_count), 0)::double precision AS wsum,
            COALESCE(SUM(s.rating_count), 0)::bigint AS votes,
            COUNT(DISTINCT dm.demo_id)::bigint AS demo_count
-      FROM demo_models dm
+      FROM demo_public_models dm
       JOIN demo_public_demos pd ON pd.demo_id = dm.demo_id
       LEFT JOIN demo_stats s ON s.demo_id = dm.demo_id
      WHERE dm.model_id = $1::bigint
@@ -1418,7 +1417,7 @@ global_avg AS (
 ),
 per_model AS (
     SELECT dm.model_id, COALESCE(SUM(s.rating_count), 0)::bigint AS votes
-      FROM demo_models dm
+      FROM demo_public_models dm
       JOIN demo_public_demos pd ON pd.demo_id = dm.demo_id
       LEFT JOIN demo_stats s ON s.demo_id = dm.demo_id
      GROUP BY dm.model_id

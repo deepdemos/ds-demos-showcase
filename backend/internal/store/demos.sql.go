@@ -226,7 +226,7 @@ WHERE d.published_revision_id IS NOT NULL
       OR EXISTS (
           SELECT 1 FROM demo_revision_models rm
           JOIN models m ON m.id = rm.model_id
-          WHERE rm.revision_id = d.current_revision_id
+          WHERE rm.revision_id = d.published_revision_id
             AND m.slug = ANY($5::text[])
       )
   )
@@ -1332,7 +1332,7 @@ WHERE d.published_revision_id IS NOT NULL
       OR EXISTS (
           SELECT 1 FROM demo_revision_models rm
           JOIN models m ON m.id = rm.model_id
-          WHERE rm.revision_id = d.current_revision_id
+          WHERE rm.revision_id = d.published_revision_id
             AND m.slug = ANY($5::text[])
       )
   )
@@ -1602,7 +1602,7 @@ SELECT d.id,
           WHERE dc.demo_id = d.id
             AND dc.classification_id IN (SELECT classification_id FROM seed_classes)) * 3
         + (SELECT count(*) FROM demo_revision_models rm
-            WHERE rm.revision_id = d.current_revision_id
+            WHERE rm.revision_id = d.published_revision_id
               AND rm.model_id IN (SELECT model_id FROM seed_models)) * 2
         + CASE WHEN d.author_id IN (SELECT author_id FROM seed_authors) THEN 1 ELSE 0 END
        )::bigint AS score
@@ -1676,7 +1676,7 @@ SELECT d.slug,
                 SELECT src.classification_id FROM demo_classifications src
                  WHERE src.demo_id = $1::bigint)) * 3
         + (SELECT count(*) FROM demo_revision_models rm
-            WHERE rm.revision_id = d.current_revision_id
+            WHERE rm.revision_id = d.published_revision_id
               AND rm.model_id IN (
                   SELECT srm.model_id FROM demo_revision_models srm
                    WHERE srm.revision_id = $2::bigint)) * 2
