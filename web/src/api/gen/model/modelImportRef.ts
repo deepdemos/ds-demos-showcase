@@ -10,7 +10,7 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型与厂商实体，
- * 共 82 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 84 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -40,8 +40,8 @@ export interface ModelImportRef {
      */
   providerId: string;
   /**
-     * 上游条目 id
-     * @maxLength 200
+     * 上游条目 id，与 UpstreamModel 的外部 id 长度一致
+     * @maxLength 256
      */
   externalId: string;
   /** 上游 canonical 标识；用来命中「同一模型的其他 provider 条目」 */

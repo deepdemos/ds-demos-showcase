@@ -381,6 +381,7 @@ SELECT id,
        open_weights,
        modalities_in,
        modalities_out,
+       license,
        description
 FROM model_catalog_items
 WHERE source = sqlc.arg(source)::text
@@ -390,18 +391,55 @@ WHERE source = sqlc.arg(source)::text
 -- name: GetModelDiffTarget :one
 -- 「补全」模式要先知道这条上游条目认领到了哪个本地模型（没有就是新建）。
 --
--- 匹配链路的前两步（模型域 §4.6.4）：先按 refs 精确命中，再按 canonical 命中任意 ref。
--- 后面的别名 / slug / name 匹配交给 ResolveModelRefs——那条 SQL 已经覆盖了三种写法，
--- 这里不重复一套优先级。
-SELECT r.model_id
-FROM model_offerings r
-WHERE (r.authority = sqlc.arg(authority)::text
-       AND r.provider_id = sqlc.arg(provider_id)::text
-       AND r.external_id = sqlc.arg(external_id)::text)
-   OR (r.authority = sqlc.arg(authority)::text
-       AND sqlc.narg('canonical_id')::text IS NOT NULL
-       AND r.canonical_id = sqlc.narg('canonical_id')::text)
-ORDER BY (r.provider_id = sqlc.arg(provider_id)::text) DESC, r.id
+-- 模型域 §4.6.4：上游三元组 / canonical → 别名 → slug / 名称。
+-- 已合并源统一跟到最终归宿；已下架且没有归宿的源由 Go 侧拒绝，不自动复活。
+WITH input(ref) AS (
+    SELECT lower(sqlc.arg(external_id)::text)
+    UNION ALL
+    SELECT lower(sqlc.narg('canonical_id')::text)
+    WHERE sqlc.narg('canonical_id')::text IS NOT NULL
+      AND btrim(sqlc.narg('canonical_id')::text) <> ''
+    UNION ALL
+    SELECT lower(sqlc.arg(name)::text)
+),
+claimed AS (
+    SELECT COALESCE(mt.terminal_id, r.model_id) AS model_id,
+           CASE WHEN r.provider_id = sqlc.arg(provider_id)::text
+                AND r.external_id = sqlc.arg(external_id)::text THEN 0 ELSE 1 END AS priority,
+           r.id AS source_id
+      FROM model_offerings r
+      LEFT JOIN model_merge_targets mt ON mt.model_id = r.model_id
+     WHERE r.authority = sqlc.arg(authority)::text
+       AND ((r.provider_id = sqlc.arg(provider_id)::text
+             AND r.external_id = sqlc.arg(external_id)::text)
+            OR (sqlc.narg('canonical_id')::text IS NOT NULL
+                AND r.canonical_id = sqlc.narg('canonical_id')::text
+                AND btrim(sqlc.narg('canonical_id')::text) <> ''))
+),
+matched AS (
+    SELECT COALESCE(mt.terminal_id, m.id) AS model_id,
+           CASE WHEN EXISTS (
+                SELECT 1 FROM model_aliases a
+                 WHERE a.model_id = m.id AND lower(a.alias) = i.ref
+           ) THEN 2 ELSE 3 END AS priority,
+           m.id AS source_id
+      FROM input i
+      JOIN models m ON m.resolution = 'exact'
+       AND (lower(m.slug) = i.ref OR lower(m.name) = i.ref
+            OR EXISTS (
+                SELECT 1 FROM model_aliases a
+                 WHERE a.model_id = m.id AND lower(a.alias) = i.ref
+            ))
+      LEFT JOIN model_merge_targets mt ON mt.model_id = m.id
+),
+candidates AS (
+    SELECT * FROM claimed
+    UNION ALL
+    SELECT * FROM matched
+)
+SELECT model_id::bigint AS model_id
+FROM candidates
+ORDER BY priority, source_id, model_id
 LIMIT 1;
 
 -- name: ListModelSpecsForFields :one
@@ -577,12 +615,11 @@ WHERE m.id = $1;
 -- ---------------------------------------------------------------------------
 -- 模型页读路径（模型域 §5.1）
 --
--- 三块独立取数：档案（model_specs）、站内表现（demo_models + demo_stats）、
+-- 三块独立取数：档案（model_specs）、站内表现（demo_public_models + demo_stats）、
 -- 第三方基准（benchmark_*）。不合并成一个「总分」——三个口径的置信度差得远。
 --
--- 站内表现一律**按当前 revision**（G18）：`demo_models` 视图就是
--- `demos ⋈ demo_revision_models(current_revision_id)` 的投影。作者改稿换模型，
--- 归属立刻跟着变，即使线上展示的还是上一版。
+-- 站内表现按**对外 revision**（G18）：公开模型页与公开作品详情必须同源。
+-- 作者改稿只切 current_revision_id，未审核的新声明不应把作品从旧模型的公开页挪走。
 -- ---------------------------------------------------------------------------
 
 -- name: GetModelBySlug :one
@@ -649,7 +686,7 @@ WITH site AS (
     SELECT COALESCE(SUM(s.rating_avg * s.rating_count), 0)::double precision AS wsum,
            COALESCE(SUM(s.rating_count), 0)::bigint AS votes,
            COUNT(DISTINCT dm.demo_id)::bigint AS demo_count
-      FROM demo_models dm
+      FROM demo_public_models dm
       JOIN demo_public_demos pd ON pd.demo_id = dm.demo_id
       LEFT JOIN demo_stats s ON s.demo_id = dm.demo_id
      WHERE dm.model_id = sqlc.arg(model_id)::bigint
@@ -664,7 +701,7 @@ global_avg AS (
 ),
 per_model AS (
     SELECT dm.model_id, COALESCE(SUM(s.rating_count), 0)::bigint AS votes
-      FROM demo_models dm
+      FROM demo_public_models dm
       JOIN demo_public_demos pd ON pd.demo_id = dm.demo_id
       LEFT JOIN demo_stats s ON s.demo_id = dm.demo_id
      GROUP BY dm.model_id
@@ -700,7 +737,7 @@ SELECT d.slug,
        d.created_at,
        COALESCE(s.rating_avg, 0)::double precision AS rating_avg,
        COALESCE(s.rating_count, 0)::bigint AS rating_count
-  FROM demo_models dm
+  FROM demo_public_models dm
   JOIN demo_public_demos pd ON pd.demo_id = dm.demo_id
   JOIN demos d ON d.id = dm.demo_id
   LEFT JOIN demo_stats s ON s.demo_id = dm.demo_id
@@ -727,7 +764,7 @@ SELECT dm.provider_id,
            END,
            0
        )::double precision AS avg_rating
-  FROM demo_models dm
+  FROM demo_public_models dm
   JOIN demo_public_demos pd ON pd.demo_id = dm.demo_id
   LEFT JOIN demo_stats s ON s.demo_id = dm.demo_id
   LEFT JOIN providers p ON p.id = dm.provider_id
@@ -794,14 +831,14 @@ INSERT INTO model_catalog_items (
     family, description, modalities_in, modalities_out, context_window, max_output,
     cost_in, cost_out, release_date, knowledge_cutoff, open_weights, model_type,
     upstream_status, supports_tool_call, supports_reasoning, supports_structured_output,
-    supports_attachment, raw_json, fetched_at
+    supports_attachment, license, raw_json, fetched_at
 )
 SELECT @source::text,
        v.provider_id, v.provider_name, v.external_id, v.name, v.canonical_id, v.vendor_slug,
        v.family, v.description, v.modalities_in, v.modalities_out, v.context_window, v.max_output,
        v.cost_in, v.cost_out, v.release_date, v.knowledge_cutoff, v.open_weights, v.model_type,
        v.upstream_status, v.supports_tool_call, v.supports_reasoning, v.supports_structured_output,
-       v.supports_attachment, v.raw_json, @fetched_at::timestamptz
+       v.supports_attachment, v.license, v.raw_json, @fetched_at::timestamptz
 FROM jsonb_populate_recordset(NULL::model_catalog_items, @payload::jsonb) AS v
 ON CONFLICT (source, provider_id, external_id) DO UPDATE SET
     provider_name              = EXCLUDED.provider_name,
@@ -818,6 +855,7 @@ ON CONFLICT (source, provider_id, external_id) DO UPDATE SET
     cost_out                   = EXCLUDED.cost_out,
     release_date               = EXCLUDED.release_date,
     knowledge_cutoff           = EXCLUDED.knowledge_cutoff,
+    license                    = EXCLUDED.license,
     open_weights               = EXCLUDED.open_weights,
     model_type                 = EXCLUDED.model_type,
     upstream_status            = EXCLUDED.upstream_status,

@@ -477,6 +477,38 @@
         }
       }
     ],
+    "GET /api/v1/admin/models/{slug}/confirmation": [
+      {
+        "case": "未登录返回 401，仅有提案审核权限而没有 model.govern 的账号返回 403",
+        "test": {
+          "file": "backend/internal/httpapi/model_confirmation_integration_test.go",
+          "name": "TestIntegrationModelCandidateConfirmationPermissions"
+        }
+      }
+    ],
+    "POST /api/v1/admin/models/{slug}/confirmation": [
+      {
+        "case": "未登录返回 401，仅有提案审核权限的账号返回 403，候选状态保持原样",
+        "test": {
+          "file": "backend/internal/httpapi/model_confirmation_integration_test.go",
+          "name": "TestIntegrationModelCandidateConfirmationPermissions"
+        }
+      },
+      {
+        "case": "其他模型已经认领条目则返回 409 并给出归属，条目不存在返回 404，三元组不完整返回 400",
+        "test": {
+          "file": "backend/internal/httpapi/model_confirmation_integration_test.go",
+          "name": "TestIntegrationModelCandidateSuggestionsAndClaim"
+        }
+      },
+      {
+        "case": "两条候选并发认领同一条目时只有一次成功，另一条状态与审计全部回滚",
+        "test": {
+          "file": "backend/internal/httpapi/model_confirmation_integration_test.go",
+          "name": "TestIntegrationModelCandidateConfirmationConcurrentClaim"
+        }
+      }
+    ],
     "POST /api/v1/admin/models": [
       {
         "case": "没有 model.create 权限的账号 403，不建出模型",

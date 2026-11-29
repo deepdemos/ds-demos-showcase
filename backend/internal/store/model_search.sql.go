@@ -34,17 +34,23 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) claim ON true
 WHERE ($1::text IS NULL
-       OR i.name ILIKE '%' || $1::text || '%' ESCAPE '\'
-       OR i.external_id ILIKE '%' || $1::text || '%' ESCAPE '\'
-       OR COALESCE(i.canonical_id, '') ILIKE '%' || $1::text || '%' ESCAPE '\'
-       OR i.provider_name ILIKE '%' || $1::text || '%' ESCAPE '\')
+       OR i.provider_id = $1::text)
+  AND ($2::text IS NULL
+       OR i.external_id = $2::text)
+  AND ($3::text IS NULL
+       OR i.name ILIKE '%' || $3::text || '%' ESCAPE '\'
+       OR i.external_id ILIKE '%' || $3::text || '%' ESCAPE '\'
+       OR COALESCE(i.canonical_id, '') ILIKE '%' || $3::text || '%' ESCAPE '\'
+       OR i.provider_name ILIKE '%' || $3::text || '%' ESCAPE '\')
 ORDER BY i.name, i.provider_name, i.id
-LIMIT $2::int
+LIMIT $4::int
 `
 
 type SearchUpstreamModelsParams struct {
-	Q        pgtype.Text
-	RowLimit int32
+	ProviderID pgtype.Text
+	ExternalID pgtype.Text
+	Q          pgtype.Text
+	RowLimit   int32
 }
 
 type SearchUpstreamModelsRow struct {
@@ -75,7 +81,12 @@ type SearchUpstreamModelsRow struct {
 // `%` / `_` / `\` 由调用方先转义（与作品搜索同一口径），这里只负责 `ESCAPE '\'`。
 // 条数由调用方给（`row_limit`）：公开端点是 20，写在 SQL 里会变成第二个出处。
 func (q *Queries) SearchUpstreamModels(ctx context.Context, arg SearchUpstreamModelsParams) ([]SearchUpstreamModelsRow, error) {
-	rows, err := q.db.Query(ctx, searchUpstreamModels, arg.Q, arg.RowLimit)
+	rows, err := q.db.Query(ctx, searchUpstreamModels,
+		arg.ProviderID,
+		arg.ExternalID,
+		arg.Q,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

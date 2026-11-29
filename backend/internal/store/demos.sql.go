@@ -226,7 +226,7 @@ WHERE d.published_revision_id IS NOT NULL
       OR EXISTS (
           SELECT 1 FROM demo_revision_models rm
           JOIN models m ON m.id = rm.model_id
-          WHERE rm.revision_id = d.current_revision_id
+          WHERE rm.revision_id = d.published_revision_id
             AND m.slug = ANY($5::text[])
       )
   )
@@ -433,7 +433,7 @@ func (q *Queries) DeleteDemoGcRow(ctx context.Context, objectKey string) error {
 }
 
 const demoIDForRelated = `-- name: DemoIDForRelated :one
-SELECT d.id, d.author_id, COALESCE(d.current_revision_id, 0)::bigint AS current_revision_id
+SELECT d.id, d.author_id, COALESCE(d.published_revision_id, 0)::bigint AS current_revision_id
 FROM demo_public_demos dv
 JOIN demos d ON d.id = dv.demo_id
 WHERE d.slug = $1
@@ -1332,7 +1332,7 @@ WHERE d.published_revision_id IS NOT NULL
       OR EXISTS (
           SELECT 1 FROM demo_revision_models rm
           JOIN models m ON m.id = rm.model_id
-          WHERE rm.revision_id = d.current_revision_id
+          WHERE rm.revision_id = d.published_revision_id
             AND m.slug = ANY($5::text[])
       )
   )
@@ -1403,9 +1403,8 @@ type ListPublishedDemosRow struct {
 // 空数组表示不筛：`cardinality(@genre::text[]) = 0` 时整个 EXISTS 短路。
 // 未收录的 slug 命中 0 行，**不报错**——筛选是查询不是写入。
 //
-// 模型筛的是 `current_revision_id` 上的声明（不是已发布版本）：作者改稿换模型后
-// 按旧模型搜不到，这是版本分离的直接后果，与详情页「访客看已发布、作者看当前」
-// 是同一套规则的另一面。
+// 公开作品筛选读 published_revision_id，与匿名详情及公开模型页同源。
+// 作者编辑中的新声明不会提前替换公开归属；复审发布后才切换。
 //
 // # 排序（SCH-006）
 //
@@ -1584,7 +1583,7 @@ seed_classes AS (
 seed_models AS (
     SELECT DISTINCT rm.model_id
       FROM demo_revision_models rm
-      JOIN demos d ON d.current_revision_id = rm.revision_id
+      JOIN demos d ON d.published_revision_id = rm.revision_id
       JOIN seeds s ON s.demo_id = d.id
 ),
 seed_authors AS (
@@ -1602,7 +1601,7 @@ SELECT d.id,
           WHERE dc.demo_id = d.id
             AND dc.classification_id IN (SELECT classification_id FROM seed_classes)) * 3
         + (SELECT count(*) FROM demo_revision_models rm
-            WHERE rm.revision_id = d.current_revision_id
+            WHERE rm.revision_id = d.published_revision_id
               AND rm.model_id IN (SELECT model_id FROM seed_models)) * 2
         + CASE WHEN d.author_id IN (SELECT author_id FROM seed_authors) THEN 1 ELSE 0 END
        )::bigint AS score
@@ -1676,7 +1675,7 @@ SELECT d.slug,
                 SELECT src.classification_id FROM demo_classifications src
                  WHERE src.demo_id = $1::bigint)) * 3
         + (SELECT count(*) FROM demo_revision_models rm
-            WHERE rm.revision_id = d.current_revision_id
+            WHERE rm.revision_id = d.published_revision_id
               AND rm.model_id IN (
                   SELECT srm.model_id FROM demo_revision_models srm
                    WHERE srm.revision_id = $2::bigint)) * 2

@@ -1,9 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, test, vi } from 'vitest';
 
-import { listAdminModels, type AdminModelRow } from '@/api';
+import {
+  confirmModelCandidate,
+  listAdminModels,
+  listModelCandidateSuggestions,
+  type AdminModelRow,
+} from '@/api';
 import { ADMIN_MODEL_PAGE_SIZE, ModelList, type ModelListProps } from './model-list';
 
 vi.mock('@/api', async (importOriginal) => {
@@ -11,6 +16,8 @@ vi.mock('@/api', async (importOriginal) => {
   return {
     ...actual,
     listAdminModels: vi.fn(),
+    listModelCandidateSuggestions: vi.fn(),
+    confirmModelCandidate: vi.fn(),
   };
 });
 
@@ -59,6 +66,8 @@ function renderList(props?: Partial<ModelListProps>) {
 
 beforeEach(() => {
   vi.mocked(listAdminModels).mockReset();
+  vi.mocked(listModelCandidateSuggestions).mockReset();
+  vi.mocked(confirmModelCandidate).mockReset();
 });
 
 test('展示全部状态、厂商未标注、档案完整度三档与已下架 / 已合并标记', async () => {
@@ -190,4 +199,91 @@ test('已加载列表后刷新失败时仅展示错误态，不同时残留旧�
 
   expect(await screen.findByText('没有查看权限')).toBeTruthy();
   expect(screen.queryByText('Stale Model')).toBeNull();
+});
+
+test('治理人员可关联并确认，其他模型已认领的建议不可选', async () => {
+  const linked = { source: 'models.dev', providerId: 'official', externalId: 'variant:free' };
+  vi.mocked(listAdminModels)
+    .mockResolvedValueOnce({
+      status: 200,
+      data: { items: [makeRow({ status: 'candidate', name: '候选甲' })] },
+    } as never)
+    .mockResolvedValue({
+      status: 200,
+      data: { items: [makeRow({ status: 'active', name: '候选甲' })] },
+    } as never);
+  vi.mocked(listModelCandidateSuggestions).mockResolvedValue({
+    status: 200,
+    data: {
+      items: [
+        {
+          ref: linked,
+          name: '官方版本',
+          providerName: '官方厂商',
+          official: true,
+          ownerSlug: null,
+        },
+        {
+          ref: { ...linked, providerId: 'aggregator' },
+          name: '聚合版本',
+          providerName: '聚合平台',
+          official: false,
+          ownerSlug: 'other-model',
+        },
+      ],
+    },
+  } as never);
+  vi.mocked(confirmModelCandidate).mockResolvedValue({ status: 204 } as never);
+
+  renderList({ canConfirm: true });
+  fireEvent.click(await screen.findByRole('button', { name: '确认候选' }));
+  const panel = screen.getByRole('region', { name: '确认候选模型 候选甲' });
+  expect(within(panel).getByText('档案缺失')).toBeInTheDocument();
+  const select = await within(panel).findByRole('combobox', { name: '上游建议' });
+  const linkedOption = within(select).getByRole<HTMLOptionElement>('option', { name: /官方版本/ });
+  const claimed = within(select).getByRole<HTMLOptionElement>('option', {
+    name: /已由 other-model 认领/,
+  });
+  expect(claimed).toBeDisabled();
+  expect(within(select).getAllByRole('option').slice(1)).toEqual([linkedOption, claimed]);
+  const confirm = within(panel).getByRole('button', { name: '关联并确认' });
+  fireEvent.change(select, { target: { value: claimed.value } });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(select, { target: { value: linkedOption.value } });
+  fireEvent.click(confirm);
+  expect(await screen.findByText('已确认模型 候选甲')).toBeInTheDocument();
+  expect(confirmModelCandidate).toHaveBeenCalledWith('model-a', { upstream: linked });
+  await waitFor(() => expect(screen.queryByRole('button', { name: '确认候选' })).toBeNull());
+  expect(listAdminModels).toHaveBeenCalledTimes(2);
+});
+
+test('没有治理权限时隐藏确认入口；无建议也可仅确认', async () => {
+  const candidate = makeRow({
+    status: 'candidate',
+    name: '无上游候选',
+    specs: { contextWindow: 4000 },
+  });
+  vi.mocked(listAdminModels).mockResolvedValue({
+    status: 200,
+    data: { items: [candidate] },
+  } as never);
+  vi.mocked(listModelCandidateSuggestions).mockResolvedValue({
+    status: 200,
+    data: { items: [] },
+  } as never);
+  vi.mocked(confirmModelCandidate).mockResolvedValue({ status: 204 } as never);
+
+  renderList();
+  expect(await screen.findByText('无上游候选')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '确认候选' })).toBeNull();
+  expect(listModelCandidateSuggestions).not.toHaveBeenCalled();
+
+  renderList({ canConfirm: true });
+  fireEvent.click(await screen.findByRole('button', { name: '确认候选' }));
+  const panel = screen.getByRole('region', { name: '确认候选模型 无上游候选' });
+  expect(within(panel).getByText('档案部分')).toBeInTheDocument();
+  expect(await within(panel).findByText('暂无上游建议')).toBeInTheDocument();
+  fireEvent.click(within(panel).getByRole('button', { name: '仅确认' }));
+  expect(await screen.findByText('已确认模型 无上游候选')).toBeInTheDocument();
+  expect(confirmModelCandidate).toHaveBeenCalledWith('model-a', {});
 });

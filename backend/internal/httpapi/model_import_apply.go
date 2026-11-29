@@ -125,7 +125,7 @@ func (h *Handler) applyImport(
 	err = h.demos.InTx(ctx, func(tx pgx.Tx) error {
 		q := h.queries.WithTx(tx)
 
-		target, err := h.diffTarget(ctx, ref)
+		target, err := h.diffTarget(ctx, ref, item)
 		if err != nil {
 			return err
 		}
@@ -158,10 +158,9 @@ func (h *Handler) applyImport(
 				desc = item.Description
 			}
 			id, err := q.CreateModelFromCatalog(ctx, store.CreateModelFromCatalogParams{
-				Slug:   slug,
-				Name:   name,
-				Vendor: vendor,
-				// 导入是管理员对着上游条目点的，有人背书：直接可用。
+				Slug:        slug,
+				Name:        name,
+				Vendor:      vendor,
 				Status:      "active",
 				Description: desc,
 			})
@@ -183,10 +182,8 @@ func (h *Handler) applyImport(
 
 		// 认领：让「这条上游条目 ↔ 这个本地模型」成为事实。唯一键保证一条上游条目
 		// 只能被一个模型认领，所以重复导入是覆盖而不是新增。
-		var canonical pgtype.Text
-		if ref.CanonicalID != "" {
-			canonical = pgtype.Text{String: ref.CanonicalID, Valid: true}
-		}
+		canonicalText := strings.TrimSpace(item.CanonicalID.String)
+		canonical := pgtype.Text{String: canonicalText, Valid: canonicalText != ""}
 		if err := q.UpsertModelOffering(ctx, store.UpsertModelOfferingParams{
 			ModelID:      modelID,
 			Authority:    ref.Source,
@@ -194,7 +191,7 @@ func (h *Handler) applyImport(
 			ProviderName: item.ProviderName,
 			ExternalID:   ref.ExternalID,
 			CanonicalID:  canonical,
-			IsOfficial:   ref.ProviderID == vendorPrefix(ref.CanonicalID),
+			IsOfficial:   ref.ProviderID == vendorPrefix(canonical.String),
 		}); err != nil {
 			return fmt.Errorf("记上游引用失败: %w", err)
 		}
@@ -276,7 +273,7 @@ func (h *Handler) writeSelectedSpecs(
 		"openWeights":     intText(item.OpenWeights),
 		"modalityIn":      item.ModalitiesIn,
 		"modalityOut":     item.ModalitiesOut,
-		"license":         "",
+		"license":         strings.TrimSpace(item.License.String),
 	}
 
 	needModelRow := false
@@ -348,6 +345,10 @@ func (h *Handler) writeSelectedSpecs(
 	}
 	if _, ok := selected["modalityOut"]; ok {
 		params.ModalitiesOut = item.ModalitiesOut
+		touchedSpec = true
+	}
+	if _, ok := selected["license"]; ok && values["license"] != "" {
+		params.License = pgtype.Text{String: values["license"], Valid: true}
 		touchedSpec = true
 	}
 	if touchedSpec {

@@ -38,6 +38,7 @@ vi.mock('@/api', () => ({
   updateDemo: (...args: unknown[]) => updateDemo(...args),
   listClassifications: () => Promise.resolve({ status: 200, data: classificationCatalog }),
   listDemoRevisions: () => Promise.resolve({ status: 200, data: { items: [] } }),
+  searchUpstreamModels: () => Promise.resolve({ status: 200, data: { items: [] } }),
   listModels: () =>
     Promise.resolve({
       status: 200,
@@ -180,4 +181,26 @@ test('取消勾选后保存，声明被清空', async () => {
   await waitFor(() => expect(updateDemo).toHaveBeenCalled());
   const [, body] = updateDemo.mock.calls[0] as [string, Record<string, unknown>];
   expect(body.modelSlugs).toEqual([]);
+});
+
+test('编辑作品时可顺带提交模型收录提案，原模型声明保持不变', async () => {
+  getDemo.mockResolvedValue({ status: 200, data: demo() });
+  updateDemo.mockResolvedValue({
+    status: 200,
+    data: { slug: 'demo-a', revisionNo: 2, modelProposalIds: [31] },
+  });
+  renderPage();
+
+  await screen.findByLabelText('DeepSeek Chat（DeepSeek）');
+  fireEvent.change(screen.getByLabelText('模型名称'), { target: { value: 'New-Model-V2' } });
+  fireEvent.click(screen.getByRole('button', { name: '加入收录提案' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存并提交复审' }));
+
+  await waitFor(() => expect(updateDemo).toHaveBeenCalled());
+  const [, body] = updateDemo.mock.calls[0] as [string, Record<string, unknown>];
+  expect(body.modelSlugs).toEqual(['deepseek-chat']);
+  expect((body.modelProposals as string[]).map((s) => JSON.parse(s))).toEqual([
+    { name: 'New-Model-V2' },
+  ]);
+  expect(await screen.findByText(/同时提交了 1 条模型收录提案/)).toBeInTheDocument();
 });

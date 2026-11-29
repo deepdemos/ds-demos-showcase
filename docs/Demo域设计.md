@@ -255,7 +255,7 @@ manifest_hash = sha256(canonical)
 
 1. **多值**：每个维度都可多条——「多个模型接力完成」是常态；同一件作品可同时用多个平台 / 配置 / 技能。`demo_revision_models` 的 PK = `(revision_id, model_id)`：同一模型经不同 provider 用过**算一条**，`provider_id` 只是属性（可空）。
 2. **每版只记本版**：数据模型层**不做继承 / 追加**。新增 revision 时由**前端自动预填**上一版的数据——「追加」是 UI 行为，不是数据模型行为（G18）。
-3. **「当前」= `Demo.current_revision_id`**：demo 层的「当前版本用了什么」是**纯派生值**，不加冗余列。`?model=` 筛选、`model_counts` 计数、平台归属全部按当前 revision 算，回滚后跟着回滚——与 **G7**（题目归属按当前 revision）同构。
+3. **「当前」= `Demo.current_revision_id`**：demo 层的「当前版本用了什么」是**纯派生值**，不加冗余列。公开 `?model=` 筛选、`model_counts` 计数、平台归属按 `published_revision_id`；`demo_models` 保留作者/提案的当前稿语义。
 4. **demo 层同名表改为视图**：`demo_models` / `demo_platforms` / `demo_platform_configs` / `demo_skills` **保留表名，但由表改为视图**（`demos ⋈ demo_revisions(current) ⋈ demo_revision_*`），由各自拥有域定义；本域只依赖视图形状，读路径 SQL 不用重写。
 
 `platform` 维度取代 `DemoRevision.gen_platform` `text` 列（G18：该列退场）。
@@ -405,7 +405,7 @@ demo_skills           = demos ⋈ demo_revisions(current) ⋈ demo_revision_skil
 | `source` | text | `api` / `legacy_tag` / `migration` / `attribution` / `merge`（≤16 字符） |
 | `created_at` | timestamptz | |
 
-**`DemoModel`（demo 层）**：**不再是表，改为视图**（G18）——定义 = `demos ⋈ demo_revisions(current) ⋈ demo_revision_models`，只按当前 revision 派生，供列表 / 模型页读路径沿用。
+**`DemoModel`（demo 层）**：**不再是表，改为视图**（G18）——定义 = `demos ⋈ demo_revisions(current) ⋈ demo_revision_models`，供作者编辑与随稿提案使用；公开列表 / 模型页使用 `demo_public_models`（按 `published_revision_id`）。
 
 **`DemoTask`**：**不再是表，改为视图**（G7）。定义 = `demos ⋈ demo_revisions(当前) ⋈ task_prompts`，只按当前 revision 派生；详见《实体域数据结构设计》§1.3 / §3.6。
 
@@ -930,14 +930,14 @@ stateDiagram-v2
 |---|---|---|---|---|
 | `archived` | 作者主动下架 | 200 | slug / 标题 / 下架时间 / 「作者已下架该作品」 | 「查看作者其它作品」「返回列表」；作者本人另有「恢复发布」 |
 | `removed` | 平台违规处置 | 200 | slug / 标题 / 处理时间 / 「该作品因违规被移除」/ 依据条款 | 「提交申诉」「查看社区规范」 |
-| `pending` / `rejected` / `draft` | 未公开 | **404** | — | 作者本人与持 `demo.review` / `demo.publish` 的人走**带权限读路径**（#462，不套公开谓词） |
+| `pending` / `rejected` / `draft`（无已发布版本） | 未公开 | **404** | — | 作者本人与持 `demo.review` / `demo.publish` 的人走**带权限读路径**（#462，不套公开谓词） |
 | `deleted`（软删） | 作者/管理员删除 | 404 | — | 30 天内作者可恢复；管理员仍可查 |
 | **已擦除**（`erased_at` 非空） | 作者申请数据删除 | **404** | — | 内容列已 `NULL`，**不可恢复**；行仍在（Q11） |
 | GC 之后（派生物已删） | 派生物真删 | 404 | — | **行仍在**；目录 / OSS / blob 已不在，恢复只得空壳（409，治理域 §9.2） |
 
 **tombstone 页一律不出**：作品内容、预览 iframe、下载、评分、评论/讨论入口、会话日志、时间线。
 
-**列表 / 计数**只算公开可见：`moderation_state='approved' AND lifecycle_state='published' AND deleted_at IS NULL` + 渠道 `visibility='listed'`（谓词定义见《实体域数据结构设计》§5.0，决议 G1）。
+**列表 / 计数**只算 `demo_public_demos`：有已发布版本、未删除/擦除且有 `listed` 渠道。当前稿进入复审时，已审核旧版仍在公开集合；首次待审没有已发布版本，不公开。
 
 **渠道的 `visibility` 不是第五个可见性档位**：它是**列表过滤**，只决定「这件作品要不要出现在某个渠道的列表里」。可见性档位只有《标准对象》§ST-2 的四档（公开 / 墓碑 / 仅作者 / 无人），由 `deleted_at` / `erased_at` / 公开谓词决定。恢复软删时渠道行**原样保留**——把渠道当档位会得出「恢复后要不要恢复渠道」这种没有答案的问题。
 

@@ -42,6 +42,7 @@ type upsertRow struct {
 	CostOut                  *float64 `json:"cost_out"`
 	ReleaseDate              *string  `json:"release_date"`
 	KnowledgeCutoff          *string  `json:"knowledge_cutoff"`
+	License                  *string  `json:"license"`
 	OpenWeights              *int32   `json:"open_weights"`
 	ModelType                *string  `json:"model_type"`
 	UpstreamStatus           *string  `json:"upstream_status"`
@@ -86,6 +87,7 @@ func catalogPayload(entries []catalog.Entry) (payload, keys []byte, err error) {
 			CostOut:                  e.CostOut,
 			ReleaseDate:              optText(e.ReleaseDate),
 			KnowledgeCutoff:          optText(e.Knowledge),
+			License:                  optText(e.License),
 			OpenWeights:              e.OpenWeights,
 			ModelType:                optText(e.ModelType),
 			UpstreamStatus:           optText(e.UpstreamState),
