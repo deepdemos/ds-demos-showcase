@@ -35,7 +35,7 @@ export function fieldReason(f: ModelImportField): string | null {
 }
 
 export interface SelectedPayload {
-  ref: { providerId: string; externalId: string };
+  ref: { providerId: string; externalId: string; canonicalId?: string };
   fields: string[];
   label: string;
 }
@@ -69,14 +69,15 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
       'models',
       'preview',
       target ? `${target.providerId}/${target.externalId}` : '',
+      item?.canonicalId ?? null,
     ],
+    // 预览必须包含 canonical；条目尚未恢复时先等，不能缓存一份不同源的差异。
+    // preview 自己返回镜像 canonical；选择器回查失败也不能让这里无限等待。
     enabled: target !== null,
     queryFn: async () => {
       const res = await previewModelImport({
         providerId: target!.providerId,
         externalId: target!.externalId,
-        // canonicalId 只有列表行带得出来；深链进来时没有它，服务端按
-        // (source, provider_id, external_id) 一样能定位。
         ...(item?.canonicalId ? { canonicalId: item.canonicalId } : {}),
         // source 由服务端给（当前只有 models.dev）；深链没有行时退回默认值。
         source: item?.source ?? 'models.dev',
@@ -232,7 +233,11 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
               disabled={mode === 'conflict' || checkedFields.length === 0 || enqueued}
               onClick={() =>
                 onEnqueue({
-                  ref: { providerId: target.providerId, externalId: target.externalId },
+                  ref: {
+                    providerId: target.providerId,
+                    externalId: target.externalId,
+                    ...(preview.data?.canonicalId ? { canonicalId: preview.data.canonicalId } : {}),
+                  },
                   fields: checkedFields,
                   label:
                     mode === 'create'

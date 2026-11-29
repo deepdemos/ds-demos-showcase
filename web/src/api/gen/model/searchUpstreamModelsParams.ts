@@ -38,4 +38,14 @@ export type SearchUpstreamModelsParams = {
    * @maxLength 100
    */
   q?: string;
+  /**
+   * 可选的上游 provider 过滤；深链与 externalId 一起精确恢复条目。
+   * @maxLength 128
+   */
+  providerId?: string;
+  /**
+   * 可选的上游条目精确 id，不走 q 的模糊匹配与长度限制。
+   * @maxLength 256
+   */
+  externalId?: string;
 };

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { searchUpstreamModels, type UpstreamModel } from '@/api';
 import { Button, EmptyState, ErrorState, Input, Skeleton } from '@/components/ui';
@@ -50,6 +50,10 @@ export function UpstreamModelSelector({
   disabled,
 }: UpstreamModelSelectorProps) {
   const [draft, setDraft] = useState(q);
+  const onSelectRef = useRef(onSelect);
+  useEffect(() => {
+    onSelectRef.current = onSelect;
+  }, [onSelect]);
 
   // URL 变了输入框要跟着变（后退、分享链接、清空）。
   useEffect(() => setDraft(q), [q]);
@@ -73,6 +77,30 @@ export function UpstreamModelSelector({
       return res.data.items;
     },
   });
+
+  // 深链不能依赖默认搜索的前 20 条：按 provider + external id 精确回查。
+  const selectedItem = useQuery({
+    queryKey: ['models', 'upstream', 'selected', selectedRef],
+    enabled: selectedRef !== null,
+    queryFn: async () => {
+      const at = selectedRef!.indexOf('/');
+      if (at <= 0 || at === selectedRef!.length - 1) return [];
+      const res = await searchUpstreamModels({
+        externalId: selectedRef!.slice(at + 1),
+        providerId: selectedRef!.slice(0, at),
+      });
+      if (res.status !== 200) throw new Error(`目录条目读取失败（HTTP ${res.status}）`);
+      return res.data.items;
+    },
+  });
+
+  // 条目返回后把整行交给父级保存，供预览与入队共同使用，避免 canonicalId 丢失。
+  useEffect(() => {
+    const selected = [...(upstream.data ?? []), ...(selectedItem.data ?? [])].find(
+      (r) => upstreamRef(r) === selectedRef,
+    );
+    if (selected) onSelectRef.current(selected);
+  }, [selectedRef, upstream.data, selectedItem.data]);
 
   return (
     <section className="flex min-h-0 flex-col gap-3 rounded-xl border border-gray-200 p-4">

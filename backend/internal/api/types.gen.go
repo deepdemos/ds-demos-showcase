@@ -1571,7 +1571,7 @@ type ModelCatalogItem struct {
 	// Description 上游描述
 	Description *string `json:"description,omitempty"`
 
-	// ExternalId 上游条目 id（原文，含 `:free` 这类渠道标记）
+	// ExternalId 上游条目 id，与 UpstreamModel 的外部 id 长度一致（原文，含 `:free` 这类渠道标记）
 	ExternalId string `json:"externalId"`
 
 	// Family 上游的模型家族；只落镜像，不进业务侧
@@ -1652,7 +1652,7 @@ type ModelImportApply struct {
 	// CanonicalId 上游 canonical 标识
 	CanonicalId *string `json:"canonicalId,omitempty"`
 
-	// ExternalId 上游条目 id
+	// ExternalId 上游条目 id，与 UpstreamModel 的外部 id 长度一致
 	ExternalId string `json:"externalId"`
 
 	// Fields 要写入的字段名清单。**只写这里列出的**：没勾的保持原样。
@@ -1735,6 +1735,8 @@ type ModelImportField struct {
 
 // ModelImportPreview defines model for ModelImportPreview.
 type ModelImportPreview struct {
+	// CanonicalId 镜像里的 canonical（可为空串）；深链预览与入队共用此值，不依赖选择器缓存。
+	CanonicalId  string             `json:"canonicalId"`
 	ConflictWith *Model             `json:"conflictWith,omitempty"`
 	Fields       []ModelImportField `json:"fields"`
 
@@ -1753,7 +1755,7 @@ type ModelImportRef struct {
 	// CanonicalId 上游 canonical 标识；用来命中「同一模型的其他 provider 条目」
 	CanonicalId *string `json:"canonicalId,omitempty"`
 
-	// ExternalId 上游条目 id
+	// ExternalId 上游条目 id，与 UpstreamModel 的外部 id 长度一致
 	ExternalId string `json:"externalId"`
 
 	// ProviderId 上游 provider 标识
@@ -2851,6 +2853,12 @@ type SearchUpstreamModelsParams struct {
 	// Q 按名称 / 上游 id / canonical / 厂商名子串匹配；不传或全空格表示不过滤。
 	// 超过 100 字回 400，而不是静默截断。
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// ProviderId 可选的上游 provider 过滤；深链与 externalId 一起精确恢复条目。
+	ProviderId *string `form:"providerId,omitempty" json:"providerId,omitempty"`
+
+	// ExternalId 可选的上游条目精确 id，不走 q 的模糊匹配与长度限制。
+	ExternalId *string `form:"externalId,omitempty" json:"externalId,omitempty"`
 }
 
 // ListNotificationsParams defines parameters for ListNotifications.
