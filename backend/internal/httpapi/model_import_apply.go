@@ -161,6 +161,7 @@ func (h *Handler) applyImport(
 				Slug:        slug,
 				Name:        name,
 				Vendor:      vendor,
+				Status:      "active",
 				Description: desc,
 			})
 			if err != nil {

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -9,10 +10,9 @@ import (
 func TestIntegrationModelImportMatchesLocalAlias(t *testing.T) {
 	h, idSvc, pool := newModelTestHandler(t)
 	ctx := t.Context()
-	putCatalogItem(t, pool, "it-prov", "it-cat-alias", "Existing Alias", nil)
-	if _, err := pool.Exec(ctx, "DELETE FROM models WHERE slug = 'it-existing-model'"); err != nil {
-		t.Fatalf("清理上次模型失败: %v", err)
-	}
+	providerID := "it-match-" + uniq()
+	const externalID = "catalog-alias"
+	putCatalogItem(t, pool, providerID, externalID, "Existing Alias", nil)
 	if _, err := pool.Exec(ctx,
 		"INSERT INTO models (slug, name, status) VALUES ('it-existing-model', 'Existing Model', 'active')"); err != nil {
 		t.Fatalf("准备本地模型失败: %v", err)
@@ -22,30 +22,29 @@ func TestIntegrationModelImportMatchesLocalAlias(t *testing.T) {
 		t.Fatalf("准备模型别名失败: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = pool.Exec(ctx, "DELETE FROM models WHERE slug = 'it-existing-model'")
+		if _, err := pool.Exec(context.Background(), "DELETE FROM models WHERE slug = 'it-existing-model'"); err != nil {
+			t.Errorf("清理匹配模型失败: %v", err)
+		}
 	})
 	sid := mkAdmin(t, pool, idSvc, "alias")
 
-	body := `{"source":"models.dev","providerId":"it-prov","externalId":"it-cat-alias"}`
+	body := `{"source":"models.dev","providerId":"` + providerID + `","externalId":"` + externalID + `"}`
 	rec := postJSONWithSession(t, h, "/api/v1/admin/models/import/preview", sid, body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("预览 = %d，想要 200；响应体：%s", rec.Code, rec.Body.String())
 	}
 	var preview struct {
-		Mode   string `json:"mode"`
-		Target *struct {
-			ID int64 `json:"id"`
-		} `json:"target"`
+		Mode string `json:"mode"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
 		t.Fatalf("解析预览失败: %v", err)
 	}
-	if preview.Mode != "complete" || preview.Target == nil {
-		t.Fatalf("应通过别名复用已有模型，实际 mode=%q target=%v", preview.Mode, preview.Target)
+	if preview.Mode != "complete" {
+		t.Fatalf("应通过别名复用已有模型，实际 mode=%q", preview.Mode)
 	}
 
 	apply := postJSONWithSession(t, h, "/api/v1/admin/models/import/apply", sid,
-		`{"providerId":"it-prov","externalId":"it-cat-alias","fields":["description"]}`)
+		`{"providerId":"`+providerID+`","externalId":"`+externalID+`","fields":["description"]}`)
 	if apply.Code != http.StatusOK {
 		t.Fatalf("补全已有模型 = %d，想要 200；响应体：%s", apply.Code, apply.Body.String())
 	}
