@@ -6,7 +6,6 @@ CREATE OR REPLACE VIEW demo_public_demos AS
 SELECT d.id AS demo_id
   FROM demos d
  WHERE d.published_revision_id IS NOT NULL
-   AND (d.moderation_state = 'approved' OR d.current_revision_id <> d.published_revision_id)
    AND d.lifecycle_state = 'published'
    AND d.deleted_at IS NULL
    AND d.erased_at IS NULL

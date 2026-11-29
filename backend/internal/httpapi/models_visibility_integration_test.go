@@ -73,6 +73,32 @@ func TestIntegrationPublishedModelCountSurvivesRevisionReview(t *testing.T) {
 		t.Fatalf("读取首次发布版本失败: %v", err)
 	}
 
+	// 另造公开的同模型候选，避免“同作者 +1”掩盖模型信号错误。
+	peerAuthor, peerSid := registerVerified(t, pool, idSvc, registerInputFor(t, "复审候选作者"))
+	t.Cleanup(func() { cleanupAuthor(t, pool, peerAuthor.Sub) })
+	peerA := submitHTMLWithModels(t, h, peerSid, "公开候选 A-"+tag, "<!doctype html><p>A</p>", []string{modelA})
+	peerB := submitHTMLWithModels(t, h, peerSid, "公开候选 B-"+tag, "<!doctype html><p>B</p>", []string{modelB})
+	var peers struct{ A, B string }
+	for _, pair := range []struct {
+		rec  *httptest.ResponseRecorder
+		name *string
+	}{{peerA, &peers.A}, {peerB, &peers.B}} {
+		if pair.rec.Code != http.StatusCreated {
+			t.Fatalf("公开候选投稿 = %d body=%s", pair.rec.Code, pair.rec.Body.String())
+		}
+		var submitted struct {
+			Slug string `json:"slug"`
+		}
+		if err := json.Unmarshal(pair.rec.Body.Bytes(), &submitted); err != nil {
+			t.Fatal(err)
+		}
+		*pair.name = submitted.Slug
+		publishNow(t, pool, submitted.Slug)
+	}
+	viewer, viewerSid := registerVerified(t, pool, idSvc, registerInputFor(t, "公开推荐读者"))
+	t.Cleanup(func() { cleanupAuthor(t, pool, viewer.Sub) })
+	seedView(t, h, created.Slug, viewerSid)
+
 	// 真实改稿：新 revision 改挂模型 B，旧版仍对外服务 A。
 	if _, err := h.demos.Update(ctx, demo.UpdateInput{
 		Slug: created.Slug, AuthorID: author.UserID, Title: title + "（新稿）",
@@ -90,6 +116,21 @@ func TestIntegrationPublishedModelCountSurvivesRevisionReview(t *testing.T) {
 	}
 
 	assertPublicState(t, h, created.Slug, modelA, modelB, true)
+	assertPublicSignals(t, h, created.Slug, peers.A, peers.B, viewerSid)
+
+	// 对外版本与当前稿解耦：即使 current 指针暂时为空，也不能移除已发布旧版。
+	if _, err := pool.Exec(ctx,
+		"UPDATE demos SET current_revision_id=NULL WHERE slug=$1", created.Slug); err != nil {
+		t.Fatalf("构造 current_revision_id=NULL 失败: %v", err)
+	}
+	if err := pool.QueryRow(ctx,
+		"SELECT count(*) FROM demo_public_demos WHERE demo_id=$1", demoID).Scan(&visible); err != nil || visible != 1 {
+		t.Fatalf("current=NULL 时旧版不应从公开集合消失: visible=%d err=%v", visible, err)
+	}
+	if _, err := pool.Exec(ctx,
+		"UPDATE demos SET current_revision_id=$2 WHERE slug=$1", created.Slug, current); err != nil {
+		t.Fatalf("恢复当前版本指针失败: %v", err)
+	}
 	if _, err := h.demos.Review(ctx, actor,
 		demo.ReviewInput{Slug: created.Slug, Approve: true}); err != nil {
 		t.Fatalf("复审通过失败: %v", err)
@@ -101,6 +142,30 @@ func TestIntegrationPublishedModelCountSurvivesRevisionReview(t *testing.T) {
 		t.Fatalf("复审通过未切换对外版本: switched=%v err=%v", switched, err)
 	}
 	assertPublicState(t, h, created.Slug, modelB, modelA, true)
+	assertPublicSignals(t, h, created.Slug, peers.B, peers.A, viewerSid)
+}
+
+func assertPublicSignals(t *testing.T, h *Handler, source, want, notWant, viewerSid string) {
+	t.Helper()
+	related := relatedSlugs(t, h, source, "")
+	recommended := recommendedSlugs(t, h, viewerSid, "")
+	for _, tc := range []struct {
+		name string
+		got  []string
+	}{{"相关", related}, {"推荐", recommended}} {
+		found, leaked := false, false
+		for _, slug := range tc.got {
+			if slug == want {
+				found = true
+			}
+			if slug == notWant {
+				leaked = true
+			}
+		}
+		if !found || leaked {
+			t.Fatalf("%s信号=%v，应含 %s 且不含未发布模型候选 %s", tc.name, tc.got, want, notWant)
+		}
+	}
 }
 
 // 匿名详情、模型页、作品筛选必须同源：old 为当前对外模型，pending 为未发布新模型。
@@ -119,9 +184,8 @@ func assertPublicState(t *testing.T, h *Handler, slug, old, pending string, want
 	}
 	for _, tc := range []struct {
 		model string
-		count int
 		want  bool
-	}{{old, 1, true}, {pending, 0, false}} {
+	}{{old, true}, {pending, false}} {
 		rec := httptest.NewRecorder()
 		h.GetModel(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models/"+tc.model, nil), tc.model)
 		if rec.Code != http.StatusOK {
@@ -131,8 +195,14 @@ func assertPublicState(t *testing.T, h *Handler, slug, old, pending string, want
 		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 			t.Fatalf("解析模型页失败: %v", err)
 		}
-		if page.Site.DemoCount != tc.count {
-			t.Fatalf("模型页 %s 计数 = %d，想要 %d", tc.model, page.Site.DemoCount, tc.count)
+		found := false
+		for _, item := range page.Demos {
+			if item.Slug == slug {
+				found = true
+			}
+		}
+		if found != tc.want {
+			t.Fatalf("模型页 %s 是否包含当前作品 = %v，想要 %v；demos=%+v", tc.model, found, tc.want, page.Demos)
 		}
 		got := ownSlugs(t, listSlugs(t, h, "?model="+tc.model), map[string]bool{slug: true})
 		if (len(got) == 1) != tc.want {

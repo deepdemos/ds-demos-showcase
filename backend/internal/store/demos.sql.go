@@ -433,7 +433,7 @@ func (q *Queries) DeleteDemoGcRow(ctx context.Context, objectKey string) error {
 }
 
 const demoIDForRelated = `-- name: DemoIDForRelated :one
-SELECT d.id, d.author_id, COALESCE(d.current_revision_id, 0)::bigint AS current_revision_id
+SELECT d.id, d.author_id, COALESCE(d.published_revision_id, 0)::bigint AS current_revision_id
 FROM demo_public_demos dv
 JOIN demos d ON d.id = dv.demo_id
 WHERE d.slug = $1
@@ -1583,7 +1583,7 @@ seed_classes AS (
 seed_models AS (
     SELECT DISTINCT rm.model_id
       FROM demo_revision_models rm
-      JOIN demos d ON d.current_revision_id = rm.revision_id
+      JOIN demos d ON d.published_revision_id = rm.revision_id
       JOIN seeds s ON s.demo_id = d.id
 ),
 seed_authors AS (

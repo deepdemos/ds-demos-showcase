@@ -389,7 +389,7 @@ type GetModelBySlugRow struct {
 // ---------------------------------------------------------------------------
 // 模型页读路径（模型域 §5.1）
 //
-// 三块独立取数：档案（model_specs）、站内表现（demo_models + demo_stats）、
+// 三块独立取数：档案（model_specs）、站内表现（demo_public_models + demo_stats）、
 // 第三方基准（benchmark_*）。不合并成一个「总分」——三个口径的置信度差得远。
 //
 // 站内表现按**对外 revision**（G18）：公开模型页与公开作品详情必须同源。

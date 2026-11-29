@@ -759,7 +759,7 @@ WHERE (sqlc.arg(board)::text NOT IN ('avg', 'god', 'ghost', 'net')
 -- name: DemoIDForRelated :one
 -- 相关作品的入口：只认公开可见的作品。
 -- 与详情同一口径（404 而不是 403），不给「探测 slug 是否存在」的窗口。
-SELECT d.id, d.author_id, COALESCE(d.current_revision_id, 0)::bigint AS current_revision_id
+SELECT d.id, d.author_id, COALESCE(d.published_revision_id, 0)::bigint AS current_revision_id
 FROM demo_public_demos dv
 JOIN demos d ON d.id = dv.demo_id
 WHERE d.slug = $1;
@@ -818,7 +818,7 @@ seed_classes AS (
 seed_models AS (
     SELECT DISTINCT rm.model_id
       FROM demo_revision_models rm
-      JOIN demos d ON d.current_revision_id = rm.revision_id
+      JOIN demos d ON d.published_revision_id = rm.revision_id
       JOIN seeds s ON s.demo_id = d.id
 ),
 seed_authors AS (
