@@ -35,7 +35,7 @@ export function fieldReason(f: ModelImportField): string | null {
 }
 
 export interface SelectedPayload {
-  ref: { providerId: string; externalId: string };
+  ref: { providerId: string; externalId: string; canonicalId?: string };
   fields: string[];
   label: string;
 }
@@ -229,10 +229,16 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
 
           <div className="flex items-center gap-3">
             <Button
-              disabled={mode === 'conflict' || checkedFields.length === 0 || enqueued}
+              disabled={
+                mode === 'conflict' || checkedFields.length === 0 || enqueued || item === null
+              }
               onClick={() =>
                 onEnqueue({
-                  ref: { providerId: target.providerId, externalId: target.externalId },
+                  ref: {
+                    providerId: target.providerId,
+                    externalId: target.externalId,
+                    ...(item?.canonicalId ? { canonicalId: item.canonicalId } : {}),
+                  },
                   fields: checkedFields,
                   label:
                     mode === 'create'

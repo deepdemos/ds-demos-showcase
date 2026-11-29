@@ -125,7 +125,7 @@ func (h *Handler) applyImport(
 	err = h.demos.InTx(ctx, func(tx pgx.Tx) error {
 		q := h.queries.WithTx(tx)
 
-		target, err := h.diffTarget(ctx, ref)
+		target, err := h.diffTarget(ctx, ref, item.Name)
 		if err != nil {
 			return err
 		}
@@ -158,11 +158,9 @@ func (h *Handler) applyImport(
 				desc = item.Description
 			}
 			id, err := q.CreateModelFromCatalog(ctx, store.CreateModelFromCatalogParams{
-				Slug:   slug,
-				Name:   name,
-				Vendor: vendor,
-				// 导入是管理员对着上游条目点的，有人背书：直接可用。
-				Status:      "active",
+				Slug:        slug,
+				Name:        name,
+				Vendor:      vendor,
 				Description: desc,
 			})
 			if err != nil {
@@ -336,6 +334,10 @@ func (h *Handler) writeSelectedSpecs(
 	}
 	if _, ok := selected["knowledgeCutoff"]; ok {
 		params.KnowledgeCutoff = item.KnowledgeCutoff
+		touchedSpec = true
+	}
+	if _, ok := selected["license"]; ok && values["license"] != "" {
+		params.License = pgtype.Text{String: values["license"], Valid: true}
 		touchedSpec = true
 	}
 	if _, ok := selected["openWeights"]; ok {

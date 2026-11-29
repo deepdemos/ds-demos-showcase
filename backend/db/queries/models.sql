@@ -393,15 +393,45 @@ WHERE source = sqlc.arg(source)::text
 -- 匹配链路的前两步（模型域 §4.6.4）：先按 refs 精确命中，再按 canonical 命中任意 ref。
 -- 后面的别名 / slug / name 匹配交给 ResolveModelRefs——那条 SQL 已经覆盖了三种写法，
 -- 这里不重复一套优先级。
-SELECT r.model_id
-FROM model_offerings r
-WHERE (r.authority = sqlc.arg(authority)::text
+WITH candidates AS (
+    SELECT r.model_id, 0 AS priority, r.id AS source_id
+      FROM model_offerings r
+     WHERE r.authority = sqlc.arg(authority)::text
        AND r.provider_id = sqlc.arg(provider_id)::text
-       AND r.external_id = sqlc.arg(external_id)::text)
-   OR (r.authority = sqlc.arg(authority)::text
+       AND r.external_id = sqlc.arg(external_id)::text
+    UNION ALL
+    SELECT r.model_id, 1 AS priority, r.id AS source_id
+      FROM model_offerings r
+     WHERE r.authority = sqlc.arg(authority)::text
        AND sqlc.narg('canonical_id')::text IS NOT NULL
-       AND r.canonical_id = sqlc.narg('canonical_id')::text)
-ORDER BY (r.provider_id = sqlc.arg(provider_id)::text) DESC, r.id
+       AND r.canonical_id = sqlc.narg('canonical_id')::text
+    UNION ALL
+    SELECT COALESCE(mt.terminal_id, m.id) AS model_id,
+           CASE WHEN lower(m.slug) = lower(sqlc.arg(external_id)::text) THEN 2 ELSE 3 END AS priority,
+           m.id AS source_id
+      FROM models m
+      LEFT JOIN model_merge_targets mt ON mt.model_id = m.id
+     WHERE m.status <> 'deprecated'
+       AND (
+           lower(m.slug) = lower(sqlc.arg(external_id)::text)
+           OR lower(m.name) = lower(sqlc.arg(external_id)::text)
+           OR (sqlc.narg('canonical_id')::text IS NOT NULL AND lower(m.slug) = lower(sqlc.narg('canonical_id')::text))
+           OR (sqlc.narg('canonical_id')::text IS NOT NULL AND lower(m.name) = lower(sqlc.narg('canonical_id')::text))
+           OR lower(m.name) = lower(sqlc.arg(name)::text)
+           OR EXISTS (
+               SELECT 1 FROM model_aliases a
+                WHERE a.model_id = m.id
+                  AND (
+                      lower(a.alias) = lower(sqlc.arg(external_id)::text)
+                      OR (sqlc.narg('canonical_id')::text IS NOT NULL AND lower(a.alias) = lower(sqlc.narg('canonical_id')::text))
+                      OR lower(a.alias) = lower(sqlc.arg(name)::text)
+                  )
+           )
+       )
+)
+SELECT model_id
+FROM candidates
+ORDER BY priority, source_id, model_id
 LIMIT 1;
 
 -- name: ListModelSpecsForFields :one

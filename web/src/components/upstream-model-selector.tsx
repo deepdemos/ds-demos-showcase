@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { searchUpstreamModels, type UpstreamModel } from '@/api';
 import { Button, EmptyState, ErrorState, Input, Skeleton } from '@/components/ui';
@@ -50,6 +50,10 @@ export function UpstreamModelSelector({
   disabled,
 }: UpstreamModelSelectorProps) {
   const [draft, setDraft] = useState(q);
+  const onSelectRef = useRef(onSelect);
+  useEffect(() => {
+    onSelectRef.current = onSelect;
+  }, [onSelect]);
 
   // URL 变了输入框要跟着变（后退、分享链接、清空）。
   useEffect(() => setDraft(q), [q]);
@@ -73,6 +77,13 @@ export function UpstreamModelSelector({
       return res.data.items;
     },
   });
+
+  // URL 深链只有 provider / external id；条目返回后把整行交给父级保存，
+  // 供预览与入队共同使用，避免 canonicalId 在两个动作之间丢失。
+  useEffect(() => {
+    const selected = upstream.data?.find((r) => upstreamRef(r) === selectedRef);
+    if (selected) onSelectRef.current(selected);
+  }, [selectedRef, upstream.data]);
 
   return (
     <section className="flex min-h-0 flex-col gap-3 rounded-xl border border-gray-200 p-4">

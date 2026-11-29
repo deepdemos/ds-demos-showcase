@@ -363,7 +363,7 @@ func (h *Handler) previewImport(ctx context.Context, ref catalogRef) (api.ModelI
 		return api.ModelImportPreview{}, err
 	}
 
-	target, err := h.diffTarget(ctx, ref)
+	target, err := h.diffTarget(ctx, ref, item.Name)
 	if err != nil {
 		return api.ModelImportPreview{}, err
 	}
@@ -397,7 +397,7 @@ func (h *Handler) catalogItem(ctx context.Context, ref catalogRef) (store.GetCat
 }
 
 // diffTarget 找这条上游条目认领到的本地模型（没有就是新建）。
-func (h *Handler) diffTarget(ctx context.Context, ref catalogRef) (*store.GetModelByIDRow, error) {
+func (h *Handler) diffTarget(ctx context.Context, ref catalogRef, name string) (*store.GetModelByIDRow, error) {
 	var canonical pgtype.Text
 	if ref.CanonicalID != "" {
 		canonical = pgtype.Text{String: ref.CanonicalID, Valid: true}
@@ -407,6 +407,7 @@ func (h *Handler) diffTarget(ctx context.Context, ref catalogRef) (*store.GetMod
 		ProviderID:  ref.ProviderID,
 		ExternalID:  ref.ExternalID,
 		CanonicalID: canonical,
+		Name:        name,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

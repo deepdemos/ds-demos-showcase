@@ -76,6 +76,7 @@ test('点选条目把整行交给调用方', async () => {
   expect(onSelect.mock.calls[0][0]).toMatchObject({
     providerId: 'deepseek',
     externalId: 'deepseek-v4',
+    canonicalId: 'deepseek/deepseek-v4',
     slug: 'deepseek-v4',
   });
 });

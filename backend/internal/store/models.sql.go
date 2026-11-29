@@ -417,15 +417,45 @@ func (q *Queries) GetModelBySlug(ctx context.Context, slug string) (GetModelBySl
 }
 
 const getModelDiffTarget = `-- name: GetModelDiffTarget :one
-SELECT r.model_id
-FROM model_offerings r
-WHERE (r.authority = $1::text
+WITH candidates AS (
+    SELECT r.model_id, 0 AS priority, r.id AS source_id
+      FROM model_offerings r
+     WHERE r.authority = $1::text
        AND r.provider_id = $2::text
-       AND r.external_id = $3::text)
-   OR (r.authority = $1::text
+       AND r.external_id = $3::text
+    UNION ALL
+    SELECT r.model_id, 1 AS priority, r.id AS source_id
+      FROM model_offerings r
+     WHERE r.authority = $1::text
        AND $4::text IS NOT NULL
-       AND r.canonical_id = $4::text)
-ORDER BY (r.provider_id = $2::text) DESC, r.id
+       AND r.canonical_id = $4::text
+    UNION ALL
+    SELECT COALESCE(mt.terminal_id, m.id) AS model_id,
+           CASE WHEN lower(m.slug) = lower($3::text) THEN 2 ELSE 3 END AS priority,
+           m.id AS source_id
+      FROM models m
+      LEFT JOIN model_merge_targets mt ON mt.model_id = m.id
+     WHERE m.status <> 'deprecated'
+       AND (
+           lower(m.slug) = lower($3::text)
+           OR lower(m.name) = lower($3::text)
+           OR ($4::text IS NOT NULL AND lower(m.slug) = lower($4::text))
+           OR ($4::text IS NOT NULL AND lower(m.name) = lower($4::text))
+           OR lower(m.name) = lower($5::text)
+           OR EXISTS (
+               SELECT 1 FROM model_aliases a
+                WHERE a.model_id = m.id
+                  AND (
+                      lower(a.alias) = lower($3::text)
+                      OR ($4::text IS NOT NULL AND lower(a.alias) = lower($4::text))
+                      OR lower(a.alias) = lower($5::text)
+                  )
+           )
+       )
+)
+SELECT model_id
+FROM candidates
+ORDER BY priority, source_id, model_id
 LIMIT 1
 `
 
@@ -434,6 +464,7 @@ type GetModelDiffTargetParams struct {
 	ProviderID  string
 	ExternalID  string
 	CanonicalID pgtype.Text
+	Name        string
 }
 
 // 「补全」模式要先知道这条上游条目认领到了哪个本地模型（没有就是新建）。
@@ -447,6 +478,7 @@ func (q *Queries) GetModelDiffTarget(ctx context.Context, arg GetModelDiffTarget
 		arg.ProviderID,
 		arg.ExternalID,
 		arg.CanonicalID,
+		arg.Name,
 	)
 	var model_id int64
 	err := row.Scan(&model_id)
