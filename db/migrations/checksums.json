@@ -52,5 +52,5 @@
   "db/migrations/0041_notification_objects.sql": "ca83309b6f461d160667152d22f26b16bc788260419a544012cdca02f3b5676f",
   "db/migrations/0042_notification_drop_legacy_columns.sql": "f874eb61202ad715af6cc406d3ad920b2717a3927c17bc3e5e2b36c1eaa594ca",
   "db/migrations/0043_model_create_permission.sql": "80be7307e30af1a2e3540b9c0d03bf1ac00ef7e2442de166d454466f65db0624",
-  "db/migrations/0044_catalog_license.sql": "f2e9b23da942432351ed2a16c92055eee9e0cce832c41ed3b244b461393468b5"
+  "db/migrations/0044_catalog_license.sql": "c248ea02c07c3e41b4751036a16c624eab8656fd083c760b3bf5771766d58595"
 }
