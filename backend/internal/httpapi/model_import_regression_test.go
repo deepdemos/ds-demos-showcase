@@ -142,3 +142,40 @@ func TestIntegrationModelImportUsesMirrorCanonical(t *testing.T) {
 		t.Fatalf("apply 未写回镜像 canonical: %q err=%v", stored, err)
 	}
 }
+
+func TestIntegrationModelImportEmptyCanonicalDoesNotClaim(t *testing.T) {
+	h, idSvc, pool := newModelTestHandler(t)
+	ctx := context.Background()
+	tag := uniq()
+	providerID := "it-empty-canonical-" + tag
+	unrelated := "it-unrelated-" + tag
+	insertModel(t, pool, unrelated, "Unrelated "+tag, "active")
+	if _, err := pool.Exec(ctx, `INSERT INTO model_offerings
+		(model_id, authority, provider_id, provider_name, external_id, canonical_id)
+		SELECT id, 'models.dev', $1, $1, 'old', '' FROM models WHERE slug=$2`,
+		providerID, unrelated); err != nil {
+		t.Fatalf("准备空 canonical 认领失败: %v", err)
+	}
+	// 同一个镜像 externalId 连续覆盖 NULL 与空串，两种都不能误认到旧模型。
+	putCatalogItem(t, pool, providerID, "new", "No Match "+tag, map[string]any{"canonical": nil})
+	sid := mkAdmin(t, pool, idSvc, "ec-"+tag[:6])
+	for _, canonical := range []any{nil, ""} {
+		putCatalogItem(t, pool, providerID, "new", "No Match "+tag, map[string]any{"canonical": canonical})
+		rec := postJSONWithSession(t, h, "/api/v1/admin/models/import/preview", sid,
+			`{"providerId":"`+providerID+`","externalId":"new"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("预览 = %d，想要 200；body=%s", rec.Code, rec.Body.String())
+		}
+		var preview struct {
+			Mode        string          `json:"mode"`
+			Target      json.RawMessage `json:"target"`
+			CanonicalID string          `json:"canonicalId"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
+			t.Fatal(err)
+		}
+		if preview.Mode != "create" || len(preview.Target) != 0 {
+			t.Fatalf("canonical=%v 不应认领旧模型: mode=%s target=%s", canonical, preview.Mode, preview.Target)
+		}
+	}
+}

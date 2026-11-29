@@ -40,8 +40,8 @@ export interface ModelImportApply {
      */
   providerId: string;
   /**
-     * 上游条目 id
-     * @maxLength 200
+     * 上游条目 id，与 UpstreamModel 的外部 id 长度一致
+     * @maxLength 256
      */
   externalId: string;
   /** 上游 canonical 标识 */

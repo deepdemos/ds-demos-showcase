@@ -38,6 +38,8 @@ LEFT JOIN LATERAL (
 ) claim ON true
 WHERE (sqlc.narg('provider_id')::text IS NULL
        OR i.provider_id = sqlc.narg('provider_id')::text)
+  AND (sqlc.narg('external_id')::text IS NULL
+       OR i.external_id = sqlc.narg('external_id')::text)
   AND (sqlc.narg('q')::text IS NULL
        OR i.name ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'
        OR i.external_id ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'

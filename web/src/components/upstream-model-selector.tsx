@@ -86,7 +86,7 @@ export function UpstreamModelSelector({
       const at = selectedRef!.indexOf('/');
       if (at <= 0 || at === selectedRef!.length - 1) return [];
       const res = await searchUpstreamModels({
-        q: selectedRef!.slice(at + 1),
+        externalId: selectedRef!.slice(at + 1),
         providerId: selectedRef!.slice(0, at),
       });
       if (res.status !== 200) throw new Error(`目录条目读取失败（HTTP ${res.status}）`);

@@ -240,13 +240,13 @@ func TestIntegrationUpstreamSearchRejectsLongKeyword(t *testing.T) {
 func TestIntegrationUpstreamSearchFiltersByProvider(t *testing.T) {
 	h, _, pool := newModelTestHandler(t)
 	tag := uniq()
-	externalID := "shared-" + tag
+	externalID := strings.Repeat("x", 150) + tag
 	putCatalogItem(t, pool, "it-first-"+tag, externalID, "同名条目-"+tag, nil)
 	putCatalogItem(t, pool, "it-second-"+tag, externalID, "同名条目-"+tag, nil)
 
 	rec := httptest.NewRecorder()
 	h.SearchUpstreamModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models/upstream", nil),
-		api.SearchUpstreamModelsParams{Q: &externalID, ProviderId: strPtr("it-second-" + tag)})
+		api.SearchUpstreamModelsParams{ExternalId: &externalID, ProviderId: strPtr("it-second-" + tag)})
 	got := decodeUpstreamSearch(t, rec)
 	if len(got.Items) != 1 || got.Items[0].ProviderId != "it-second-"+tag {
 		t.Fatalf("精确 provider 过滤失败: %+v", got.Items)

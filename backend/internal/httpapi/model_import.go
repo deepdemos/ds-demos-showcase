@@ -368,7 +368,7 @@ func (h *Handler) previewImport(ctx context.Context, ref catalogRef) (api.ModelI
 		return api.ModelImportPreview{}, err
 	}
 
-	out := api.ModelImportPreview{Mode: "create"}
+	out := api.ModelImportPreview{Mode: "create", CanonicalId: item.CanonicalID.String}
 	if target != nil {
 		// 已被认领：对方是 candidate / unverified 时提示可合并，但不是这条路能做的，
 		// 所以这里只把「是谁占着」说清楚（模型域 §4.7.4）。

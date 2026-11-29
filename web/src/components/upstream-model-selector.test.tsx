@@ -103,7 +103,7 @@ test('默认列表不含深链目标时按 provider 与 externalId 精确恢复'
   );
   await waitFor(() => expect(onSelect).toHaveBeenCalledWith(claimed));
   expect(vi.mocked(searchUpstreamModels)).toHaveBeenCalledWith({
-    q: 'deepseek-v4',
+    externalId: 'deepseek-v4',
     providerId: 'deepseek',
   });
 });

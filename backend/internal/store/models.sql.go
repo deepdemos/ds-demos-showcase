@@ -437,7 +437,8 @@ claimed AS (
        AND ((r.provider_id = $4::text
              AND r.external_id = $1::text)
             OR ($2::text IS NOT NULL
-                AND r.canonical_id = $2::text))
+                AND r.canonical_id = $2::text
+                AND btrim($2::text) <> ''))
 ),
 matched AS (
     SELECT COALESCE(mt.terminal_id, m.id) AS model_id,

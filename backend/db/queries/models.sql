@@ -412,7 +412,8 @@ claimed AS (
        AND ((r.provider_id = sqlc.arg(provider_id)::text
              AND r.external_id = sqlc.arg(external_id)::text)
             OR (sqlc.narg('canonical_id')::text IS NOT NULL
-                AND r.canonical_id = sqlc.narg('canonical_id')::text))
+                AND r.canonical_id = sqlc.narg('canonical_id')::text
+                AND btrim(sqlc.narg('canonical_id')::text) <> ''))
 ),
 matched AS (
     SELECT COALESCE(mt.terminal_id, m.id) AS model_id,

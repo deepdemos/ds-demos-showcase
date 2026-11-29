@@ -56,6 +56,10 @@ func (h *Handler) SearchUpstreamModels(w http.ResponseWriter, r *http.Request, p
 	if params.ProviderId != nil && strings.TrimSpace(*params.ProviderId) != "" {
 		providerID = pgtype.Text{String: strings.TrimSpace(*params.ProviderId), Valid: true}
 	}
+	var externalID pgtype.Text
+	if params.ExternalId != nil && strings.TrimSpace(*params.ExternalId) != "" {
+		externalID = pgtype.Text{String: strings.TrimSpace(*params.ExternalId), Valid: true}
+	}
 
 	// 长度按**用户输入**判定（上面那行），转义放在判定之后：转义会改变字符数，
 	// 不该让「搜一串百分号」比「搜同样多的汉字」更容易被拒。
@@ -70,6 +74,7 @@ func (h *Handler) SearchUpstreamModels(w http.ResponseWriter, r *http.Request, p
 	rows, err := h.queries.SearchUpstreamModels(ctx, store.SearchUpstreamModelsParams{
 		Q:          needle,
 		ProviderID: providerID,
+		ExternalID: externalID,
 		RowLimit:   upstreamSearchLimit,
 	})
 	if err != nil {

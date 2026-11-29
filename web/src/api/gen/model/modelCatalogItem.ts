@@ -43,8 +43,8 @@ export interface ModelCatalogItem {
      */
   providerName: string;
   /**
-     * 上游条目 id（原文，含 `:free` 这类渠道标记）
-     * @maxLength 200
+     * 上游条目 id，与 UpstreamModel 的外部 id 长度一致（原文，含 `:free` 这类渠道标记）
+     * @maxLength 256
      */
   externalId: string;
   /**

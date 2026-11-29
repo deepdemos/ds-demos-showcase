@@ -72,7 +72,8 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
       item?.canonicalId ?? null,
     ],
     // 预览必须包含 canonical；条目尚未恢复时先等，不能缓存一份不同源的差异。
-    enabled: target !== null && item !== null,
+    // preview 自己返回镜像 canonical；选择器回查失败也不能让这里无限等待。
+    enabled: target !== null,
     queryFn: async () => {
       const res = await previewModelImport({
         providerId: target!.providerId,
@@ -229,15 +230,13 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
 
           <div className="flex items-center gap-3">
             <Button
-              disabled={
-                mode === 'conflict' || checkedFields.length === 0 || enqueued || item === null
-              }
+              disabled={mode === 'conflict' || checkedFields.length === 0 || enqueued}
               onClick={() =>
                 onEnqueue({
                   ref: {
                     providerId: target.providerId,
                     externalId: target.externalId,
-                    ...(item?.canonicalId ? { canonicalId: item.canonicalId } : {}),
+                    ...(preview.data?.canonicalId ? { canonicalId: preview.data.canonicalId } : {}),
                   },
                   fields: checkedFields,
                   label:

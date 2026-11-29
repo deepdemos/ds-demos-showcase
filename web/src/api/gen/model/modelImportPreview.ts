@@ -34,6 +34,8 @@ import type { Model } from './model';
 import type { ModelImportField } from './modelImportField';
 
 export interface ModelImportPreview {
+  /** 镜像里的 canonical（可为空串）；深链预览与入队共用此值，不依赖选择器缓存。 */
+  canonicalId: string;
   /**
      * `create`（新建）/ `complete`（补全）/ `conflict`（上游条目已被别的模型占着）。
      *
