@@ -160,7 +160,10 @@ func TestIntegrationModelImportEmptyCanonicalDoesNotClaim(t *testing.T) {
 	putCatalogItem(t, pool, providerID, "new", "No Match "+tag, map[string]any{"canonical": nil})
 	sid := mkAdmin(t, pool, idSvc, "ec-"+tag[:6])
 	for _, canonical := range []any{nil, "", "   "} {
-		putCatalogItem(t, pool, providerID, "new", "No Match "+tag, map[string]any{"canonical": canonical})
+		if _, err := pool.Exec(ctx, `UPDATE model_catalog_items SET canonical_id=$1
+			WHERE provider_id=$2 AND external_id='new'`, canonical, providerID); err != nil {
+			t.Fatalf("写入 canonical=%v 失败: %v", canonical, err)
+		}
 		rec := postJSONWithSession(t, h, "/api/v1/admin/models/import/preview", sid,
 			`{"providerId":"`+providerID+`","externalId":"new"}`)
 		if rec.Code != http.StatusOK {
@@ -177,5 +180,20 @@ func TestIntegrationModelImportEmptyCanonicalDoesNotClaim(t *testing.T) {
 		if preview.Mode != "create" || len(preview.Target) != 0 {
 			t.Fatalf("canonical=%v 不应认领旧模型: mode=%s target=%s", canonical, preview.Mode, preview.Target)
 		}
+	}
+	apply := postJSONWithSession(t, h, "/api/v1/admin/models/import/apply", sid,
+		`{"providerId":"`+providerID+`","externalId":"new","fields":["description"]}`)
+	if apply.Code != http.StatusOK {
+		t.Fatalf("空白 canonical 导入失败: %d body=%s", apply.Code, apply.Body.String())
+	}
+	var storedNull bool
+	if err := pool.QueryRow(ctx, `SELECT canonical_id IS NULL FROM model_offerings
+		WHERE provider_id=$1 AND external_id='new'`, providerID).Scan(&storedNull); err != nil || !storedNull {
+		t.Fatalf("空白 canonical 落库应为 NULL: storedNull=%v err=%v", storedNull, err)
+	}
+	var unrelatedName string
+	if err := pool.QueryRow(ctx, "SELECT name FROM models WHERE slug=$1", unrelated).
+		Scan(&unrelatedName); err != nil || unrelatedName != "Unrelated "+tag {
+		t.Fatalf("无关模型被改写: %q err=%v", unrelatedName, err)
 	}
 }
