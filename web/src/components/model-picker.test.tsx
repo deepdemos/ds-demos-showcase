@@ -15,10 +15,11 @@ const catalog = vi.hoisted(() => ({
   }[],
 }));
 
+const listModelsMock = vi.hoisted(() => vi.fn());
 const searchUpstreamModelsMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/api', () => ({
-  listModels: () => Promise.resolve({ status: 200, data: catalog }),
+  listModels: listModelsMock,
   searchUpstreamModels: searchUpstreamModelsMock,
 }));
 
@@ -70,6 +71,8 @@ describe('ModelPicker', () => {
     catalog.items = [
       { slug: 'deepseek-chat', name: 'DeepSeek Chat', vendor: 'DeepSeek', aliases: ['ds-v3'] },
     ];
+    listModelsMock.mockReset();
+    listModelsMock.mockImplementation(() => Promise.resolve({ status: 200, data: catalog }));
     searchUpstreamModelsMock.mockReset();
     searchUpstreamModelsMock.mockResolvedValue({ status: 200, data: { items: [] } });
   });
@@ -306,5 +309,22 @@ describe('ModelPicker', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '直接申请收录「NewModel」' }));
     expect(latestProposals).toHaveBeenLastCalledWith([{ name: 'NewModel' }]);
+  });
+
+  test('提案模式下站内目录加载失败时，已选模型只展示一次且不误标为不在可选目录中', async () => {
+    listModelsMock.mockResolvedValue({ status: 503, data: { code: 'unavailable' } });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ControlledPicker initialSlugs={['deepseek-chat']} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText(/站内模型目录暂时读不到/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/搜索模型/), { target: { value: 'DeepSeek' } });
+
+    expect(screen.getAllByRole('button', { name: '移除 deepseek-chat' })).toHaveLength(1);
+    expect(screen.queryByText(/不在可选目录中/)).toBeNull();
   });
 });

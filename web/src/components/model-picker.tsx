@@ -205,11 +205,12 @@ export function ModelPicker({
     );
   }
 
+  const catalogReady = !isPending && !isError && data !== undefined;
   const known = new Set(siteModels.map((m) => m.slug));
   const elevatedSlugs = new Set(layerOneElevated.map((e) => e.slug));
-  const orphans = [...new Set([...extra, ...value])].filter(
-    (s) => !known.has(s) && !elevatedSlugs.has(s),
-  );
+  const orphans = catalogReady
+    ? [...new Set([...extra, ...value])].filter((s) => !known.has(s) && !elevatedSlugs.has(s))
+    : [];
 
   return (
     <fieldset className="flex flex-col gap-3 rounded-lg border border-gray-200 p-3 text-sm">
@@ -296,7 +297,7 @@ export function ModelPicker({
           </div>
         )}
 
-        {trimmedQuery !== '' && value.length > 0 ? (
+        {catalogReady && trimmedQuery !== '' && value.length > 0 ? (
           <div className="mt-1 flex flex-col gap-1">
             <span className="text-xs text-gray-500">已勾选的站内模型（{value.length}）：</span>
             <SelectedList value={value} onRemove={(s) => toggle(s, false)} disabled={disabled} />

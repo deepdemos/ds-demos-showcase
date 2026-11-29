@@ -90,6 +90,8 @@ export function EditDemoPage() {
           setDemoType(next.demo.demoType === '' ? 'web' : next.demo.demoType);
           // 预填当前的声明：编辑表单提交的是「这次声明了哪些」，不预填就等于默认清空。
           setModelSlugs(next.demo.models.map((m) => m.slug));
+          // 路由直接切换 :slug 时清空上一件作品未提交的收录提案，避免挂错来源作品。
+          setModelProposals([]);
           // 分类同样要预填。但注意语义差异：服务端把「不传」当作「不改」，
           // 所以这里的预填是「让勾选状态如实反映现状」，而不是「必须交回」。
           setClassificationSlugs(next.demo.classifications.map((c) => c.slug));
