@@ -87,6 +87,7 @@ RETURNING id`).Scan(&badPropID); err != nil {
 		}
 	})
 
+	attachProposalSourceDraft(t, pool, okPropID)
 	okIDStr := strconv.FormatInt(okPropID, 10)
 	badIDStr := strconv.FormatInt(badPropID, 10)
 	batchPayload := `{"ids":[` + okIDStr + `],"decision":"approve"}`
@@ -181,6 +182,7 @@ RETURNING id`, name).Scan(&pid); err != nil {
 			}
 		})
 
+		attachProposalSourceDraft(t, pool, pid)
 		codes := make([]int, 2)
 		start := make(chan struct{})
 		var wg sync.WaitGroup
@@ -264,6 +266,8 @@ RETURNING id`, nameB, prov, ext).Scan(&pidB); err != nil {
 			}
 		})
 
+		attachProposalSourceDraft(t, pool, pidA)
+		attachProposalSourceDraft(t, pool, pidB)
 		type result struct {
 			code int
 			body string

@@ -1,4 +1,4 @@
--- 批准 new_model 收录提案所需的事务内查询（#593）。
+-- 批准 new_model 收录提案所需的事务内查询（#593 / #594）。
 --
 -- 为什么拆独立文件而不塞进 proposals.sql / models.sql：避免跨票修改热点查询文件产生合并冲突，
 -- sqlc 自动扫描 db/queries 目录。
@@ -9,6 +9,16 @@ SELECT id, kind, status, payload
 FROM proposals
 WHERE id = @id AND status = 'pending' AND erased_at IS NULL
 FOR UPDATE;
+
+-- name: LockModelProposalSourceDemo :one
+-- 审核发布和改稿都更新 demos 行。锁到后再读两个版本指针，才能保证声明写入时仍属草稿。
+-- 保留外键所需的 KEY SHARE，避免与正在插入新版本的改稿事务互相等待。
+SELECT d.current_revision_id, d.published_revision_id
+FROM proposal_refs r
+JOIN demos d ON d.id = r.demo_id
+WHERE r.proposal_id = @proposal_id AND r.role = 'subject'
+  AND d.deleted_at IS NULL AND d.erased_at IS NULL
+FOR NO KEY UPDATE OF d;
 
 -- name: FindOfferingOwner :one
 -- 查一条上游三元组是否已被某个本地模型认领，并沿统一视图 model_merge_targets 追到合并链终点
