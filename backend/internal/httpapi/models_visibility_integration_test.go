@@ -115,7 +115,14 @@ func TestIntegrationPublishedModelCountSurvivesRevisionReview(t *testing.T) {
 		t.Fatal("改稿后当前 revision 与已发布版本仍相同")
 	}
 
-	assertPublicState(t, h, created.Slug, modelA, modelB, true)
+	// 候选 B 自己也改稿到 A：公开候选必须仍读它已发布的 B，不读未审 A。
+	if _, err := h.demos.Update(ctx, demo.UpdateInput{
+		Slug: peers.B, AuthorID: peerAuthor.UserID, Title: "公开候选 B（复审）-" + tag,
+		Description: "候选复审", DemoType: "web", ModelSlugs: []string{modelA},
+	}); err != nil {
+		t.Fatalf("候选自身复审失败: %v", err)
+	}
+	assertPublicState(t, h, created.Slug, modelA, modelB, 2, 1, true)
 	assertPublicSignals(t, h, created.Slug, peers.A, peers.B, viewerSid)
 
 	// 对外版本与当前稿解耦：即使 current 指针暂时为空，也不能移除已发布旧版。
@@ -127,6 +134,8 @@ func TestIntegrationPublishedModelCountSurvivesRevisionReview(t *testing.T) {
 		"SELECT count(*) FROM demo_public_demos WHERE demo_id=$1", demoID).Scan(&visible); err != nil || visible != 1 {
 		t.Fatalf("current=NULL 时旧版不应从公开集合消失: visible=%d err=%v", visible, err)
 	}
+	assertPublicState(t, h, created.Slug, modelA, modelB, 2, 1, true)
+	assertPublicSignals(t, h, created.Slug, peers.A, peers.B, viewerSid)
 	if _, err := pool.Exec(ctx,
 		"UPDATE demos SET current_revision_id=$2 WHERE slug=$1", created.Slug, current); err != nil {
 		t.Fatalf("恢复当前版本指针失败: %v", err)
@@ -141,7 +150,7 @@ func TestIntegrationPublishedModelCountSurvivesRevisionReview(t *testing.T) {
 		Scan(&switched); err != nil || !switched {
 		t.Fatalf("复审通过未切换对外版本: switched=%v err=%v", switched, err)
 	}
-	assertPublicState(t, h, created.Slug, modelB, modelA, true)
+	assertPublicState(t, h, created.Slug, modelB, modelA, 2, 1, true)
 	assertPublicSignals(t, h, created.Slug, peers.B, peers.A, viewerSid)
 }
 
@@ -169,7 +178,7 @@ func assertPublicSignals(t *testing.T, h *Handler, source, want, notWant, viewer
 }
 
 // 匿名详情、模型页、作品筛选必须同源：old 为当前对外模型，pending 为未发布新模型。
-func assertPublicState(t *testing.T, h *Handler, slug, old, pending string, wantOld bool) {
+func assertPublicState(t *testing.T, h *Handler, slug, old, pending string, oldCount, pendingCount int, wantOld bool) {
 	t.Helper()
 	if !wantOld {
 		t.Fatal("断言模式无效")
@@ -184,8 +193,9 @@ func assertPublicState(t *testing.T, h *Handler, slug, old, pending string, want
 	}
 	for _, tc := range []struct {
 		model string
+		count int
 		want  bool
-	}{{old, true}, {pending, false}} {
+	}{{old, oldCount, true}, {pending, pendingCount, false}} {
 		rec := httptest.NewRecorder()
 		h.GetModel(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models/"+tc.model, nil), tc.model)
 		if rec.Code != http.StatusOK {
@@ -194,6 +204,19 @@ func assertPublicState(t *testing.T, h *Handler, slug, old, pending string, want
 		var page api.ModelProfile
 		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 			t.Fatalf("解析模型页失败: %v", err)
+		}
+		if page.Site.DemoCount != tc.count {
+			t.Fatalf("模型页 %s 计数=%d，想要 %d", tc.model, page.Site.DemoCount, tc.count)
+		}
+		if len(page.Providers) != 1 || page.Providers[0].DemoCount != tc.count {
+			t.Fatalf("模型页 %s provider 分布=%+v，想要计数 %d", tc.model, page.Providers, tc.count)
+		}
+		listing := getWithSession(t, h, "/api/v1/demos?model="+tc.model, "")
+		var summary struct {
+			Total int `json:"total"`
+		}
+		if err := json.Unmarshal(listing.Body.Bytes(), &summary); err != nil || summary.Total != tc.count {
+			t.Fatalf("公开筛选 %s total=%d err=%v，想要 %d", tc.model, summary.Total, err, tc.count)
 		}
 		found := false
 		for _, item := range page.Demos {

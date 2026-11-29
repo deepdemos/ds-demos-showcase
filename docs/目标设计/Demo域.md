@@ -215,7 +215,7 @@ manifest_hash = sha256(canonical)
 
 1. **多值**：每个维度都可多条——「多个模型接力完成」是常态；同一件作品可同时用多个平台 / 配置 / 技能。`demo_revision_models` 的 PK = `(revision_id, model_id)`：同一模型经不同 provider 用过**算一条**，`provider_id` 只是属性（可空）。
 2. **每版只记本版**：数据模型层**不做继承 / 追加**。新增 revision 时由**前端自动预填**上一版的数据——「追加」是 UI 行为，不是数据模型行为（G18）。
-3. **「当前」= `Demo.current_revision_id`**：demo 层的「当前版本用了什么」是**纯派生值**，不加冗余列。`?model=` 筛选、`model_counts` 计数、平台归属全部按当前 revision 算，回滚后跟着回滚——与 **G7**（题目归属按当前 revision）同构。
+3. **「当前」= `Demo.current_revision_id`**：demo 层的「当前版本用了什么」是**纯派生值**，不加冗余列。公开 `?model=` 筛选、`model_counts` 计数、平台归属按 `published_revision_id`；`demo_models` 保留作者/提案的当前稿语义。
 4. **demo 层同名表改为视图**：`demo_models` / `demo_platforms` / `demo_platform_configs` / `demo_skills` **保留表名，但由表改为视图**（`demos ⋈ demo_revisions(current) ⋈ demo_revision_*`），由各自拥有域定义；本域只依赖视图形状，读路径 SQL 不用重写。
 
 `platform` 维度由 `demo_revision_platforms` 表达，**不设 `gen_platform` 列**（G18）。
@@ -335,7 +335,7 @@ demo_skills           = demos ⋈ demo_revisions(current) ⋈ demo_revision_skil
 | `source` | text | `api` / `legacy_tag` / `migration` / `attribution` / `merge`（≤16 字符） |
 | `created_at` | timestamptz | |
 
-**`DemoModel`（demo 层）**：**不再是表，改为视图**（G18）——定义 = `demos ⋈ demo_revisions(current) ⋈ demo_revision_models`，只按当前 revision 派生，供列表 / 模型页读路径沿用。
+**`DemoModel`（demo 层）**：**不再是表，改为视图**（G18）——定义 = `demos ⋈ demo_revisions(current) ⋈ demo_revision_models`，供作者编辑与随稿提案使用；公开列表 / 模型页使用 `demo_public_models`（按 `published_revision_id`）。
 
 **`DemoTask`**：**不再是表，改为视图**（G7）。定义 = `demos ⋈ demo_revisions(当前) ⋈ task_prompts`，只按当前 revision 派生；详见《实体域数据结构设计》§1.3 / §3.6。
 
