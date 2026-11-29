@@ -85,6 +85,29 @@ func (q *Queries) InsertModelOfferingStrict(ctx context.Context, arg InsertModel
 	return err
 }
 
+const lockModelProposalSourceDemo = `-- name: LockModelProposalSourceDemo :one
+SELECT d.current_revision_id, d.published_revision_id
+FROM proposal_refs r
+JOIN demos d ON d.id = r.demo_id
+WHERE r.proposal_id = $1 AND r.role = 'subject'
+  AND d.deleted_at IS NULL AND d.erased_at IS NULL
+FOR NO KEY UPDATE OF d
+`
+
+type LockModelProposalSourceDemoRow struct {
+	CurrentRevisionID   pgtype.Int8
+	PublishedRevisionID pgtype.Int8
+}
+
+// 审核发布和改稿都更新 demos 行。锁到后再读两个版本指针，才能保证声明写入时仍属草稿。
+// 保留外键所需的 KEY SHARE，避免与正在插入新版本的改稿事务互相等待。
+func (q *Queries) LockModelProposalSourceDemo(ctx context.Context, proposalID int64) (LockModelProposalSourceDemoRow, error) {
+	row := q.db.QueryRow(ctx, lockModelProposalSourceDemo, proposalID)
+	var i LockModelProposalSourceDemoRow
+	err := row.Scan(&i.CurrentRevisionID, &i.PublishedRevisionID)
+	return i, err
+}
+
 const lockPendingProposalForModel = `-- name: LockPendingProposalForModel :one
 
 SELECT id, kind, status, payload
@@ -100,7 +123,7 @@ type LockPendingProposalForModelRow struct {
 	Payload []byte
 }
 
-// 批准 new_model 收录提案所需的事务内查询（#593）。
+// 批准 new_model 收录提案所需的事务内查询（#593 / #594）。
 //
 // 为什么拆独立文件而不塞进 proposals.sql / models.sql：避免跨票修改热点查询文件产生合并冲突，
 // sqlc 自动扫描 db/queries 目录。

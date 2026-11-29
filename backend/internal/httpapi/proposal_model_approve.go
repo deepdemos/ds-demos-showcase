@@ -141,7 +141,7 @@ func offeringClaimConflictMessage(owner store.FindOfferingOwnerRow) string {
 }
 
 // approveNewModelProposal 执行 new_model 提案批准：锁提案 → 校验与查重 → 复用 createModelInTx 建候选
-// →（如有上游三元组）当场认领 model_offerings → 回填提案 result_kind='model'/result_id → 写审计。
+// → 认领上游条目（若有）→ 挂到作品当前草稿 → 回填提案产物并写审计。
 func (h *Handler) approveNewModelProposal(ctx context.Context, actor demo.Actor, id int64) (api.ProposalReviewResult, *proposalFailure) {
 	if h.pool == nil {
 		return api.ProposalReviewResult{}, proposalFail(http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
@@ -168,6 +168,20 @@ func (h *Handler) approveNewModelProposal(ctx context.Context, actor demo.Actor,
 	parsed, failure := parseNewModelProposalPayload(locked.Payload)
 	if failure != nil {
 		return api.ProposalReviewResult{}, failure
+	}
+
+	sourceDemo, err := q.LockModelProposalSourceDemo(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return api.ProposalReviewResult{}, proposalFail(http.StatusConflict, api.Conflict,
+			"提案没有可用的来源作品，请恢复作品后重试或驳回提案")
+	}
+	if err != nil {
+		slog.Error("批准模型提案锁定来源作品失败", "proposal_id", id, "err", err)
+		return api.ProposalReviewResult{}, proposalFail(http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+	}
+	if !sourceDemo.CurrentRevisionID.Valid || sourceDemo.CurrentRevisionID == sourceDemo.PublishedRevisionID {
+		return api.ProposalReviewResult{}, proposalFail(http.StatusConflict, api.Conflict,
+			"该作品当前没有未发布的版本，请作者先提交改稿后再批准提案")
 	}
 
 	vendor := parsed.Vendor
@@ -267,6 +281,14 @@ func (h *Handler) approveNewModelProposal(ctx context.Context, actor demo.Actor,
 		}
 	}
 
+	if err := q.InsertRevisionModel(ctx, store.InsertRevisionModelParams{
+		RevisionID: sourceDemo.CurrentRevisionID.Int64,
+		ModelID:    modelID,
+	}); err != nil {
+		slog.Error("批准模型提案挂载声明失败", "proposal_id", id, "model_id", modelID, "err", err)
+		return api.ProposalReviewResult{}, proposalFail(http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+	}
+
 	if _, err := q.MarkProposalApproved(ctx, store.MarkProposalApprovedParams{
 		ID:         id,
 		ResultKind: pgtype.Text{String: "model", Valid: true},
@@ -281,7 +303,7 @@ func (h *Handler) approveNewModelProposal(ctx context.Context, actor demo.Actor,
 	}
 
 	// 提案审核审计放在同一事务里（实体域 §4.10 KB-16）：
-	// 模型行、认领行、提案状态、model:create 与 proposal:review 五者同生共死。
+	// 候选、认领、版本声明、提案状态和审计同生共死。
 	beforeJSON, err := json.Marshal(map[string]string{"status": locked.Status})
 	if err != nil {
 		slog.Error("批准模型提案序列化审计 before 失败", "proposal_id", id, "err", err)
@@ -291,6 +313,7 @@ func (h *Handler) approveNewModelProposal(ctx context.Context, actor demo.Actor,
 		"status":      "approved",
 		"result_kind": "model",
 		"result_id":   modelID,
+		"revision_id": sourceDemo.CurrentRevisionID.Int64,
 	})
 	if err != nil {
 		slog.Error("批准模型提案序列化审计 after 失败", "proposal_id", id, "err", err)

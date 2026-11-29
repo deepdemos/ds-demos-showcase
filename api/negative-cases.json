@@ -1064,6 +1064,13 @@
           "file": "backend/internal/httpapi/proposal_model_approve_integration_test.go",
           "name": "TestIntegrationApproveNewModelProposalConflictsAndRejects"
         }
+      },
+      {
+        "case": "批准收录提案遇到已发布且无草稿的来源作品时返回 409",
+        "test": {
+          "file": "backend/internal/httpapi/proposal_model_attachment_integration_test.go",
+          "name": "TestIntegrationApproveModelProposalRequiresUnpublishedRevision"
+        }
       }
     ],
     "POST /api/v1/admin/reviews/{kind}/{id}": [
@@ -1079,6 +1086,13 @@
         "test": {
           "file": "backend/internal/httpapi/proposal_model_approve_race_integration_test.go",
           "name": "TestIntegrationApproveNewModelProposalUnifiedAndAuth"
+        }
+      },
+      {
+        "case": "提案批准与作品审核并发时等待作品事务并重新检查已发布版本",
+        "test": {
+          "file": "backend/internal/httpapi/proposal_model_attachment_integration_test.go",
+          "name": "TestIntegrationApproveModelProposalWaitsForPublication"
         }
       }
     ],

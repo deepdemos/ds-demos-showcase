@@ -92,6 +92,7 @@ RETURNING id`, modelName).Scan(&proposalID); err != nil {
 			t.Errorf("清理提案失败: %v", err)
 		}
 	})
+	attachProposalSourceDraft(t, pool, proposalID)
 
 	rec := httptest.NewRecorder()
 	h.ReviewAdminProposal(rec, proposalReq(http.MethodPost, "/api/v1/admin/proposals/x/review", adminSID, `{"decision":"approve"}`), int(proposalID))
@@ -209,6 +210,7 @@ RETURNING id`, modelName, providerID, externalID).Scan(&proposalID); err != nil 
 			t.Errorf("清理目录镜像失败: %v", err)
 		}
 	})
+	attachProposalSourceDraft(t, pool, proposalID)
 
 	rec := httptest.NewRecorder()
 	h.ReviewAdminProposal(rec, proposalReq(http.MethodPost, "/api/v1/admin/proposals/x/review", adminSID, `{"decision":"approve"}`), int(proposalID))
@@ -308,6 +310,7 @@ VALUES ($1, 'models.dev', $2, 'Prov', $3),
 			t.Fatalf("插提案失败: %v", err)
 		}
 		propIDs = append(propIDs, id)
+		attachProposalSourceDraft(t, pool, id)
 		return id
 	}
 
