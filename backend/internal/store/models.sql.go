@@ -417,68 +417,74 @@ func (q *Queries) GetModelBySlug(ctx context.Context, slug string) (GetModelBySl
 }
 
 const getModelDiffTarget = `-- name: GetModelDiffTarget :one
-WITH candidates AS (
-    SELECT r.model_id, 0 AS priority, r.id AS source_id
-      FROM model_offerings r
-     WHERE r.authority = $1::text
-       AND r.provider_id = $2::text
-       AND r.external_id = $3::text
+WITH input(ref) AS (
+    SELECT lower($1::text)
     UNION ALL
-    SELECT r.model_id, 1 AS priority, r.id AS source_id
-      FROM model_offerings r
-     WHERE r.authority = $1::text
-       AND $4::text IS NOT NULL
-       AND r.canonical_id = $4::text
+    SELECT lower($2::text)
+    WHERE $2::text IS NOT NULL
+      AND btrim($2::text) <> ''
     UNION ALL
+    SELECT lower($3::text)
+),
+claimed AS (
+    SELECT COALESCE(mt.terminal_id, r.model_id) AS model_id,
+           CASE WHEN r.provider_id = $4::text
+                AND r.external_id = $1::text THEN 0 ELSE 1 END AS priority,
+           r.id AS source_id
+      FROM model_offerings r
+      LEFT JOIN model_merge_targets mt ON mt.model_id = r.model_id
+     WHERE r.authority = $5::text
+       AND ((r.provider_id = $4::text
+             AND r.external_id = $1::text)
+            OR ($2::text IS NOT NULL
+                AND r.canonical_id = $2::text))
+),
+matched AS (
     SELECT COALESCE(mt.terminal_id, m.id) AS model_id,
-           CASE WHEN lower(m.slug) = lower($3::text) THEN 2 ELSE 3 END AS priority,
+           CASE WHEN EXISTS (
+                SELECT 1 FROM model_aliases a
+                 WHERE a.model_id = m.id AND lower(a.alias) = i.ref
+           ) THEN 2 ELSE 3 END AS priority,
            m.id AS source_id
-      FROM models m
+      FROM input i
+      JOIN models m ON m.resolution = 'exact'
+       AND (lower(m.slug) = i.ref OR lower(m.name) = i.ref
+            OR EXISTS (
+                SELECT 1 FROM model_aliases a
+                 WHERE a.model_id = m.id AND lower(a.alias) = i.ref
+            ))
       LEFT JOIN model_merge_targets mt ON mt.model_id = m.id
-     WHERE m.status <> 'deprecated'
-       AND (
-           lower(m.slug) = lower($3::text)
-           OR lower(m.name) = lower($3::text)
-           OR ($4::text IS NOT NULL AND lower(m.slug) = lower($4::text))
-           OR ($4::text IS NOT NULL AND lower(m.name) = lower($4::text))
-           OR lower(m.name) = lower($5::text)
-           OR EXISTS (
-               SELECT 1 FROM model_aliases a
-                WHERE a.model_id = m.id
-                  AND (
-                      lower(a.alias) = lower($3::text)
-                      OR ($4::text IS NOT NULL AND lower(a.alias) = lower($4::text))
-                      OR lower(a.alias) = lower($5::text)
-                  )
-           )
-       )
+),
+candidates AS (
+    SELECT model_id, priority, source_id FROM claimed
+    UNION ALL
+    SELECT model_id, priority, source_id FROM matched
 )
-SELECT model_id
+SELECT model_id::bigint AS model_id
 FROM candidates
 ORDER BY priority, source_id, model_id
 LIMIT 1
 `
 
 type GetModelDiffTargetParams struct {
-	Authority   string
-	ProviderID  string
 	ExternalID  string
 	CanonicalID pgtype.Text
 	Name        string
+	ProviderID  string
+	Authority   string
 }
 
 // 「补全」模式要先知道这条上游条目认领到了哪个本地模型（没有就是新建）。
 //
-// 匹配链路的前两步（模型域 §4.6.4）：先按 refs 精确命中，再按 canonical 命中任意 ref。
-// 后面的别名 / slug / name 匹配交给 ResolveModelRefs——那条 SQL 已经覆盖了三种写法，
-// 这里不重复一套优先级。
+// 模型域 §4.6.4：上游三元组 / canonical → 别名 → slug / 名称。
+// 已合并源统一跟到最终归宿；已下架且没有归宿的源由 Go 侧拒绝，不自动复活。
 func (q *Queries) GetModelDiffTarget(ctx context.Context, arg GetModelDiffTargetParams) (int64, error) {
 	row := q.db.QueryRow(ctx, getModelDiffTarget,
-		arg.Authority,
-		arg.ProviderID,
 		arg.ExternalID,
 		arg.CanonicalID,
 		arg.Name,
+		arg.ProviderID,
+		arg.Authority,
 	)
 	var model_id int64
 	err := row.Scan(&model_id)

@@ -36,7 +36,9 @@ LEFT JOIN LATERAL (
       AND r.external_id = i.external_id
     LIMIT 1
 ) claim ON true
-WHERE (sqlc.narg('q')::text IS NULL
+WHERE (sqlc.narg('provider_id')::text IS NULL
+       OR i.provider_id = sqlc.narg('provider_id')::text)
+  AND (sqlc.narg('q')::text IS NULL
        OR i.name ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'
        OR i.external_id ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'
        OR COALESCE(i.canonical_id, '') ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'

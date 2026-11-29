@@ -2851,6 +2851,9 @@ type SearchUpstreamModelsParams struct {
 	// Q 按名称 / 上游 id / canonical / 厂商名子串匹配；不传或全空格表示不过滤。
 	// 超过 100 字回 400，而不是静默截断。
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// ProviderId 可选的上游 provider 过滤；深链与 externalId 一起精确恢复条目。
+	ProviderId *string `form:"providerId,omitempty" json:"providerId,omitempty"`
 }
 
 // ListNotificationsParams defines parameters for ListNotifications.

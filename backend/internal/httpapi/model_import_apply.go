@@ -125,7 +125,7 @@ func (h *Handler) applyImport(
 	err = h.demos.InTx(ctx, func(tx pgx.Tx) error {
 		q := h.queries.WithTx(tx)
 
-		target, err := h.diffTarget(ctx, ref, item.Name)
+		target, err := h.diffTarget(ctx, ref, item)
 		if err != nil {
 			return err
 		}
@@ -182,10 +182,7 @@ func (h *Handler) applyImport(
 
 		// 认领：让「这条上游条目 ↔ 这个本地模型」成为事实。唯一键保证一条上游条目
 		// 只能被一个模型认领，所以重复导入是覆盖而不是新增。
-		var canonical pgtype.Text
-		if ref.CanonicalID != "" {
-			canonical = pgtype.Text{String: ref.CanonicalID, Valid: true}
-		}
+		canonical := item.CanonicalID
 		if err := q.UpsertModelOffering(ctx, store.UpsertModelOfferingParams{
 			ModelID:      modelID,
 			Authority:    ref.Source,
@@ -193,7 +190,7 @@ func (h *Handler) applyImport(
 			ProviderName: item.ProviderName,
 			ExternalID:   ref.ExternalID,
 			CanonicalID:  canonical,
-			IsOfficial:   ref.ProviderID == vendorPrefix(ref.CanonicalID),
+			IsOfficial:   ref.ProviderID == vendorPrefix(canonical.String),
 		}); err != nil {
 			return fmt.Errorf("记上游引用失败: %w", err)
 		}

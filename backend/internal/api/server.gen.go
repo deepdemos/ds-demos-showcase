@@ -2778,6 +2778,14 @@ func (siw *ServerInterfaceWrapper) SearchUpstreamModels(w http.ResponseWriter, r
 		return
 	}
 
+	// ------------- Optional query parameter "providerId" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "providerId", r.URL.Query(), &params.ProviderId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "providerId", Err: err})
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SearchUpstreamModels(w, r, params)
 	}))

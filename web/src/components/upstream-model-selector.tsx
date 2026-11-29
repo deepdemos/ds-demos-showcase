@@ -78,12 +78,29 @@ export function UpstreamModelSelector({
     },
   });
 
-  // URL 深链只有 provider / external id；条目返回后把整行交给父级保存，
-  // 供预览与入队共同使用，避免 canonicalId 在两个动作之间丢失。
+  // 深链不能依赖默认搜索的前 20 条：按 provider + external id 精确回查。
+  const selectedItem = useQuery({
+    queryKey: ['models', 'upstream', 'selected', selectedRef],
+    enabled: selectedRef !== null,
+    queryFn: async () => {
+      const at = selectedRef!.indexOf('/');
+      if (at <= 0 || at === selectedRef!.length - 1) return [];
+      const res = await searchUpstreamModels({
+        q: selectedRef!.slice(at + 1),
+        providerId: selectedRef!.slice(0, at),
+      });
+      if (res.status !== 200) throw new Error(`目录条目读取失败（HTTP ${res.status}）`);
+      return res.data.items;
+    },
+  });
+
+  // 条目返回后把整行交给父级保存，供预览与入队共同使用，避免 canonicalId 丢失。
   useEffect(() => {
-    const selected = upstream.data?.find((r) => upstreamRef(r) === selectedRef);
+    const selected = [...(upstream.data ?? []), ...(selectedItem.data ?? [])].find(
+      (r) => upstreamRef(r) === selectedRef,
+    );
     if (selected) onSelectRef.current(selected);
-  }, [selectedRef, upstream.data]);
+  }, [selectedRef, upstream.data, selectedItem.data]);
 
   return (
     <section className="flex min-h-0 flex-col gap-3 rounded-xl border border-gray-200 p-4">

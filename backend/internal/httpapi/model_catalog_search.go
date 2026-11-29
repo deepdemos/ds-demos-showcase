@@ -52,6 +52,11 @@ func (h *Handler) SearchUpstreamModels(w http.ResponseWriter, r *http.Request, p
 		writeError(w, http.StatusBadRequest, api.InvalidParam, "搜索词太长，最多 100 个字")
 		return
 	}
+	var providerID pgtype.Text
+	if params.ProviderId != nil && strings.TrimSpace(*params.ProviderId) != "" {
+		providerID = pgtype.Text{String: strings.TrimSpace(*params.ProviderId), Valid: true}
+	}
+
 	// 长度按**用户输入**判定（上面那行），转义放在判定之后：转义会改变字符数，
 	// 不该让「搜一串百分号」比「搜同样多的汉字」更容易被拒。
 	var needle pgtype.Text
@@ -63,8 +68,9 @@ func (h *Handler) SearchUpstreamModels(w http.ResponseWriter, r *http.Request, p
 	defer cancel()
 
 	rows, err := h.queries.SearchUpstreamModels(ctx, store.SearchUpstreamModelsParams{
-		Q:        needle,
-		RowLimit: upstreamSearchLimit,
+		Q:          needle,
+		ProviderID: providerID,
+		RowLimit:   upstreamSearchLimit,
 	})
 	if err != nil {
 		unavailable(w, err)
