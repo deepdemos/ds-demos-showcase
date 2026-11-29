@@ -128,14 +128,26 @@ func TestIntegrationApproveModelProposalKeepsPublishedDeclarations(t *testing.T)
 	}
 
 	var attachedVersions []int32
+	var attachedRevisionID int64
 	err := pool.QueryRow(context.Background(), `
-SELECT COALESCE(array_agg(r.rev_no ORDER BY r.rev_no), '{}'::int[])
+SELECT COALESCE(array_agg(r.rev_no ORDER BY r.rev_no), '{}'::int[]), COALESCE(max(r.id), 0)
 FROM demos d JOIN demo_revisions r ON r.demo_id = d.id
 JOIN demo_revision_models rm ON rm.revision_id = r.id
 JOIN models m ON m.id = rm.model_id
-WHERE d.slug = $1 AND m.slug = $2`, slug, newModel).Scan(&attachedVersions)
+WHERE d.slug = $1 AND m.slug = $2`, slug, newModel).Scan(&attachedVersions, &attachedRevisionID)
 	if err != nil || !slices.Equal(attachedVersions, []int32{3}) {
 		t.Fatalf("模型应只挂批准时的第三版，got %v；err=%v", attachedVersions, err)
+	}
+	var submittedVersion int
+	var auditedRevisionID int64
+	err = pool.QueryRow(context.Background(), `
+SELECT (p.payload->>'revision_no')::int, (a.after->>'revision_id')::bigint
+FROM proposals p JOIN audit_log a ON a.entity_id = p.id
+WHERE p.id = $1 AND a.entity_type = 'proposal' AND a.action = 'review'`, proposalID).
+		Scan(&submittedVersion, &auditedRevisionID)
+	if err != nil || submittedVersion != 2 || auditedRevisionID != attachedRevisionID {
+		t.Fatalf("提案应保留第二版，审计应指向实际挂载版本 %d，got version=%d audit=%d；err=%v",
+			attachedRevisionID, submittedVersion, auditedRevisionID, err)
 	}
 
 	assertPublic := func(modelSlug string, included bool) {
