@@ -381,6 +381,7 @@ SELECT id,
        open_weights,
        modalities_in,
        modalities_out,
+       license,
        description
 FROM model_catalog_items
 WHERE source = sqlc.arg(source)::text
@@ -794,14 +795,14 @@ INSERT INTO model_catalog_items (
     family, description, modalities_in, modalities_out, context_window, max_output,
     cost_in, cost_out, release_date, knowledge_cutoff, open_weights, model_type,
     upstream_status, supports_tool_call, supports_reasoning, supports_structured_output,
-    supports_attachment, raw_json, fetched_at
+    supports_attachment, license, raw_json, fetched_at
 )
 SELECT @source::text,
        v.provider_id, v.provider_name, v.external_id, v.name, v.canonical_id, v.vendor_slug,
        v.family, v.description, v.modalities_in, v.modalities_out, v.context_window, v.max_output,
        v.cost_in, v.cost_out, v.release_date, v.knowledge_cutoff, v.open_weights, v.model_type,
        v.upstream_status, v.supports_tool_call, v.supports_reasoning, v.supports_structured_output,
-       v.supports_attachment, v.raw_json, @fetched_at::timestamptz
+       v.supports_attachment, v.license, v.raw_json, @fetched_at::timestamptz
 FROM jsonb_populate_recordset(NULL::model_catalog_items, @payload::jsonb) AS v
 ON CONFLICT (source, provider_id, external_id) DO UPDATE SET
     provider_name              = EXCLUDED.provider_name,

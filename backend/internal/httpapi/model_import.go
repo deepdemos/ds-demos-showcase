@@ -482,7 +482,7 @@ func (h *Handler) diffFields(ctx context.Context, target *store.GetModelByIDRow,
 		"openWeights":     intText(item.OpenWeights),
 		"modalityIn":      item.ModalitiesIn,
 		"modalityOut":     item.ModalitiesOut,
-		"license":         "",
+		"license":         strings.TrimSpace(item.License.String),
 	}
 
 	// 顺序固定：diff 是给人看的，两次打开顺序不同会让人以为内容变了。

@@ -39,6 +39,7 @@ type Entry struct {
 	CostOut                  *float64
 	ReleaseDate              string
 	Knowledge                string
+	License                  string
 	OpenWeights              *int32
 	ModelType                string
 	UpstreamState            string
@@ -51,9 +52,9 @@ type Entry struct {
 
 // provider 是上游 JSON 的一个厂商节点。
 type provider struct {
-	ID     string           `json:"id"`
-	Name   string           `json:"name"`
-	Models map[string]model `json:"models"`
+	ID     string                     `json:"id"`
+	Name   string                     `json:"name"`
+	Models map[string]json.RawMessage `json:"models"`
 }
 
 // model 是上游 JSON 的一个模型节点。
@@ -69,6 +70,7 @@ type model struct {
 	ModelType   string `json:"type"`
 	Status      string `json:"status"`
 	Knowledge   string `json:"knowledge"`
+	License     string `json:"license"`
 	ReleaseDate string `json:"release_date"`
 	OpenWeights *bool  `json:"open_weights"`
 	ToolCall    *bool  `json:"tool_call"`
@@ -121,14 +123,14 @@ func Parse(raw []byte) ([]Entry, error) {
 		sort.Strings(modelIDs)
 
 		for _, mid := range modelIDs {
-			m := p.Models[mid]
+			raw := p.Models[mid]
+			var m model
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return nil, fmt.Errorf("解析 %s/%s 失败: %w", p.ID, mid, err)
+			}
 			externalID := m.ID
 			if externalID == "" {
 				externalID = mid
-			}
-			raw, err := json.Marshal(m)
-			if err != nil {
-				return nil, fmt.Errorf("序列化 %s/%s 失败: %w", p.ID, externalID, err)
 			}
 			e := Entry{
 				ProviderID:               p.ID,

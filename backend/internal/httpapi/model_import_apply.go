@@ -276,7 +276,7 @@ func (h *Handler) writeSelectedSpecs(
 		"openWeights":     intText(item.OpenWeights),
 		"modalityIn":      item.ModalitiesIn,
 		"modalityOut":     item.ModalitiesOut,
-		"license":         "",
+		"license":         strings.TrimSpace(item.License.String),
 	}
 
 	needModelRow := false
@@ -348,6 +348,10 @@ func (h *Handler) writeSelectedSpecs(
 	}
 	if _, ok := selected["modalityOut"]; ok {
 		params.ModalitiesOut = item.ModalitiesOut
+		touchedSpec = true
+	}
+	if _, ok := selected["license"]; ok && values["license"] != "" {
+		params.License = pgtype.Text{String: values["license"], Valid: true}
 		touchedSpec = true
 	}
 	if touchedSpec {
