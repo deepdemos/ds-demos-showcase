@@ -10,7 +10,7 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型与厂商实体，
- * 共 82 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 84 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -47,6 +47,8 @@ import type {
   ListDemoReviewQueueParams,
   ListModelCatalogParams,
   Model,
+  ModelCandidateConfirmation,
+  ModelCandidateSuggestionList,
   ModelCatalogList,
   ModelImportApply,
   ModelImportBatchRequest,
@@ -527,6 +529,169 @@ const res = await fetch(getCreateModelUrl(),
 
   const data: createModelResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as createModelResponse
+}
+
+
+export type listModelCandidateSuggestionsResponse200 = {
+  data: ModelCandidateSuggestionList
+  status: 200
+}
+
+export type listModelCandidateSuggestionsResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type listModelCandidateSuggestionsResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type listModelCandidateSuggestionsResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type listModelCandidateSuggestionsResponse409 = {
+  data: Error
+  status: 409
+}
+
+export type listModelCandidateSuggestionsResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type listModelCandidateSuggestionsResponseSuccess = (listModelCandidateSuggestionsResponse200) & {
+  headers: Headers;
+};
+export type listModelCandidateSuggestionsResponseError = (listModelCandidateSuggestionsResponse401 | listModelCandidateSuggestionsResponse403 | listModelCandidateSuggestionsResponse404 | listModelCandidateSuggestionsResponse409 | listModelCandidateSuggestionsResponse503) & {
+  headers: Headers;
+};
+
+export type listModelCandidateSuggestionsResponse = (listModelCandidateSuggestionsResponseSuccess | listModelCandidateSuggestionsResponseError)
+
+export const getListModelCandidateSuggestionsUrl = (slug: string,) => {
+
+
+
+
+  return `/api/v1/admin/models/${slug}/confirmation`
+}
+
+/**
+ * 需要 `model.govern`。按候选名称规范化后在本地镜像模糊匹配，官方条目优先，最多 20 条。
+ * 已认领条目保留归属 slug，其他模型认领的条目不可选。
+ * @summary 查询候选模型的上游建议
+ */
+export const listModelCandidateSuggestions = async (slug: string, options?: RequestInit): Promise<listModelCandidateSuggestionsResponse> => {
+
+  const res = await fetch(getListModelCandidateSuggestionsUrl(slug),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listModelCandidateSuggestionsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listModelCandidateSuggestionsResponse
+}
+
+
+export type confirmModelCandidateResponse204 = {
+  data: void
+  status: 204
+}
+
+export type confirmModelCandidateResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type confirmModelCandidateResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type confirmModelCandidateResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type confirmModelCandidateResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type confirmModelCandidateResponse409 = {
+  data: Error
+  status: 409
+}
+
+export type confirmModelCandidateResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type confirmModelCandidateResponseSuccess = (confirmModelCandidateResponse204) & {
+  headers: Headers;
+};
+export type confirmModelCandidateResponseError = (confirmModelCandidateResponse400 | confirmModelCandidateResponse401 | confirmModelCandidateResponse403 | confirmModelCandidateResponse404 | confirmModelCandidateResponse409 | confirmModelCandidateResponse503) & {
+  headers: Headers;
+};
+
+export type confirmModelCandidateResponse = (confirmModelCandidateResponseSuccess | confirmModelCandidateResponseError)
+
+export const getConfirmModelCandidateUrl = (slug: string,) => {
+
+
+
+
+  return `/api/v1/admin/models/${slug}/confirmation`
+}
+
+/**
+ * 需要 `model.govern`。空对象表示仅确认；给出 `upstream` 时同时认领该上游条目。
+ * 确认将候选转为 `active`。状态更新、可选认领和 `status_set` 审计在同一事务内完成。
+ * 档案由现有导入流程维护，确认不会写入档案。
+ * @summary 确认候选模型
+ */
+export const confirmModelCandidate = async (slug: string,
+    modelCandidateConfirmation: ModelCandidateConfirmation, options?: RequestInit): Promise<confirmModelCandidateResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getConfirmModelCandidateUrl(slug),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(modelCandidateConfirmation)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: confirmModelCandidateResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as confirmModelCandidateResponse
 }
 
 

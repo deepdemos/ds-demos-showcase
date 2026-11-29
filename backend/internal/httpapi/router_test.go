@@ -38,6 +38,14 @@ func (s *stub) CreateModel(_ http.ResponseWriter, _ *http.Request) {
 	s.hits = append(s.hits, "create-model")
 }
 
+func (s *stub) ListModelCandidateSuggestions(_ http.ResponseWriter, _ *http.Request, _ string) {
+	s.hits = append(s.hits, "model-candidate-suggestions")
+}
+
+func (s *stub) ConfirmModelCandidate(_ http.ResponseWriter, _ *http.Request, _ string) {
+	s.hits = append(s.hits, "model-candidate-confirmation")
+}
+
 func (s *stub) SuggestModelSlug(_ http.ResponseWriter, _ *http.Request, _ api.SuggestModelSlugParams) {
 	s.hits = append(s.hits, "slug-suggestion")
 }
