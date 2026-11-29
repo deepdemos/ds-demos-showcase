@@ -1554,6 +1554,34 @@ type ModelBenchmarkScore struct {
 	Version          string             `json:"version"`
 }
 
+// ModelCandidateConfirmation defines model for ModelCandidateConfirmation.
+type ModelCandidateConfirmation struct {
+	Upstream *ModelCandidateUpstreamRef `json:"upstream,omitempty"`
+}
+
+// ModelCandidateSuggestion defines model for ModelCandidateSuggestion.
+type ModelCandidateSuggestion struct {
+	Name     string `json:"name"`
+	Official bool   `json:"official"`
+
+	// OwnerSlug 认领方的模型 slug，未认领时为 null
+	OwnerSlug    *string                   `json:"ownerSlug"`
+	ProviderName string                    `json:"providerName"`
+	Ref          ModelCandidateUpstreamRef `json:"ref"`
+}
+
+// ModelCandidateSuggestionList defines model for ModelCandidateSuggestionList.
+type ModelCandidateSuggestionList struct {
+	Items []ModelCandidateSuggestion `json:"items"`
+}
+
+// ModelCandidateUpstreamRef defines model for ModelCandidateUpstreamRef.
+type ModelCandidateUpstreamRef struct {
+	ExternalId string `json:"externalId"`
+	ProviderId string `json:"providerId"`
+	Source     string `json:"source"`
+}
+
 // ModelCatalogItem defines model for ModelCatalogItem.
 type ModelCatalogItem struct {
 	// CanonicalId 上游 canonical 标识（如 `deepseek/deepseek-v4-flash`）；上游没有时为空串
@@ -2920,6 +2948,9 @@ type ApplyModelImportBatchJSONRequestBody = ModelImportBatchRequest
 
 // PreviewModelImportJSONRequestBody defines body for PreviewModelImport for application/json ContentType.
 type PreviewModelImportJSONRequestBody = ModelImportRef
+
+// ConfirmModelCandidateJSONRequestBody defines body for ConfirmModelCandidate for application/json ContentType.
+type ConfirmModelCandidateJSONRequestBody = ModelCandidateConfirmation
 
 // BatchReviewAdminProposalsJSONRequestBody defines body for BatchReviewAdminProposals for application/json ContentType.
 type BatchReviewAdminProposalsJSONRequestBody = ProposalBatchReview

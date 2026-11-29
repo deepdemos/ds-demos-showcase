@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link } from 'react-router';
 
 import { listAdminModels, type AdminModelRow, type Model } from '@/api';
-import { EmptyState, ErrorState, Pagination, Select, Skeleton } from '@/components/ui';
+import { Button, EmptyState, ErrorState, Pagination, Select, Skeleton } from '@/components/ui';
 import {
   isModelDelisted,
   MODEL_STATUSES,
@@ -10,6 +11,7 @@ import {
   PROFILE_COMPLETENESS_LABEL,
   profileCompleteness,
 } from '@/features/models/profile-completeness';
+import { ModelConfirmation } from './model-confirmation';
 
 export const ADMIN_MODEL_PAGE_SIZE = 20;
 
@@ -33,6 +35,7 @@ export interface ModelListProps {
   page: number;
   onStatusChange: (next: AdminModelStatusFilter) => void;
   onPageChange: (next: number) => void;
+  canConfirm?: boolean;
 }
 
 /**
@@ -41,7 +44,15 @@ export interface ModelListProps {
  * 列出全部状态的模型，展示名称与 slug、厂商、状态、档案完整度徽章与已下架标记。
  * 筛选与分页状态由父页面写入 URL，本组件只消费 props 与回调。
  */
-export function ModelList({ status, page, onStatusChange, onPageChange }: ModelListProps) {
+export function ModelList({
+  status,
+  page,
+  onStatusChange,
+  onPageChange,
+  canConfirm,
+}: ModelListProps) {
+  const [candidateSlug, setCandidateSlug] = useState<string | null>(null);
+  const [confirmedName, setConfirmedName] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ['admin', 'models', 'list', status],
     queryFn: async (): Promise<AdminModelRow[]> => {
@@ -92,6 +103,8 @@ export function ModelList({ status, page, onStatusChange, onPageChange }: ModelL
         </div>
       </div>
 
+      {confirmedName && <p role="status">已确认模型 {confirmedName}</p>}
+
       {showPending ? (
         <div className="mt-4">
           <Skeleton lines={5} />
@@ -138,9 +151,13 @@ export function ModelList({ status, page, onStatusChange, onPageChange }: ModelL
       {showList ? (
         <>
           <ul className="mt-4 list-none divide-y divide-gray-200 border-y border-gray-200 p-0">
-            {visible.map(({ model, specs }) => {
+            {visible.map((row) => {
+              const { model, specs } = row;
               const completeness = profileCompleteness(specs);
               const delisted = isModelDelisted(model);
+              const confirmable =
+                canConfirm && model.status === 'candidate' && model.resolution === 'exact';
+              const expanded = confirmable && candidateSlug === model.slug;
               return (
                 <li
                   key={model.slug}
@@ -181,7 +198,26 @@ export function ModelList({ status, page, onStatusChange, onPageChange }: ModelL
                         已下架
                       </span>
                     ) : null}
+                    {confirmable && (
+                      <Button
+                        aria-expanded={expanded}
+                        onClick={() => setCandidateSlug(expanded ? null : model.slug)}
+                      >
+                        {expanded ? '关闭确认' : '确认候选'}
+                      </Button>
+                    )}
                   </div>
+                  {expanded && (
+                    <div className="w-full">
+                      <ModelConfirmation
+                        row={row}
+                        onConfirmed={() => {
+                          setCandidateSlug(null);
+                          setConfirmedName(model.name);
+                        }}
+                      />
+                    </div>
+                  )}
                 </li>
               );
             })}

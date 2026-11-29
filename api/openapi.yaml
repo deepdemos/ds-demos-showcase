@@ -12,7 +12,7 @@ info:
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型与厂商实体，
-    共 82 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    共 84 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -3287,6 +3287,117 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/v1/admin/models/{slug}/confirmation:
+    parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    get:
+      operationId: listModelCandidateSuggestions
+      tags: [治理]
+      summary: 查询候选模型的上游建议
+      description: |
+        需要 `model.govern`。按候选名称规范化后在本地镜像模糊匹配，官方条目优先，最多 20 条。
+        已认领条目保留归属 slug，其他模型认领的条目不可选。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 取得建议
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelCandidateSuggestionList'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少 model.govern 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 模型不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 当前模型无法执行候选确认
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: confirmModelCandidate
+      tags: [治理]
+      summary: 确认候选模型
+      description: |
+        需要 `model.govern`。空对象表示仅确认；给出 `upstream` 时同时认领该上游条目。
+        确认将候选转为 `active`。状态更新、可选认领和 `status_set` 审计在同一事务内完成。
+        档案由现有导入流程维护，确认不会写入档案。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelCandidateConfirmation'
+      responses:
+        '204':
+          description: 候选已确认
+        '400':
+          description: 请求体无效或上游三元组不完整
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少 model.govern 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 模型或上游条目不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 当前模型无法执行候选确认，或上游条目已被其他模型认领（`existingSlug` 指向归属）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/v1/admin/models/slug-suggestion:
     get:
       operationId: suggestModelSlug
@@ -4836,6 +4947,55 @@ components:
           description: 命中的条目，最多 20 条；不返回总数（不分页）
           items:
             $ref: '#/components/schemas/UpstreamModel'
+
+    ModelCandidateUpstreamRef:
+      type: object
+      additionalProperties: false
+      required: [source, providerId, externalId]
+      properties:
+        source:
+          type: string
+          pattern: '^models\.dev$'
+        providerId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 256
+    ModelCandidateConfirmation:
+      type: object
+      additionalProperties: false
+      properties:
+        upstream:
+          $ref: '#/components/schemas/ModelCandidateUpstreamRef'
+    ModelCandidateSuggestion:
+      type: object
+      additionalProperties: false
+      required: [ref, name, providerName, official, ownerSlug]
+      properties:
+        ref:
+          $ref: '#/components/schemas/ModelCandidateUpstreamRef'
+        name:
+          type: string
+        providerName:
+          type: string
+        official:
+          type: boolean
+        ownerSlug:
+          type: string
+          nullable: true
+          description: 认领方的模型 slug，未认领时为 null
+    ModelCandidateSuggestionList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelCandidateSuggestion'
 
     ModelCatalogItem:
       type: object
