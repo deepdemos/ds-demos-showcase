@@ -215,6 +215,7 @@ SELECT id,
        open_weights,
        modalities_in,
        modalities_out,
+       license,
        description
 FROM model_catalog_items
 WHERE source = $1::text
@@ -249,6 +250,7 @@ type GetCatalogItemRow struct {
 	OpenWeights     pgtype.Int4
 	ModalitiesIn    string
 	ModalitiesOut   string
+	License         pgtype.Text
 	Description     string
 }
 
@@ -280,6 +282,7 @@ func (q *Queries) GetCatalogItem(ctx context.Context, arg GetCatalogItemParams) 
 		&i.OpenWeights,
 		&i.ModalitiesIn,
 		&i.ModalitiesOut,
+		&i.License,
 		&i.Description,
 	)
 	return i, err
@@ -1742,14 +1745,14 @@ INSERT INTO model_catalog_items (
     family, description, modalities_in, modalities_out, context_window, max_output,
     cost_in, cost_out, release_date, knowledge_cutoff, open_weights, model_type,
     upstream_status, supports_tool_call, supports_reasoning, supports_structured_output,
-    supports_attachment, raw_json, fetched_at
+    supports_attachment, license, raw_json, fetched_at
 )
 SELECT $1::text,
        v.provider_id, v.provider_name, v.external_id, v.name, v.canonical_id, v.vendor_slug,
        v.family, v.description, v.modalities_in, v.modalities_out, v.context_window, v.max_output,
        v.cost_in, v.cost_out, v.release_date, v.knowledge_cutoff, v.open_weights, v.model_type,
        v.upstream_status, v.supports_tool_call, v.supports_reasoning, v.supports_structured_output,
-       v.supports_attachment, v.raw_json, $2::timestamptz
+       v.supports_attachment, v.license, v.raw_json, $2::timestamptz
 FROM jsonb_populate_recordset(NULL::model_catalog_items, $3::jsonb) AS v
 ON CONFLICT (source, provider_id, external_id) DO UPDATE SET
     provider_name              = EXCLUDED.provider_name,
@@ -1766,6 +1769,7 @@ ON CONFLICT (source, provider_id, external_id) DO UPDATE SET
     cost_out                   = EXCLUDED.cost_out,
     release_date               = EXCLUDED.release_date,
     knowledge_cutoff           = EXCLUDED.knowledge_cutoff,
+    license                    = EXCLUDED.license,
     open_weights               = EXCLUDED.open_weights,
     model_type                 = EXCLUDED.model_type,
     upstream_status            = EXCLUDED.upstream_status,
