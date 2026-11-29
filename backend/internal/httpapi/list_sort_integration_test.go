@@ -159,19 +159,51 @@ func TestIntegrationListDemosSortRandomStable(t *testing.T) {
 			t.Fatalf("同一 seed 两次顺序不同：%v vs %v", first, again)
 		}
 	}
+	assertRandomSeedOrder(t, h, pool, made, "42")
 
-	// 换 seed 应该换顺序（5 件作品、两个种子恰好的概率极低）。
-	other := ownSlugs(t, listSlugs(t, h, "?sort=random&seed=7"), made)
-	same := true
-	for i := range first {
-		if first[i] != other[i] {
-			same = false
-			break
+	// 不要求两个 seed 的排列必不同（五件作品有 1/120 合法同序概率）；
+	// 两个端点请求都必须分别按各自 seed 的 md5 键与 id 倒序决胜排序。
+	assertRandomSeedOrder(t, h, pool, made, "7")
+}
+
+func assertRandomSeedOrder(t *testing.T, h *Handler, pool *pgxpool.Pool, own map[string]bool, seed string) {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `
+		SELECT d.slug FROM demos d
+		JOIN unnest($1::text[]) AS own(slug) ON own.slug = d.slug
+		ORDER BY md5(d.slug || ':' || $2), d.created_at DESC, d.id DESC`, mapKeys(own), seed)
+	if err != nil {
+		t.Fatalf("计算 seed=%s 的期望顺序失败: %v", seed, err)
+	}
+	defer rows.Close()
+	var want []string
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			t.Fatalf("读取期望顺序失败: %v", err)
+		}
+		want = append(want, slug)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("遍历期望顺序失败: %v", err)
+	}
+	got := ownSlugs(t, listSlugs(t, h, "?sort=random&seed="+seed), own)
+	if len(got) != len(want) {
+		t.Fatalf("seed=%s 条数=%d，想要 %d", seed, len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("seed=%s 顺序=%v，想要按该 seed 的键排序 %v", seed, got, want)
 		}
 	}
-	if same {
-		t.Fatalf("换 seed 顺序没变（seed=42 与 seed=7 都是 %v）——随机序没生效", first)
+}
+
+func mapKeys(own map[string]bool) []string {
+	keys := make([]string, 0, len(own))
+	for slug := range own {
+		keys = append(keys, slug)
 	}
+	return keys
 }
 
 // resetPublished 把库里所有公开作品清掉（共享测试库，前序用例会留数据）。
