@@ -2,139 +2,91 @@ package httpapi
 
 import (
 	"context"
-	"errors"
-	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgconn"
-
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
-// 通知旧列收口（#592 / contract 半步）：把 demo_slug / demo_title 从库里删掉。
-//
-// 删列会把**只为它们存在**的东西一起带走，所以这条用例不只断言「两列没了」：
-//
-//   - 约束：ck_notifications_slug（旧的长度闸）与 ck_notifications_title（旧的标题闸）
-//     应当跟着列一起消失；主键 / 两条外键 / 新列的三条 CHECK 一条都不能少。
-//   - 索引：本表两条索引都没引用旧列，删列不该把它们带走——它们分别承载列表排序与
-//     未读计数，丢了不会报错，只会慢慢变慢。
-//
-// 反过来，**长度闸本身不能跟着旧列消失**：旧 ck_notifications_title（≤200）的等价值
-// 在 ck_notifications_object_title 上，对象键的 1..128 在 ck_notifications_object_key 上。
-// 所以这里对三条新 CHECK 各做一次真实写入，撞 23514 且撞对了约束名才算过——
-// 只读目录的话，「把闸删了」也能绿（同类教训见 checkpoints_integration_test.go 文件头）。
-func TestIntegrationNotificationLegacyColumnsDropped(t *testing.T) {
+// 滚动发布期间，旧实例只写作品列，新实例只写对象列；两边都必须能继续工作。
+func TestIntegrationNotificationLegacyColumnsCompatible(t *testing.T) {
 	pool := integrationPool(t)
 	ctx := context.Background()
 	_, _, idSvc := newIdempotencyHandler(t)
-
 	account, _ := registerVerified(t, pool, idSvc, identity.RegisterInput{
-		Email:       "it-notif-contract@example.com",
-		Password:    "correct-horse-battery",
-		Username:    "it-notif-contract",
-		DisplayName: "旧列收口",
+		Email: "it-notif-compat@example.com", Password: "correct-horse-battery",
+		Username: "it-notif-compat", DisplayName: "通知兼容",
 	})
 	t.Cleanup(func() { cleanupAuthor(t, pool, account.Sub) })
 
-	has := func(list, name string) bool {
-		for _, item := range strings.Split(list, ",") {
-			if item == name {
-				return true
-			}
-		}
-		return false
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO notifications (account_id, kind, demo_slug, demo_title)
+		VALUES ($1, 'review.approved', 'it-notif-legacy', '旧实例通知')`, account.ID); err != nil {
+		t.Fatalf("旧版写入在对象迁移后仍应成功: %v", err)
 	}
-
-	// 1) 列：旧列没了，对象三列还在。
-	var columns string
+	var objectType, objectKey, objectTitle string
 	if err := pool.QueryRow(ctx, `
-SELECT coalesce(string_agg(attname::text, ',' ORDER BY attnum), '')
-FROM pg_attribute
-WHERE attrelid = 'notifications'::regclass AND attnum > 0 AND NOT attisdropped`).Scan(&columns); err != nil {
-		t.Fatalf("读 notifications 的列失败: %v", err)
+		SELECT object_type, object_key, object_title FROM notifications
+		WHERE account_id = $1 AND demo_slug = 'it-notif-legacy'`, account.ID).
+		Scan(&objectType, &objectKey, &objectTitle); err != nil {
+		t.Fatalf("旧版写入未同步到新对象列: %v", err)
 	}
-	for _, legacy := range []string{"demo_slug", "demo_title"} {
-		if has(columns, legacy) {
-			t.Fatalf("旧列 %s 应当已被迁移删掉，notifications 现在还有它（列：%s）", legacy, columns)
-		}
-	}
-	for _, kept := range []string{"object_type", "object_key", "object_title"} {
-		if !has(columns, kept) {
-			t.Fatalf("对象列 %s 不该被删（列：%s）", kept, columns)
-		}
+	if objectType != "demo" || objectKey != "it-notif-legacy" || objectTitle != "旧实例通知" {
+		t.Fatalf("对象列同步错误: %q %q %q", objectType, objectKey, objectTitle)
 	}
 
-	// 2) 约束：旧列专属的 CHECK 跟着列走，其余一条不能少。
-	var constraints string
+	// 旧实例的列表查询仍读取旧作品列，不能因新增对象存储而 42703。
+	var legacyListTitle string
 	if err := pool.QueryRow(ctx, `
-SELECT coalesce(string_agg(conname, ',' ORDER BY conname), '')
-FROM pg_constraint
-WHERE conrelid = 'notifications'::regclass`).Scan(&constraints); err != nil {
-		t.Fatalf("读 notifications 的约束失败: %v", err)
-	}
-	for _, gone := range []string{"ck_notifications_slug", "ck_notifications_title"} {
-		if has(constraints, gone) {
-			t.Fatalf("旧列专属的约束 %s 应当跟着列一起删掉（约束：%s）", gone, constraints)
-		}
-	}
-	for _, kept := range []string{
-		"notifications_pkey",
-		"fk_notifications_account",
-		"fk_notifications_kind",
-		"ck_notifications_object_type",
-		"ck_notifications_object_key",
-		"ck_notifications_object_title",
-	} {
-		if !has(constraints, kept) {
-			t.Fatalf("约束 %s 不该被删列带走（约束：%s）", kept, constraints)
-		}
+		SELECT n.demo_title FROM notifications n
+		WHERE n.account_id = $1 AND n.demo_slug = 'it-notif-legacy'`, account.ID).
+		Scan(&legacyListTitle); err != nil || legacyListTitle != "旧实例通知" {
+		t.Fatalf("旧实例读取失败: title=%q err=%v", legacyListTitle, err)
 	}
 
-	// 3) 索引：两条索引都没引用旧列，删列不该把它们带走。
-	var indexes string
+	h, _, _ := newIdempotencyHandler(t)
+	if err := h.queries.InsertNotification(ctx, store.InsertNotificationParams{
+		AccountID: account.ID, Kind: "model.proposal.approved",
+		ObjectType: "model", ObjectKey: "it-notif-model", ObjectTitle: "模型通知", Payload: []byte("{}"),
+	}); err != nil {
+		t.Fatalf("新对象通知写入失败: %v", err)
+	}
+	if err := h.queries.InsertNotification(ctx, store.InsertNotificationParams{
+		AccountID: account.ID, Kind: "review.approved",
+		ObjectType: "demo", ObjectKey: "it-notif-new", ObjectTitle: "新实例通知", Payload: []byte("{}"),
+	}); err != nil {
+		t.Fatalf("新作品通知写入失败: %v", err)
+	}
+	var legacySlug, legacyTitle string
 	if err := pool.QueryRow(ctx, `
-SELECT coalesce(string_agg(indexname, ',' ORDER BY indexname), '')
-FROM pg_indexes
-WHERE schemaname = current_schema() AND tablename = 'notifications'`).Scan(&indexes); err != nil {
-		t.Fatalf("读 notifications 的索引失败: %v", err)
+		SELECT demo_slug, demo_title FROM notifications
+		WHERE account_id = $1 AND object_key = 'it-notif-new'`, account.ID).
+		Scan(&legacySlug, &legacyTitle); err != nil {
+		t.Fatalf("新版写入未同步到旧作品列: %v", err)
 	}
-	for _, kept := range []string{"ix_notifications_time", "ix_notifications_unread"} {
-		if !has(indexes, kept) {
-			t.Fatalf("索引 %s 不该被删列带走（索引：%s）", kept, indexes)
-		}
+	if legacySlug != "it-notif-new" || legacyTitle != "新实例通知" {
+		t.Fatalf("旧列同步错误: %q %q", legacySlug, legacyTitle)
 	}
 
-	// 4) 真实写入：只给对象三列就能落一行——这就是 contract 半步的意义，
-	//    库结构不再要求「每条通知都得挂着一件作品」。
-	insert := func(objectType, objectKey, objectTitle string) error {
-		_, err := pool.Exec(ctx, `
-INSERT INTO notifications (account_id, kind, object_type, object_key, object_title)
-VALUES ((SELECT id FROM accounts WHERE sub = $1), 'review.approved', $2, $3, $4)`,
-			account.Sub, objectType, objectKey, objectTitle)
-		return err
+	// 标记已读只改 read_at，不能借机改写对象或把旧实例的标题覆盖掉。
+	var unreadBefore int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM notifications
+		WHERE account_id = $1 AND object_type = 'demo' AND object_key IN ('it-notif-legacy', 'it-notif-new')
+		  AND read_at IS NULL`, account.ID).Scan(&unreadBefore); err != nil {
+		t.Fatalf("读取本用例未读数失败: %v", err)
 	}
-	if err := insert("demo", "it-notif-contract-demo", "收口作品"); err != nil {
-		t.Fatalf("只写对象三列应当能落一行（还依赖旧列就说明收口没做完）: %v", err)
+	if _, err := h.queries.MarkAllNotificationsRead(ctx, account.ID); err != nil {
+		t.Fatalf("标记通知已读失败: %v", err)
 	}
-
-	cases := []struct{ name, want, objectType, objectKey, objectTitle string }{
-		{"对象键为空", "ck_notifications_object_key", "demo", "", "空键"},
-		{"对象键超长", "ck_notifications_object_key", "demo", strings.Repeat("a", 129), "超长键"},
-		{"标题超长", "ck_notifications_object_title", "demo", "it-notif-contract-long", strings.Repeat("标", 201)},
-		{"对象类型大写", "ck_notifications_object_type", "Demo", "it-notif-contract-type", "大写类型"},
+	if unreadBefore != 2 {
+		t.Fatalf("本用例应有两条未读，实际 %d", unreadBefore)
 	}
-	for _, tc := range cases {
-		err := insert(tc.objectType, tc.objectKey, tc.objectTitle)
-		if err == nil {
-			t.Fatalf("%s 应当撞 %s，实际写进去了", tc.name, tc.want)
-		}
-		var pgErr *pgconn.PgError
-		if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
-			t.Fatalf("%s 应当撞 CHECK（23514），实际: %v", tc.name, err)
-		}
-		if pgErr.ConstraintName != tc.want {
-			t.Fatalf("%s 撞的应当是 %s，实际 %s", tc.name, tc.want, pgErr.ConstraintName)
-		}
+	if err := pool.QueryRow(ctx,
+		"SELECT demo_title FROM notifications WHERE account_id = $1 AND object_key = 'it-notif-legacy'", account.ID).
+		Scan(&legacyTitle); err != nil {
+		t.Fatalf("已读更新不应清空对象: %v", err)
+	}
+	if legacyTitle != "旧实例通知" {
+		t.Fatalf("已读更新改变了对象标题: %q", legacyTitle)
 	}
 }
