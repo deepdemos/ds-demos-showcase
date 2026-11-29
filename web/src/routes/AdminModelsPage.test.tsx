@@ -235,7 +235,9 @@ test('点选目录条目会拉差异并显示上游值', async () => {
 test('人工写过的字段不可勾，并写明原因', async () => {
   renderPage('/admin/models?ref=deepseek/deepseek-flash');
   await waitFor(() => expect(screen.getByText(/人工写过：同步不覆盖人工内容/)).toBeTruthy());
-  const box = (await screen.findByRole('checkbox', { name: '选择 description' })) as HTMLInputElement;
+  const box = (await screen.findByRole('checkbox', {
+    name: '选择 description',
+  })) as HTMLInputElement;
   expect(box.disabled).toBe(true);
 });
 
