@@ -365,6 +365,14 @@ paths:
           description: |
             按名称 / 上游 id / canonical / 厂商名子串匹配；不传或全空格表示不过滤。
             超过 100 字回 400，而不是静默截断。
+        - name: providerId
+          in: query
+          schema: { type: string, maxLength: 128 }
+          description: 可选的上游 provider 过滤；深链与 externalId 一起精确恢复条目。
+        - name: externalId
+          in: query
+          schema: { type: string, maxLength: 256 }
+          description: 可选的上游条目精确 id，不走 q 的模糊匹配与长度限制。
       responses:
         '200':
           description: 命中的上游条目（最多 20 条，按名称排序）
@@ -5012,8 +5020,8 @@ components:
           description: 上游的 provider 展示名
         externalId:
           type: string
-          maxLength: 200
-          description: 上游条目 id（原文，含 `:free` 这类渠道标记）
+          maxLength: 256
+          description: 上游条目 id，与 UpstreamModel 的外部 id 长度一致（原文，含 `:free` 这类渠道标记）
         name:
           type: string
           maxLength: 200
@@ -5777,8 +5785,8 @@ components:
           description: 上游 provider 标识
         externalId:
           type: string
-          maxLength: 200
-          description: 上游条目 id
+          maxLength: 256
+          description: 上游条目 id，与 UpstreamModel 的外部 id 长度一致
         canonicalId:
           type: string
           description: 上游 canonical 标识；用来命中「同一模型的其他 provider 条目」
@@ -5869,8 +5877,11 @@ components:
     ModelImportPreview:
       type: object
       additionalProperties: false
-      required: [mode, fields]
+      required: [mode, fields, canonicalId]
       properties:
+        canonicalId:
+          type: string
+          description: 镜像里的 canonical（可为空串）；深链预览与入队共用此值，不依赖选择器缓存。
         mode:
           type: string
           description: |
@@ -5905,8 +5916,8 @@ components:
           description: 上游 provider 标识
         externalId:
           type: string
-          maxLength: 200
-          description: 上游条目 id
+          maxLength: 256
+          description: 上游条目 id，与 UpstreamModel 的外部 id 长度一致
         canonicalId:
           type: string
           description: 上游 canonical 标识

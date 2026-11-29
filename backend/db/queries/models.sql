@@ -390,18 +390,55 @@ WHERE source = sqlc.arg(source)::text
 -- name: GetModelDiffTarget :one
 -- 「补全」模式要先知道这条上游条目认领到了哪个本地模型（没有就是新建）。
 --
--- 匹配链路的前两步（模型域 §4.6.4）：先按 refs 精确命中，再按 canonical 命中任意 ref。
--- 后面的别名 / slug / name 匹配交给 ResolveModelRefs——那条 SQL 已经覆盖了三种写法，
--- 这里不重复一套优先级。
-SELECT r.model_id
-FROM model_offerings r
-WHERE (r.authority = sqlc.arg(authority)::text
-       AND r.provider_id = sqlc.arg(provider_id)::text
-       AND r.external_id = sqlc.arg(external_id)::text)
-   OR (r.authority = sqlc.arg(authority)::text
-       AND sqlc.narg('canonical_id')::text IS NOT NULL
-       AND r.canonical_id = sqlc.narg('canonical_id')::text)
-ORDER BY (r.provider_id = sqlc.arg(provider_id)::text) DESC, r.id
+-- 模型域 §4.6.4：上游三元组 / canonical → 别名 → slug / 名称。
+-- 已合并源统一跟到最终归宿；已下架且没有归宿的源由 Go 侧拒绝，不自动复活。
+WITH input(ref) AS (
+    SELECT lower(sqlc.arg(external_id)::text)
+    UNION ALL
+    SELECT lower(sqlc.narg('canonical_id')::text)
+    WHERE sqlc.narg('canonical_id')::text IS NOT NULL
+      AND btrim(sqlc.narg('canonical_id')::text) <> ''
+    UNION ALL
+    SELECT lower(sqlc.arg(name)::text)
+),
+claimed AS (
+    SELECT COALESCE(mt.terminal_id, r.model_id) AS model_id,
+           CASE WHEN r.provider_id = sqlc.arg(provider_id)::text
+                AND r.external_id = sqlc.arg(external_id)::text THEN 0 ELSE 1 END AS priority,
+           r.id AS source_id
+      FROM model_offerings r
+      LEFT JOIN model_merge_targets mt ON mt.model_id = r.model_id
+     WHERE r.authority = sqlc.arg(authority)::text
+       AND ((r.provider_id = sqlc.arg(provider_id)::text
+             AND r.external_id = sqlc.arg(external_id)::text)
+            OR (sqlc.narg('canonical_id')::text IS NOT NULL
+                AND r.canonical_id = sqlc.narg('canonical_id')::text
+                AND btrim(sqlc.narg('canonical_id')::text) <> ''))
+),
+matched AS (
+    SELECT COALESCE(mt.terminal_id, m.id) AS model_id,
+           CASE WHEN EXISTS (
+                SELECT 1 FROM model_aliases a
+                 WHERE a.model_id = m.id AND lower(a.alias) = i.ref
+           ) THEN 2 ELSE 3 END AS priority,
+           m.id AS source_id
+      FROM input i
+      JOIN models m ON m.resolution = 'exact'
+       AND (lower(m.slug) = i.ref OR lower(m.name) = i.ref
+            OR EXISTS (
+                SELECT 1 FROM model_aliases a
+                 WHERE a.model_id = m.id AND lower(a.alias) = i.ref
+            ))
+      LEFT JOIN model_merge_targets mt ON mt.model_id = m.id
+),
+candidates AS (
+    SELECT * FROM claimed
+    UNION ALL
+    SELECT * FROM matched
+)
+SELECT model_id::bigint AS model_id
+FROM candidates
+ORDER BY priority, source_id, model_id
 LIMIT 1;
 
 -- name: ListModelSpecsForFields :one

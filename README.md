@@ -19,11 +19,8 @@ pnpm --dir web dev
 
 需要 Go 1.27.3+。
 
-```bash
-cd backend
-go run ./cmd/api
-# GET http://127.0.0.1:8080/healthz
-```
+完整本地启动（数据库、管理员、邮件与前端配置）见 [开发环境](docs/开发环境.md) §「跑起来」。
+不配置数据库时只有 `/healthz` 可用，业务端点返回 503；这不是完整运行形态。
 
 ## 检查
 
@@ -94,12 +91,14 @@ scripts/check-pr.mjs          PR issue / 类型 / 规模门禁
 | 接口 | OpenAPI 3.0.3（3.1 待工具支持），oapi-codegen 已接入 / orval 待接入 |
 | 部署 | Nginx 静态 + Go API 同域反代；OSS 预签名直传 |
 
-尚未接入：数据库 migration、登录会话、上传、业务页面。**三个契约端点已实现**（`/healthz`、作品列表、作品详情含墓碑）。
+已接通数据库 migration、登录会话、投稿上传、审核发布、模型目录、通知与业务页面。完整端点以 `api/openapi.yaml` 和 `api/surface.json` 为准。
 
 本地起后端：
 
 ```bash
 cd backend
 go run ./cmd/api                 # 不配数据库也能起；/healthz 返回 200，业务端点返回 503
-DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/deepdemos?sslmode=disable'   go run ./cmd/api               # 配了库则 /healthz 会真的 Ping，三个端点都可用
+DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/deepdemos?sslmode=disable' \
+VERIFICATION_SECRET='请换成本地自己的随机值' MAIL_LOG_CODES=1 \
+  go run ./cmd/api               # 配库后 /healthz 会真的 Ping；验证码仅用于本地开发
 ```

@@ -3,7 +3,11 @@ import { Link, Navigate, useParams } from 'react-router';
 import { Button, ErrorState, FileInput, Input, Select, Skeleton, Textarea } from '@/components/ui';
 import { Page } from '@/components/layout/page';
 import { ClassificationPicker } from '@/components/classification-picker';
-import { ModelPicker } from '@/components/model-picker';
+import {
+  ModelPicker,
+  serializeModelProposals,
+  type ModelProposalDraft,
+} from '@/components/model-picker';
 import { getDemo, updateDemo, type DemoDetail, type Error as ApiError } from '@/api';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RevisionHistory } from '@/features/demo/revision-history';
@@ -64,12 +68,13 @@ export function EditDemoPage() {
   const [description, setDescription] = useState('');
   const [demoType, setDemoType] = useState('web');
   const [modelSlugs, setModelSlugs] = useState<string[]>([]);
+  const [modelProposals, setModelProposals] = useState<ModelProposalDraft[]>([]);
   const [classificationSlugs, setClassificationSlugs] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ revisionNo: number } | null>(null);
+  const [done, setDone] = useState<{ revisionNo: number; proposalCount: number } | null>(null);
 
   useEffect(() => {
     if (authLoading || !me || slug === '') return;
@@ -85,6 +90,8 @@ export function EditDemoPage() {
           setDemoType(next.demo.demoType === '' ? 'web' : next.demo.demoType);
           // 预填当前的声明：编辑表单提交的是「这次声明了哪些」，不预填就等于默认清空。
           setModelSlugs(next.demo.models.map((m) => m.slug));
+          // 路由直接切换 :slug 时清空上一件作品未提交的收录提案，避免挂错来源作品。
+          setModelProposals([]);
           // 分类同样要预填。但注意语义差异：服务端把「不传」当作「不改」，
           // 所以这里的预填是「让勾选状态如实反映现状」，而不是「必须交回」。
           setClassificationSlugs(next.demo.classifications.map((c) => c.slug));
@@ -155,6 +162,7 @@ export function EditDemoPage() {
     setBusy(true);
     setError(null);
     try {
+      const serializedProposals = serializeModelProposals(modelProposals);
       const response = await updateDemo(slug, {
         title,
         description: description === '' ? undefined : description,
@@ -163,13 +171,17 @@ export function EditDemoPage() {
         // 声明是整体替换语义：这里**总是**把当前勾选交上去，不勾就是清空。
         // 想保留原来的声明，就得让它们继续保持勾选——预填负责这件事。
         modelSlugs: modelSlugs,
+        ...(serializedProposals.length > 0 ? { modelProposals: serializedProposals } : {}),
         // 分类：总是交回当前勾选。**一个都没勾时不传**——服务端把空数组
         // 与不传都当「不改」，真要清空得另开路径（见松点 48）。
         ...(classificationSlugs.length > 0 ? { classificationSlugs: classificationSlugs } : {}),
         package: file ?? undefined,
       });
       if (response.status === 200) {
-        setDone({ revisionNo: response.data.revisionNo });
+        setDone({
+          revisionNo: response.data.revisionNo,
+          proposalCount: response.data.modelProposalIds?.length ?? 0,
+        });
         return;
       }
       const body = response.data as ApiError;
@@ -204,6 +216,11 @@ export function EditDemoPage() {
             回到作品页
           </Link>
         </p>
+        {done.proposalCount > 0 ? (
+          <p className="mt-3 text-sm text-gray-700">
+            同时提交了 {done.proposalCount} 条模型收录提案，待管理员审核通过后进入候选模型列表。
+          </p>
+        ) : null}
       </Page>
     );
   }
@@ -255,6 +272,8 @@ export function EditDemoPage() {
         <ModelPicker
           value={modelSlugs}
           onChange={setModelSlugs}
+          proposals={modelProposals}
+          onProposalsChange={setModelProposals}
           disabled={busy}
           extra={state.kind === 'ok' ? state.demo.models.map((m) => m.slug) : []}
         />
