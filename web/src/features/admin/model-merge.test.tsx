@@ -44,14 +44,15 @@ const MERGED = row({
 function renderPanel(candidates: AdminModelRow[] = [SOURCE, TARGET, GONE]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onDone = vi.fn();
+  const onCancel = vi.fn();
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ModelMergePanel row={SOURCE} candidates={candidates} onDone={onDone} />
+        <ModelMergePanel row={SOURCE} candidates={candidates} onDone={onDone} onCancel={onCancel} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { onDone };
+  return { onDone, onCancel };
 }
 
 function renderUnmerge(rowToUnmerge: AdminModelRow = MERGED) {
@@ -125,6 +126,15 @@ test('合并被拒时给出当前归宿的链接且不收起面板', async () =>
     'href',
     '/models/deepseek-v4-flash',
   );
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+// 取消 = 只收起面板：它绝不能报「已合并」——那是对一个没发生的动作下结论。
+test('点取消只收起面板，不报「已合并」', async () => {
+  const { onDone, onCancel } = renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: '取消' }));
+
+  expect(onCancel).toHaveBeenCalled();
   expect(onDone).not.toHaveBeenCalled();
 });
 

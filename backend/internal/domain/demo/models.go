@@ -290,6 +290,11 @@ func checkpointArg(id int64) pgtype.Int8 {
 //
 // 返回的键是**小写化后的指称**：调用方按自己手里的原样去查，大小写不敏感这件事
 // 只在这一处实现。
+//
+// **已下架（#599）不可声明**：`delisted` 是库给的判定（`ResolveModelRefs` 的
+// `delisted` 列 = 已退役且没有归宿），这里只负责把它翻成一句人话，**不重算**——
+// 重算会让「退役就算下架」在某处悄悄生效，那样被合并的模型也会突然不可声明。
+// 已经写进旧版本的声明不受影响（那是历史事实）；这里挡的是**新的声明**。
 func resolveModelRefs(ctx context.Context, q *store.Queries, refs []string) (map[string]int64, error) {
 	if len(refs) == 0 {
 		return map[string]int64{}, nil
@@ -299,20 +304,43 @@ func resolveModelRefs(ctx context.Context, q *store.Queries, refs []string) (map
 		return nil, fmt.Errorf("解析模型失败: %w", err)
 	}
 	resolved := make(map[string]int64, len(rows))
+	delisted := make(map[string]struct{}, len(rows))
 	for _, r := range rows {
-		resolved[strings.ToLower(r.Ref)] = r.ModelID
-	}
-	var unknown []string
-	for _, ref := range refs {
-		if _, ok := resolved[strings.ToLower(ref)]; !ok {
-			unknown = append(unknown, ref)
+		key := strings.ToLower(r.Ref)
+		if r.Delisted {
+			delisted[key] = struct{}{}
+			continue
 		}
+		resolved[key] = r.ModelID
 	}
-	if len(unknown) > 0 {
+	var unknown, gone []string
+	for _, ref := range refs {
+		key := strings.ToLower(ref)
+		if _, ok := resolved[key]; ok {
+			continue
+		}
+		if _, ok := delisted[key]; ok {
+			gone = append(gone, ref)
+			continue
+		}
+		unknown = append(unknown, ref)
+	}
+	if len(unknown) > 0 || len(gone) > 0 {
 		// 一次把没认出来的都列出来：只报第一个会让作者改一次投一次。
 		// 但回显要有上限：请求体里能塞多少个名字，响应体就会跟着长多少（自伤型放大）。
-		return nil, fmt.Errorf("%w: 模型目录里没有：%s（请从目录里挑；灰测模型等收录后再声明）",
-			ErrInvalidInput, summarizeUnknown(unknown))
+		//
+		// 「目录里没有」与「已下架」分开说（#599）：两者的下一步不同——一个要等收录，
+		// 一个要么不声明、要么找管理员恢复。合并成一句会让作者去等一个永远不会来的收录。
+		parts := make([]string, 0, 2)
+		if len(gone) > 0 {
+			parts = append(parts, "这些模型已下架，不能再声明："+summarizeUnknown(gone)+
+				"（取消勾选后再保存；要恢复上架找管理员）")
+		}
+		if len(unknown) > 0 {
+			parts = append(parts, "模型目录里没有："+summarizeUnknown(unknown)+
+				"（请从目录里挑；灰测模型等收录后再声明）")
+		}
+		return nil, fmt.Errorf("%w: %s", ErrInvalidInput, strings.Join(parts, "；"))
 	}
 	return resolved, nil
 }

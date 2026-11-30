@@ -5,8 +5,10 @@ import { beforeEach, expect, test, vi } from 'vitest';
 
 import {
   confirmModelCandidate,
+  delistModel,
   listAdminModels,
   listModelCandidateSuggestions,
+  restoreModel,
   type AdminModelRow,
 } from '@/api';
 import { ADMIN_MODEL_PAGE_SIZE, ModelList, type ModelListProps } from './model-list';
@@ -18,6 +20,8 @@ vi.mock('@/api', async (importOriginal) => {
     listAdminModels: vi.fn(),
     listModelCandidateSuggestions: vi.fn(),
     confirmModelCandidate: vi.fn(),
+    delistModel: vi.fn(),
+    restoreModel: vi.fn(),
   };
 });
 
@@ -68,6 +72,8 @@ beforeEach(() => {
   vi.mocked(listAdminModels).mockReset();
   vi.mocked(listModelCandidateSuggestions).mockReset();
   vi.mocked(confirmModelCandidate).mockReset();
+  vi.mocked(delistModel).mockReset();
+  vi.mocked(restoreModel).mockReset();
 });
 
 test('展示全部状态、厂商未标注、档案完整度三档与已下架 / 已合并标记', async () => {
@@ -308,4 +314,76 @@ test('合并面板的归宿候选是未筛选的整份列表', async () => {
   await waitFor(() =>
     expect(within(select).getByRole('option', { name: /Model B/ })).toBeInTheDocument(),
   );
+});
+
+// 下架是「必填原因的有损动作」：没写原因就不给提交，写了才把 slug + 原因发出去
+// （原因是审计里唯一说得清「为什么」的地方）。
+test('下架入口要求先写原因，提交时按 slug 发出去', async () => {
+  vi.mocked(listAdminModels).mockResolvedValue({
+    status: 200,
+    data: { items: [makeRow({ slug: 'model-gone', name: '待下架模型' })] },
+  } as never);
+  vi.mocked(delistModel).mockResolvedValue({ status: 200, data: {} } as never);
+
+  renderList({ canGovern: true });
+  fireEvent.click(await screen.findByRole('button', { name: '下架' }));
+  const panel = await screen.findByRole('region', { name: '下架模型 待下架模型' });
+  const submit = within(panel).getByRole('button', { name: '确认下架' });
+  expect(submit).toBeDisabled();
+
+  fireEvent.change(within(panel).getByRole('textbox'), {
+    target: { value: '  上游停止维护  ' },
+  });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+
+  await waitFor(() =>
+    expect(vi.mocked(delistModel)).toHaveBeenCalledWith('model-gone', { reason: '上游停止维护' }),
+  );
+  expect(await screen.findByText('已下架 待下架模型')).toBeInTheDocument();
+});
+
+// 取消不是成功：点「取消」只收起面板，既不发请求也不报「已下架 X」。
+test('下架面板点取消不报结果、不发请求', async () => {
+  vi.mocked(listAdminModels).mockResolvedValue({
+    status: 200,
+    data: { items: [makeRow({ slug: 'model-cancel', name: '取消下架模型' })] },
+  } as never);
+
+  renderList({ canGovern: true });
+  fireEvent.click(await screen.findByRole('button', { name: '下架' }));
+  const panel = await screen.findByRole('region', { name: '下架模型 取消下架模型' });
+  fireEvent.click(within(panel).getByRole('button', { name: '取消' }));
+
+  expect(screen.queryByText(/已下架 取消下架模型/)).toBeNull();
+  expect(vi.mocked(delistModel)).not.toHaveBeenCalled();
+});
+
+// 「已下架」（已退役且没有归宿）给的是重新上架；「已合并」（已退役且有归宿）两个入口都不给，
+// 要改回来走撤销合并（那条在合并面板里）。
+test('已下架行给重新上架，已合并行两个入口都不给', async () => {
+  vi.mocked(listAdminModels).mockResolvedValue({
+    status: 200,
+    data: {
+      items: [
+        makeRow({ slug: 'it-gone', name: '已下架模型', status: 'deprecated', mergedIntoSlug: '' }),
+        makeRow({
+          slug: 'it-merged',
+          name: '已合并模型',
+          status: 'deprecated',
+          mergedIntoSlug: 'model-a',
+        }),
+      ],
+    },
+  } as never);
+  vi.mocked(restoreModel).mockResolvedValue({ status: 200, data: {} } as never);
+
+  renderList({ canGovern: true });
+  expect(await screen.findByRole('button', { name: '重新上架' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '下架' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '合并到…' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '重新上架' }));
+  await waitFor(() => expect(vi.mocked(restoreModel)).toHaveBeenCalledWith('it-gone'));
+  expect(await screen.findByText('已重新上架 已下架模型')).toBeInTheDocument();
 });

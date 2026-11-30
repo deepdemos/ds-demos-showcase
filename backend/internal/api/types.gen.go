@@ -532,6 +532,14 @@ type AdminInbox struct {
 	Proposals                []InboxProposal   `json:"proposals"`
 }
 
+// AdminModelDelist defines model for AdminModelDelist.
+type AdminModelDelist struct {
+	// Reason 下架原因，写进审计的原因列（`audit_log.reason`，上限 500 字）。
+	// 去掉首尾空白后不能为空——空理由等于下架得不明不白。
+	// 超过 500 字回 400（而不是截断：截断会让留痕与实际说的话不一致）。
+	Reason string `json:"reason"`
+}
+
 // AdminModelList defines model for AdminModelList.
 type AdminModelList struct {
 	Items []AdminModelRow `json:"items"`
@@ -2976,6 +2984,9 @@ type PreviewModelImportJSONRequestBody = ModelImportRef
 
 // ConfirmModelCandidateJSONRequestBody defines body for ConfirmModelCandidate for application/json ContentType.
 type ConfirmModelCandidateJSONRequestBody = ModelCandidateConfirmation
+
+// DelistModelJSONRequestBody defines body for DelistModel for application/json ContentType.
+type DelistModelJSONRequestBody = AdminModelDelist
 
 // MergeModelJSONRequestBody defines body for MergeModel for application/json ContentType.
 type MergeModelJSONRequestBody = AdminModelMerge

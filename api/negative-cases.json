@@ -560,6 +560,59 @@
         }
       }
     ],
+    "POST /api/v1/admin/models/{slug}/delist": [
+      {
+        "case": "未登录 401、没有 model.govern 的账号 403，且模型状态与审计都不变",
+        "test": {
+          "file": "backend/internal/httpapi/model_delist_integration_test.go",
+          "name": "TestIntegrationModelGovernPermissions"
+        }
+      },
+      {
+        "case": "原因为空 / 只有空白 / 超过 500 字 400，下架不成立",
+        "test": {
+          "file": "backend/internal/httpapi/model_delist_integration_test.go",
+          "name": "TestIntegrationModelDelistValidatesReason"
+        }
+      },
+      {
+        "case": "已经下架（重复下架）或已合并到别处 409，且不写第二条审计",
+        "test": {
+          "file": "backend/internal/httpapi/model_delist_integration_test.go",
+          "name": "TestIntegrationModelDelistRejectsMergedAndDelisted"
+        }
+      },
+      {
+        "case": "不存在的模型 404，不落任何状态变更",
+        "test": {
+          "file": "backend/internal/httpapi/model_delist_integration_test.go",
+          "name": "TestIntegrationModelDelistRejectsMergedAndDelisted"
+        }
+      }
+    ],
+    "POST /api/v1/admin/models/{slug}/restore": [
+      {
+        "case": "可用 / 候选 / 未核实都回 409 并点名当前状态；已合并的回 409 指向撤销合并（不静默成功）",
+        "test": {
+          "file": "backend/internal/httpapi/model_delist_integration_test.go",
+          "name": "TestIntegrationModelRestoreRejectsNotDelisted"
+        }
+      },
+      {
+        "case": "不存在的模型 404，不落任何状态变更",
+        "test": {
+          "file": "backend/internal/httpapi/model_delist_integration_test.go",
+          "name": "TestIntegrationModelRestoreRejectsNotDelisted"
+        }
+      },
+      {
+        "case": "未登录 401、没有 model.govern 的账号 403，且状态与审计都不变",
+        "test": {
+          "file": "backend/internal/httpapi/model_delist_integration_test.go",
+          "name": "TestIntegrationModelGovernPermissions"
+        }
+      }
+    ],
     "POST /api/v1/admin/models/{slug}/unmerge": [
       {
         "case": "没有合并归宿 / 状态与指针不一致 / 找不到 merge 审计 一律 409，不猜一个状态恢复",

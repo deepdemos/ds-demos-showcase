@@ -54,6 +54,14 @@ func (s *stub) UnmergeModel(_ http.ResponseWriter, _ *http.Request, slug string)
 	s.hits = append(s.hits, "unmerge-model:"+slug)
 }
 
+func (s *stub) DelistModel(_ http.ResponseWriter, _ *http.Request, slug string) {
+	s.hits = append(s.hits, "delist-model:"+slug)
+}
+
+func (s *stub) RestoreModel(_ http.ResponseWriter, _ *http.Request, slug string) {
+	s.hits = append(s.hits, "restore-model:"+slug)
+}
+
 func (s *stub) SuggestModelSlug(_ http.ResponseWriter, _ *http.Request, _ api.SuggestModelSlugParams) {
 	s.hits = append(s.hits, "slug-suggestion")
 }
@@ -404,6 +412,9 @@ func TestRouterUsesContractPaths(t *testing.T) {
 		// vendors / slug-suggestion 这类静态段吃掉，也不能被 /models/{slug} 抢走。
 		{http.MethodPost, "/api/v1/admin/models/merge-a/merge", "merge-model:merge-a"},
 		{http.MethodPost, "/api/v1/admin/models/merge-a/unmerge", "unmerge-model:merge-a"},
+		// 下架 / 重新上架（#599）：同样是夹在 /admin/models/{slug} 后面的动作段。
+		{http.MethodPost, "/api/v1/admin/models/delist-a/delist", "delist-model:delist-a"},
+		{http.MethodPost, "/api/v1/admin/models/delist-a/restore", "restore-model:delist-a"},
 		{http.MethodGet, "/api/v1/demos/demo-a/appeal", "demo-appeal:demo-a"},
 		{http.MethodPost, "/api/v1/demos/demo-a/appeal", "submit-appeal:demo-a"},
 		{http.MethodGet, "/api/v1/admin/appeals", "admin-appeals"},

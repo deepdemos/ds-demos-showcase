@@ -12,6 +12,7 @@ import {
   profileCompleteness,
 } from '@/features/models/profile-completeness';
 import { ModelConfirmation } from './model-confirmation';
+import { ModelDelistPanel, ModelRestoreButton } from './model-delist';
 import { ModelMergePanel, ModelUnmergeButton } from './model-merge';
 
 export const ADMIN_MODEL_PAGE_SIZE = 20;
@@ -70,6 +71,8 @@ export function ModelList({
   const [confirmedName, setConfirmedName] = useState<string | null>(null);
   const [mergeSlug, setMergeSlug] = useState<string | null>(null);
   const [mergedName, setMergedName] = useState<string | null>(null);
+  const [delistSlug, setDelistSlug] = useState<string | null>(null);
+  const [governNotice, setGovernNotice] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ['admin', 'models', 'list', status],
     queryFn: () => fetchAdminModels(status),
@@ -126,6 +129,7 @@ export function ModelList({
 
       {confirmedName && <p role="status">已确认模型 {confirmedName}</p>}
       {mergedName && <p role="status">已合并模型 {mergedName}</p>}
+      {governNotice && <p role="status">{governNotice}</p>}
 
       {showPending ? (
         <div className="mt-4">
@@ -186,6 +190,11 @@ export function ModelList({
               const mergeOpen = mergeable && mergeSlug === model.slug;
               const unmergeable =
                 canGovern && model.status === 'deprecated' && model.mergedIntoSlug !== '';
+              // 下架 = 置已退役且清空归宿；已合并的行不给它（要改回来走撤销合并）。
+              // 重新上架只给「已下架」（已退役且没有归宿），已合并的行两个都不给。
+              const delistable = canGovern && model.status !== 'deprecated';
+              const delistOpen = delistable && delistSlug === model.slug;
+              const restorable = canGovern && delisted;
               return (
                 <li
                   key={model.slug}
@@ -251,6 +260,20 @@ export function ModelList({
                         }}
                       />
                     )}
+                    {delistable && (
+                      <Button
+                        aria-expanded={delistOpen}
+                        onClick={() => setDelistSlug(delistOpen ? null : model.slug)}
+                      >
+                        {delistOpen ? '关闭下架' : '下架'}
+                      </Button>
+                    )}
+                    {restorable && (
+                      <ModelRestoreButton
+                        row={row}
+                        onRestored={() => setGovernNotice('已重新上架 ' + model.name)}
+                      />
+                    )}
                   </div>
                   {expanded && (
                     <div className="w-full">
@@ -272,6 +295,19 @@ export function ModelList({
                           setMergeSlug(null);
                           setMergedName(model.name);
                         }}
+                        onCancel={() => setMergeSlug(null)}
+                      />
+                    </div>
+                  )}
+                  {delistOpen && (
+                    <div className="w-full">
+                      <ModelDelistPanel
+                        row={row}
+                        onDone={() => {
+                          setDelistSlug(null);
+                          setGovernNotice('已下架 ' + model.name);
+                        }}
+                        onCancel={() => setDelistSlug(null)}
                       />
                     </div>
                   )}

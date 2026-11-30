@@ -11,8 +11,8 @@ info:
     模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
-    管理端的模型列表、手动新建模型、厂商实体、候选确认与合并 / 撤销合并，
-    共 86 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架，
+    共 88 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -3600,6 +3600,174 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/v1/admin/models/{slug}/delist:
+    parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    post:
+      operationId: delistModel
+      tags: [治理]
+      summary: 下架一个模型（驳回候选也是它）
+      description: |
+        把一条模型**下架**：`status` 置为 `deprecated`，且**没有合并归宿**
+        （`merged_into_id` 为空）。「删除模型」在这个域里的全部含义就是这一句——
+        **不做物理删除**，行还在、slug 自然还占着，也**不建 slug 退役表**（模型域 §4.7.8）。
+
+        源模型按 **slug** 寻址，与候选确认、合并 / 撤销合并同一个口径：slug 创建后不可变，
+        用它不必在管理端列表契约里多带一个内部 id。
+
+        下架之后：
+
+        - 公开模型目录与投稿选择器看不到它（两边都按 `?status=active` 取数），所以它
+          **不能再被声明**——投稿 / 改稿里点到它会 400 并点名，不会静默丢掉；
+        - 管理端列表**仍然看得到**（列表给全部状态，带「已下架」标记），并且可以
+          `POST /api/v1/admin/models/{slug}/restore` 重新上架；
+        - 访客打开旧链接**不是 404**：模型页照常打开，并在页头明确告知已下架
+          （「已下架」是派生值，见 `Model.status` / `Model.mergedIntoSlug`）。
+
+        **「驳回候选」就是这个动作**：候选被驳回同样不做物理删除，走这条下架路径。
+        所以这里**不限制**只接受已可用的模型：候选 / 未核实 / 可用都能下架，只有
+        「已退役」不行——已退役且有归宿是合并的结果，那是撤销合并的事；
+        已退役且没有归宿说明它已经是下架状态了（幂等重放回 409，不静默成功）。
+
+        **「已下架」是派生值**（已退役 **且** 没有归宿），不新增状态值、不新增列。
+        状态枚举一改，前端分支、文档、生成物全要跟着动，为一个标记不值。
+
+        **原因必填**（最长 500 字），写进审计的原因列：下架不改行是否存在，
+        `before` / `after` 只说得清「状态变了」，说不出「为什么」。驳回候选那一路
+        走的就是这条 action，驳回理由必须留下来。
+
+        审计：动作 `status_set`、实体 `model`。需要 `model.govern` 权限。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminModelDelist'
+      responses:
+        '200':
+          description: 下架成功（返回下架后的模型：status=deprecated、mergedIntoSlug 为空串）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '400':
+          description: 请求体不是合法 JSON / 原因为空或超过 500 字
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少 model.govern 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 模型不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            状态不允许下架：已经下架（已退役且没有归宿），或已合并到别的模型
+            （已退役且有归宿——要恢复请走撤销合并）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/models/{slug}/restore:
+    parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    post:
+      operationId: restoreModel
+      tags: [治理]
+      summary: 重新上架一个已下架的模型
+      description: |
+        把一条**已下架**的模型重新上架：`status` 置回 `active`。
+
+        - **只接受已下架**（`deprecated` 且没有合并归宿）。这正是它与「撤销合并」的分界：
+          已合并的模型要恢复走撤销合并（那会把归宿指针一起处理），不是这条。
+          其它状态（可用 / 候选 / 未核实）一律 409 并点名当前状态，而不是静默成功——
+          静默成功会让「一次点击把候选变成可用」这种跳步看起来像正常操作。
+        - 候选被下架后再恢复，落地状态是 `active` 而不是 `candidate`：上架就是一次背书，
+          候选那一步（等人确认）已经被这次决定跳过了。这条与「手动新建直接 `active`」
+          同一个口径：按下按钮这件事本身就是结论。
+        - 恢复之后它重新进入公开目录与投稿选择器（两边按 `?status=active` 取数），
+          「能不能被声明」随之恢复——不需要第二个动作。
+
+        审计：动作 `status_set`、实体 `model`，`before` / `after` 记状态
+        （上架不需要理由：留痕靠 before / after，而下架理由已经在下架那条上）。
+        需要 `model.govern` 权限。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 重新上架成功（返回上架后的模型：status=active）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少 model.govern 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 模型不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            不是已下架的模型：可用 / 候选 / 未核实都回 409 并点名当前状态；
+            已合并的模型回 409 并指向撤销合并。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/v1/admin/models/slug-suggestion:
     get:
       operationId: suggestModelSlug
@@ -6279,6 +6447,24 @@ components:
             归宿必须是**没有归宿、也没有退役**的模型：接在一条已退役或自己也要被合并掉
             的节点后面，读侧的解析会多绕一层，而层数上限是有限资源。
 
+    # 下架的入参（#599）：原因必填。
+    #
+    # 为什么原因必填：审计的原因列是这条动作唯一说得清「为什么」的地方——
+    # 下架不删行，before / after 只能表达「状态从 X 变成 deprecated」。
+    # 而「驳回候选」走的就是这条 action，驳回理由必须留下来给作者与后来的人看。
+    AdminModelDelist:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: |
+            下架原因，写进审计的原因列（`audit_log.reason`，上限 500 字）。
+            去掉首尾空白后不能为空——空理由等于下架得不明不白。
+            超过 500 字回 400（而不是截断：截断会让留痕与实际说的话不一致）。
     ModelRef:
       type: object
       additionalProperties: false
