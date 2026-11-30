@@ -235,7 +235,7 @@ test('治理人员可关联并确认，其他模型已认领的建议不可选',
   } as never);
   vi.mocked(confirmModelCandidate).mockResolvedValue({ status: 204 } as never);
 
-  renderList({ canConfirm: true });
+  renderList({ canGovern: true });
   fireEvent.click(await screen.findByRole('button', { name: '确认候选' }));
   const panel = screen.getByRole('region', { name: '确认候选模型 候选甲' });
   expect(within(panel).getByText('档案缺失')).toBeInTheDocument();
@@ -278,7 +278,7 @@ test('没有治理权限时隐藏确认入口；无建议也可仅确认', async
   expect(screen.queryByRole('button', { name: '确认候选' })).toBeNull();
   expect(listModelCandidateSuggestions).not.toHaveBeenCalled();
 
-  renderList({ canConfirm: true });
+  renderList({ canGovern: true });
   fireEvent.click(await screen.findByRole('button', { name: '确认候选' }));
   const panel = screen.getByRole('region', { name: '确认候选模型 无上游候选' });
   expect(within(panel).getByText('档案部分')).toBeInTheDocument();
@@ -286,4 +286,26 @@ test('没有治理权限时隐藏确认入口；无建议也可仅确认', async
   fireEvent.click(within(panel).getByRole('button', { name: '仅确认' }));
   expect(await screen.findByText('已确认模型 无上游候选')).toBeInTheDocument();
   expect(confirmModelCandidate).toHaveBeenCalledWith('model-a', {});
+});
+
+// 归宿候选要整份列表：状态筛选是服务端做的，只拿本页 items 会让「筛选到候选」时只能合并到候选
+// （设计文档 §4.7.2：合并的归宿从整个模型列表里挑）。
+test('合并面板的归宿候选是未筛选的整份列表', async () => {
+  const candidate = makeRow({ status: 'candidate', name: '候选甲' });
+  const active = makeRow({ slug: 'model-b', name: 'Model B' });
+  vi.mocked(listAdminModels).mockImplementation(
+    async (params?: { status?: string }) =>
+      ({
+        status: 200,
+        data: { items: params?.status ? [candidate] : [candidate, active] },
+      }) as never,
+  );
+
+  renderList({ status: 'candidate', canGovern: true });
+  fireEvent.click(await screen.findByRole('button', { name: '合并到…' }));
+  const panel = await screen.findByRole('region', { name: '合并模型 候选甲' });
+  const select = await within(panel).findByRole('combobox');
+  await waitFor(() =>
+    expect(within(select).getByRole('option', { name: /Model B/ })).toBeInTheDocument(),
+  );
 });

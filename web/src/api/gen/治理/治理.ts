@@ -9,8 +9,8 @@
  * 模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
- * 管理端的模型列表、手动新建模型与厂商实体，
- * 共 84 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 管理端的模型列表、手动新建模型、厂商实体、候选确认与合并 / 撤销合并，
+ * 共 86 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -34,6 +34,7 @@ import type {
   AdminAppealList,
   AdminInbox,
   AdminModelList,
+  AdminModelMerge,
   AppealDecision,
   AppealReviewResult,
   DemoChannelList,
@@ -692,6 +693,236 @@ const res = await fetch(getConfirmModelCandidateUrl(slug),
 
   const data: confirmModelCandidateResponse['data'] = body ? JSON.parse(body) : undefined
   return { data, status: res.status, headers: res.headers } as confirmModelCandidateResponse
+}
+
+
+export type mergeModelResponse200 = {
+  data: Model
+  status: 200
+}
+
+export type mergeModelResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type mergeModelResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type mergeModelResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type mergeModelResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type mergeModelResponse409 = {
+  data: Error
+  status: 409
+}
+
+export type mergeModelResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type mergeModelResponseSuccess = (mergeModelResponse200) & {
+  headers: Headers;
+};
+export type mergeModelResponseError = (mergeModelResponse400 | mergeModelResponse401 | mergeModelResponse403 | mergeModelResponse404 | mergeModelResponse409 | mergeModelResponse503) & {
+  headers: Headers;
+};
+
+export type mergeModelResponse = (mergeModelResponseSuccess | mergeModelResponseError)
+
+export const getMergeModelUrl = (slug: string,) => {
+
+
+
+
+  return `/api/v1/admin/models/${slug}/merge`
+}
+
+/**
+ * 把一条重复或建错的模型合并到归宿：源模型置 `status = 'deprecated'` 并写下
+ * `merged_into_id`。于是「已退役 + 有归宿」这套既有读法自动生效——**旧链接仍然
+ * 打得开**（`GET /api/v1/models/{slug}` 不过滤状态，响应里的 `mergedIntoSlug`
+ * 就是去向），作者手里留着的旧写法也由读侧沿指针解析到归宿。
+ *
+ * 源模型按 **slug** 寻址，归宿由请求体的 `targetSlug` 给出：管理端模型动作的既有
+ * 口径就是公开地址（`POST /api/v1/admin/models/{slug}/confirmation`），而 slug
+ * 创建后不可变，用它不需要在列表契约里多带一个内部 id。
+ *
+ * # 搬什么、不搬什么
+ *
+ * - **作品声明不搬**：`demo_revision_models` 一行都不动。展示与解析靠读侧沿
+ *   `merged_into_id` 走到尽头（视图 `model_merge_targets`）。这也正是**撤销合并
+ *   真正可逆**的前提：搬走之后再撤销，搬回来的就不是原来那一份了。
+ * - **上游认领要搬**：`model_offerings` 的行改指归宿。不搬的话源模型会一直占着
+ *   `(authority, provider_id, external_id)` 唯一键，归宿永远认领不了同一条上游条目。
+ *   目标已有同一三元组时**删源行、保目标行**。
+ * - **别名与档案不搬**：别名解析会走到归宿（`ResolveModelRefs` 沿指针递归）；
+ *   档案描述的是源模型自身，搬到归宿等于把两条不同的模型能力混成一份。
+ *
+ * # 写路径自己防环
+ *
+ * 读侧的环识别依赖深度上限（视图递归 20 层），那要求数据已经就范；写侧不能指望它，
+ * 所以这里显式走一遍**归宿的合并链**并带「走过的路」：链上有环、链会绕回源模型、
+ * 链上指针悬空、链超过 20 层，一律 409。
+ *
+ * 层数上限与读侧**同一个数**（20，运行手册第 10 条），并且把源模型**下游**的深度
+ * 也算进来：把一个已经有 N 层下游的模型接到别人后面，那条链的总深度是 N+1——
+ * 只看归宿那一侧永远发现不了这件事。
+ *
+ * # 拒绝什么
+ *
+ * - 源 = 归宿 → 400（自己合并到自己没有意义，也会撞 `ck_models_no_self`）；
+ * - 源已经退役（已合并 / 已下架）→ 409，且响应里的 `existingSlug` 给出它现在的归宿；
+ * - 归宿已退役（已合并或已下架）、或归宿自己就是一条待合并的中间节点 → 409；
+ * - 链成环 / 超 20 层 / 指针悬空 → 409（文案说清是哪一种）。
+ *
+ * # 审计
+ *
+ * 一条：动作 `merge`、实体 `model`。`before` 记源模型原来的状态，`after` 记
+ * `deprecated` + 归宿 slug + 搬走的认领行 id（撤销合并按它搬回来）。
+ * 需要 `model.govern` 权限——合并改的是「这条模型还能不能被声明」，与造行
+ * （`model.create`）、搬档案（`model.import`）不是同一层信任。
+ * @summary 把一条模型合并到归宿（可撤销）
+ */
+export const mergeModel = async (slug: string,
+    adminModelMerge: AdminModelMerge, options?: RequestInit): Promise<mergeModelResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getMergeModelUrl(slug),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminModelMerge)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: mergeModelResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as mergeModelResponse
+}
+
+
+export type unmergeModelResponse200 = {
+  data: Model
+  status: 200
+}
+
+export type unmergeModelResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type unmergeModelResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type unmergeModelResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type unmergeModelResponse409 = {
+  data: Error
+  status: 409
+}
+
+export type unmergeModelResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type unmergeModelResponseSuccess = (unmergeModelResponse200) & {
+  headers: Headers;
+};
+export type unmergeModelResponseError = (unmergeModelResponse401 | unmergeModelResponse403 | unmergeModelResponse404 | unmergeModelResponse409 | unmergeModelResponse503) & {
+  headers: Headers;
+};
+
+export type unmergeModelResponse = (unmergeModelResponseSuccess | unmergeModelResponseError)
+
+export const getUnmergeModelUrl = (slug: string,) => {
+
+
+
+
+  return `/api/v1/admin/models/${slug}/unmerge`
+}
+
+/**
+ * 撤销 `POST /api/v1/admin/models/{slug}/merge`：源模型恢复**原来的状态**、清掉
+ * `merged_into_id`，并把当初搬走的上游认领按审计快照搬回来。
+ *
+ * # 原状态从哪来
+ *
+ * 合并时写下的那条 `merge` 审计（`before.status`）。**没有审计记录的合并**（手工改库
+ * 写下的行）一律拒绝撤销——「恢复到 active」是一个猜测，而猜错会把一条候选变成可用，
+ * 这件事之后没有任何人会发现。
+ *
+ * # 认领搬回来是有条件的
+ *
+ * 只搬「现在还挂在归宿上」的那些行（审计里记下的 id + `model_id` 仍是归宿）。期间
+ * 被别人手工改指到第三条模型的行不抢回来——撤销合并恢复的是**这一次合并**做过的事，
+ * 不是把目标模型名下的所有认领清空。
+ *
+ * 没有作品声明要恢复：合并时就没搬（`demo_revision_models` 一行未动），所以撤销
+ * 之后源模型的声明照旧在，展示与解析也照旧。
+ *
+ * # 拒绝什么
+ *
+ * - 源模型没有合并归宿 → 409（没有可撤销的合并）；
+ * - 状态与指针不一致（`status <> 'deprecated'` 却有归宿，或反过来）→ 409，并说清
+ *   这多半是手工改库留下的形状；
+ * - 找不到当初的 `merge` 审计（或审计里的原状态不可信）→ 409。
+ *
+ * # 审计
+ *
+ * 一条：动作 `unmerge`、实体 `model`。`before` 记 `deprecated` + 归宿，`after`
+ * 记恢复后的状态 + 搬回来的认领条数。需要 `model.govern` 权限。
+ * @summary 撤销一次合并
+ */
+export const unmergeModel = async (slug: string, options?: RequestInit): Promise<unmergeModelResponse> => {
+
+  const res = await fetch(getUnmergeModelUrl(slug),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: unmergeModelResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as unmergeModelResponse
 }
 
 

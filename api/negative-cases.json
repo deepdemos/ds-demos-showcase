@@ -509,6 +509,73 @@
         }
       }
     ],
+    "POST /api/v1/admin/models/{slug}/merge": [
+      {
+        "case": "未登录 401，没有 model.govern 的账号 403，且源模型状态与审计都不变",
+        "test": {
+          "file": "backend/internal/httpapi/model_merge_guard_integration_test.go",
+          "name": "TestIntegrationMergeModelRejectsWithoutGovern"
+        }
+      },
+      {
+        "case": "合并到自己 400、targetSlug 为空 400、源或归宿不存在 404，被拒绝的请求不写审计",
+        "test": {
+          "file": "backend/internal/httpapi/model_merge_guard_integration_test.go",
+          "name": "TestIntegrationMergeModelRejectsShapes"
+        }
+      },
+      {
+        "case": "源已退役 409 并给出 existingSlug（已下架的源不给）；归宿已退役或本身是待合并的中间节点 409",
+        "test": {
+          "file": "backend/internal/httpapi/model_merge_guard_integration_test.go",
+          "name": "TestIntegrationMergeModelRejectsShapes"
+        }
+      },
+      {
+        "case": "会成环的合并（归宿的链绕回源模型）返回 409，两行都不被改动",
+        "test": {
+          "file": "backend/internal/httpapi/model_merge_chain_integration_test.go",
+          "name": "TestIntegrationMergeModelRejectsCycle"
+        }
+      },
+      {
+        "case": "归宿的链本身已成一环（手工改库的脏数据）返回 409，不把自己接进环里",
+        "test": {
+          "file": "backend/internal/httpapi/model_merge_chain_integration_test.go",
+          "name": "TestIntegrationMergeModelRejectsPreExistingCycle"
+        }
+      },
+      {
+        "case": "加上源模型下游深度后超过 20 层返回 409；20 跳本身放行（与读侧同一个上限）",
+        "test": {
+          "file": "backend/internal/httpapi/model_merge_chain_integration_test.go",
+          "name": "TestIntegrationMergeModelStopsAtChainDepthLimit"
+        }
+      },
+      {
+        "case": "归宿的合并链上有指向不存在模型的指针（悬空，只能手工改库造出来）返回 409 且不落半截状态",
+        "test": {
+          "file": "backend/internal/httpapi/model_merge_chain_integration_test.go",
+          "name": "TestIntegrationMergeModelRejectsDanglingChain"
+        }
+      }
+    ],
+    "POST /api/v1/admin/models/{slug}/unmerge": [
+      {
+        "case": "没有合并归宿 / 状态与指针不一致 / 找不到 merge 审计 一律 409，不猜一个状态恢复",
+        "test": {
+          "file": "backend/internal/httpapi/model_merge_chain_integration_test.go",
+          "name": "TestIntegrationUnmergeModelRejects"
+        }
+      },
+      {
+        "case": "归宿自己也被再次合并时 409（认领已被带去下游，现在撤销只会恢复一半），且不写下 unmerge 审计",
+        "test": {
+          "file": "backend/internal/httpapi/model_merge_chain_integration_test.go",
+          "name": "TestIntegrationUnmergeModelRejectsWhenTargetAlreadyMerged"
+        }
+      }
+    ],
     "POST /api/v1/admin/models": [
       {
         "case": "没有 model.create 权限的账号 403，不建出模型",

@@ -46,6 +46,14 @@ func (s *stub) ConfirmModelCandidate(_ http.ResponseWriter, _ *http.Request, _ s
 	s.hits = append(s.hits, "model-candidate-confirmation")
 }
 
+func (s *stub) MergeModel(_ http.ResponseWriter, _ *http.Request, slug string) {
+	s.hits = append(s.hits, "merge-model:"+slug)
+}
+
+func (s *stub) UnmergeModel(_ http.ResponseWriter, _ *http.Request, slug string) {
+	s.hits = append(s.hits, "unmerge-model:"+slug)
+}
+
 func (s *stub) SuggestModelSlug(_ http.ResponseWriter, _ *http.Request, _ api.SuggestModelSlugParams) {
 	s.hits = append(s.hits, "slug-suggestion")
 }
@@ -392,6 +400,10 @@ func TestRouterUsesContractPaths(t *testing.T) {
 		// 管理端厂商下拉：静态段与 slug-suggestion 同级，谁也不该抢谁的路由。
 		{http.MethodGet, "/api/v1/admin/models", "admin-models"},
 		{http.MethodGet, "/api/v1/admin/models/vendors", "model-vendors"},
+		// 合并 / 撤销合并（#598）：动作段夹在 /admin/models/{slug} 后面，不能被
+		// vendors / slug-suggestion 这类静态段吃掉，也不能被 /models/{slug} 抢走。
+		{http.MethodPost, "/api/v1/admin/models/merge-a/merge", "merge-model:merge-a"},
+		{http.MethodPost, "/api/v1/admin/models/merge-a/unmerge", "unmerge-model:merge-a"},
 		{http.MethodGet, "/api/v1/demos/demo-a/appeal", "demo-appeal:demo-a"},
 		{http.MethodPost, "/api/v1/demos/demo-a/appeal", "submit-appeal:demo-a"},
 		{http.MethodGet, "/api/v1/admin/appeals", "admin-appeals"},

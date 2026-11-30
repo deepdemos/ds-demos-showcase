@@ -134,6 +134,12 @@
         "optional": false
       }
     },
+    "AdminModelMerge": {
+      "targetSlug": {
+        "type": "string",
+        "optional": false
+      }
+    },
     "AdminModelRow": {
       "model": {
         "type": "Model",
@@ -1673,6 +1679,10 @@
       }
     },
     "ModelImportPreview": {
+      "canonicalId": {
+        "type": "string",
+        "optional": false
+      },
       "conflictWith": {
         "type": "Model",
         "optional": true
@@ -3172,6 +3182,16 @@
     },
     "POST /api/v1/admin/models/{slug}/confirmation": {
       "method": "ConfirmModelCandidate",
+      "pathParams": 1,
+      "params": null
+    },
+    "POST /api/v1/admin/models/{slug}/merge": {
+      "method": "MergeModel",
+      "pathParams": 1,
+      "params": null
+    },
+    "POST /api/v1/admin/models/{slug}/unmerge": {
+      "method": "UnmergeModel",
       "pathParams": 1,
       "params": null
     },
