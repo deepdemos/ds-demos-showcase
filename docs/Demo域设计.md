@@ -325,9 +325,11 @@ INDEX  (channel, visibility, featured_order)
 | 入口 | 放行条件 | 读哪个版本 | 谁能绕过 |
 | --- | --- | --- | --- |
 | 列表 | `published_revision_id IS NOT NULL` + `lifecycle_state=published` + 渠道有 `listed` | 对外版本 | 无 |
-| 详情 `/demos/{slug}` | 同列表，但渠道接受 `listed` **或** `unlisted` | 对外版本 | 无 |
-| 预览 `/preview/{slug}` | 与详情同一条谓词 | 访客读对外版本，作者与审核员读当前版本 | 作者本人、持 `demo.review` 的审核员 |
+| 详情 `/demos/{slug}` | 同列表，但渠道接受 `listed` **或** `unlisted` | 访客读对外版本，作者与审核视角读当前版本 | 作者本人、持 `demo.review` 或 `demo.publish` 的用户 |
+| 预览 `/preview/{slug}` | 与详情同一条公开谓词 | 访客读对外版本，作者与审核视角读当前版本 | 作者本人、持 `demo.review` 或 `demo.publish` 的用户 |
 | 下载 `/download/{slug}` | 与详情同一条谓词 | 对外版本 | **无**（草稿不该存在于任何下载路径） |
+
+作品详情、动态、预览与版本历史使用同一条审核读取规则（#473）。预览未公开版本时使用 `Cache-Control: no-store` 禁止缓存。
 
 **「对外版本」是 `demos.published_revision_id`，不是审核态**（迁移 0014）：
 

@@ -10,10 +10,12 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 	"github.com/jackc/pgx/v5"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -162,12 +164,10 @@ func (h *Handler) GetDemo(w http.ResponseWriter, r *http.Request, slug string) {
 	// 认人失败一律按访客处理——这里不是鉴权点，不该因为没登录就报错。
 	viewerIsAuthor := false
 	viewerIsStaff := false
-	if h.identity != nil && row.AuthorSub != "" {
+	if h.identity != nil {
 		if account, err := h.identity.Me(ctx, readSessionCookie(r)); err == nil {
-			viewerIsAuthor = account.Sub == row.AuthorSub
-			if !viewerIsAuthor {
-				viewerIsStaff = h.viewerCanReview(ctx, account.Sub)
-			}
+			viewerIsAuthor = row.AuthorSub != "" && account.Sub == row.AuthorSub
+			viewerIsStaff = canReadDemoAsStaff(account)
 		}
 	}
 
@@ -213,24 +213,9 @@ func summaryOf(row store.ListPublishedDemosRow, classes []api.ClassificationRef)
 	}
 }
 
-// viewerCanReview 判断这个人能不能以审核视角读未公开稿件。
-//
-// 凭据是权限键（demo.review / demo.publish），不是角色字符串（#460 已把权限键摊在会话里；
-// 这里是服务端，直接查 role_permissions 的展开）。
-// 读权限失败按「不能」处理并留日志：详情不是鉴权点，不该因为一次权限查询失败就 503，
-// 但也不能悄悄放行。
-func (h *Handler) viewerCanReview(ctx context.Context, sub string) bool {
-	for _, key := range []string{"demo.review", "demo.publish"} {
-		ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{Sub: sub, PermissionKey: key})
-		if err != nil {
-			slog.Error("读审核权限失败", "sub", sub, "permission", key, "err", err)
-			continue
-		}
-		if ok {
-			return true
-		}
-	}
-	return false
+// canReadDemoAsStaff 使用服务端从当前角色展开的会话权限。审核和发布各有独立的写权限。
+func canReadDemoAsStaff(account identity.Account) bool {
+	return slices.Contains(account.Permissions, "demo.review") || slices.Contains(account.Permissions, "demo.publish")
 }
 
 // modelsOf 取这一版声明的模型。
