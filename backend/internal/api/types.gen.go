@@ -537,6 +537,14 @@ type AdminModelList struct {
 	Items []AdminModelRow `json:"items"`
 }
 
+// AdminModelMerge defines model for AdminModelMerge.
+type AdminModelMerge struct {
+	// TargetSlug 归宿模型的 `models.slug`。不能是源模型自己（400）。
+	// 归宿必须是**没有归宿、也没有退役**的模型：接在一条已退役或自己也要被合并掉
+	// 的节点后面，读侧的解析会多绕一层，而层数上限是有限资源。
+	TargetSlug string `json:"targetSlug"`
+}
+
 // AdminModelRow defines model for AdminModelRow.
 type AdminModelRow struct {
 	Model Model `json:"model"`
@@ -1388,9 +1396,18 @@ type Error struct {
 	// Code 机器可判别的错误码；`message` 只给人看，不要拿来做判断
 	Code ErrorCode `json:"code"`
 
-	// ExistingSlug 撞名 / 撞 slug 时，已有那条**模型**的 slug。**只有手动新建的 409 撞名才给**，
-	// 其余错误不带这个字段——包括「厂商名折出同一 slug」那种 409：那时撞的是
-	// 厂商，给出已有那条模型的链接只会把人带到错的地方。所以客户端按
+	// ExistingSlug 「另一条模型」的 slug——这次请求与它撞了。三种来源，各有各的一句话解释，
+	// 但形态是同一个：**界面据此给一个能点过去的链接**，不必从 `message` 里抠 slug。
+	//
+	// 1. 手动新建撞名 / 撞 slug → 已有那条模型（见 `POST /api/v1/admin/models`）；
+	// 2. 候选确认时上游条目已被别的模型认领 → 认领方模型
+	//    （见 `POST /api/v1/admin/models/{slug}/confirmation`）；
+	// 3. 合并时源模型已经退役 → **它现在的归宿**（见
+	//    `POST /api/v1/admin/models/{slug}/merge`）；已下架的源没有归宿，
+	//    所以那种 409 **不带**这个字段。
+	//
+	// 不带这个字段的 409 也有：厂商名折出同一 slug（那时撞的是厂商，给出模型链接
+	// 只会把人带到错的地方）、以及各类「状态不对」的冲突。所以客户端按
 	// **这个字段在不在**分流，不要从 `message` 里抠。
 	//
 	// 为什么放进错误体：界面要能跳到已有那条（`/models/<slug>`）并提示
@@ -2959,6 +2976,9 @@ type PreviewModelImportJSONRequestBody = ModelImportRef
 
 // ConfirmModelCandidateJSONRequestBody defines body for ConfirmModelCandidate for application/json ContentType.
 type ConfirmModelCandidateJSONRequestBody = ModelCandidateConfirmation
+
+// MergeModelJSONRequestBody defines body for MergeModel for application/json ContentType.
+type MergeModelJSONRequestBody = AdminModelMerge
 
 // BatchReviewAdminProposalsJSONRequestBody defines body for BatchReviewAdminProposals for application/json ContentType.
 type BatchReviewAdminProposalsJSONRequestBody = ProposalBatchReview

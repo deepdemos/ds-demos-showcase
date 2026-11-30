@@ -12,6 +12,7 @@ import {
   profileCompleteness,
 } from '@/features/models/profile-completeness';
 import { ModelConfirmation } from './model-confirmation';
+import { ModelMergePanel, ModelUnmergeButton } from './model-merge';
 
 export const ADMIN_MODEL_PAGE_SIZE = 20;
 
@@ -30,12 +31,26 @@ class AdminModelsAccessError extends Error {
   }
 }
 
+/** 读一次管理端模型列表（status 为空 = 不筛选）。筛选与「整份列表」两处共用这一个入口。 */
+async function fetchAdminModels(status: AdminModelStatusFilter): Promise<AdminModelRow[]> {
+  const res = await listAdminModels(status === '' ? undefined : { status });
+  if (res.status === 200) return res.data.items;
+  if (res.status === 401) throw new AdminModelsAccessError(401, '请先登录');
+  if (res.status === 403) throw new AdminModelsAccessError(403, '没有模型管理权限');
+  throw new Error('模型列表加载失败（HTTP ' + res.status + '）');
+}
+
 export interface ModelListProps {
   status: AdminModelStatusFilter;
   page: number;
   onStatusChange: (next: AdminModelStatusFilter) => void;
   onPageChange: (next: number) => void;
-  canConfirm?: boolean;
+  /**
+   * 是否显示治理动作（确认 / 合并 / 撤销合并）。三者共用 `model.govern`：
+   * 能不能动这一行由服务端判，这里只决定入口出不出现——没有这把键的人看不到按钮，
+   * 而不是点了才被拒。
+   */
+  canGovern?: boolean;
 }
 
 /**
@@ -49,19 +64,25 @@ export function ModelList({
   page,
   onStatusChange,
   onPageChange,
-  canConfirm,
+  canGovern,
 }: ModelListProps) {
   const [candidateSlug, setCandidateSlug] = useState<string | null>(null);
   const [confirmedName, setConfirmedName] = useState<string | null>(null);
+  const [mergeSlug, setMergeSlug] = useState<string | null>(null);
+  const [mergedName, setMergedName] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ['admin', 'models', 'list', status],
-    queryFn: async (): Promise<AdminModelRow[]> => {
-      const res = await listAdminModels(status === '' ? undefined : { status });
-      if (res.status === 200) return res.data.items;
-      if (res.status === 401) throw new AdminModelsAccessError(401, '请先登录');
-      if (res.status === 403) throw new AdminModelsAccessError(403, '没有模型管理权限');
-      throw new Error('模型列表加载失败（HTTP ' + res.status + '）');
-    },
+    queryFn: () => fetchAdminModels(status),
+    retry: false,
+  });
+
+  // 合并的归宿候选必须是**整份模型列表**，不是当前筛选后的那份：状态筛选是服务端做的，
+  // 只拿本页的 items 会让「筛选到候选」时只能合并到候选（设计文档 §4.7.2 说的是从
+  // 整个列表里挑）。面板打开时才查，平时不多一次请求；status 为空时两处共用同一个键。
+  const candidateRows = useQuery({
+    queryKey: ['admin', 'models', 'list', ''],
+    queryFn: () => fetchAdminModels(''),
+    enabled: mergeSlug !== null,
     retry: false,
   });
 
@@ -104,6 +125,7 @@ export function ModelList({
       </div>
 
       {confirmedName && <p role="status">已确认模型 {confirmedName}</p>}
+      {mergedName && <p role="status">已合并模型 {mergedName}</p>}
 
       {showPending ? (
         <div className="mt-4">
@@ -156,8 +178,14 @@ export function ModelList({
               const completeness = profileCompleteness(specs);
               const delisted = isModelDelisted(model);
               const confirmable =
-                canConfirm && model.status === 'candidate' && model.resolution === 'exact';
+                canGovern && model.status === 'candidate' && model.resolution === 'exact';
               const expanded = confirmable && candidateSlug === model.slug;
+              // 合并的源可以是任何「没退役」的模型（候选也能被合并掉）；
+              // 已经合并过的那一行给的是「撤销合并」，两个入口不会同时出现。
+              const mergeable = canGovern && model.status !== 'deprecated';
+              const mergeOpen = mergeable && mergeSlug === model.slug;
+              const unmergeable =
+                canGovern && model.status === 'deprecated' && model.mergedIntoSlug !== '';
               return (
                 <li
                   key={model.slug}
@@ -206,6 +234,23 @@ export function ModelList({
                         {expanded ? '关闭确认' : '确认候选'}
                       </Button>
                     )}
+                    {mergeable && (
+                      <Button
+                        aria-expanded={mergeOpen}
+                        onClick={() => setMergeSlug(mergeOpen ? null : model.slug)}
+                      >
+                        {mergeOpen ? '关闭合并' : '合并到…'}
+                      </Button>
+                    )}
+                    {unmergeable && (
+                      <ModelUnmergeButton
+                        row={row}
+                        onDone={() => {
+                          setMergeSlug(null);
+                          setMergedName(null);
+                        }}
+                      />
+                    )}
                   </div>
                   {expanded && (
                     <div className="w-full">
@@ -214,6 +259,18 @@ export function ModelList({
                         onConfirmed={() => {
                           setCandidateSlug(null);
                           setConfirmedName(model.name);
+                        }}
+                      />
+                    </div>
+                  )}
+                  {mergeOpen && (
+                    <div className="w-full">
+                      <ModelMergePanel
+                        row={row}
+                        candidates={candidateRows.data ?? items}
+                        onDone={() => {
+                          setMergeSlug(null);
+                          setMergedName(model.name);
                         }}
                       />
                     </div>
