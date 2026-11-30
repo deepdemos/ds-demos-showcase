@@ -128,6 +128,12 @@
         "optional": false
       }
     },
+    "AdminModelDelist": {
+      "reason": {
+        "type": "string",
+        "optional": false
+      }
+    },
     "AdminModelList": {
       "items": {
         "type": "[]AdminModelRow",
@@ -3185,8 +3191,18 @@
       "pathParams": 1,
       "params": null
     },
+    "POST /api/v1/admin/models/{slug}/delist": {
+      "method": "DelistModel",
+      "pathParams": 1,
+      "params": null
+    },
     "POST /api/v1/admin/models/{slug}/merge": {
       "method": "MergeModel",
+      "pathParams": 1,
+      "params": null
+    },
+    "POST /api/v1/admin/models/{slug}/restore": {
+      "method": "RestoreModel",
       "pathParams": 1,
       "params": null
     },

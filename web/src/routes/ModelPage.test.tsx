@@ -205,6 +205,24 @@ describe('模型页', () => {
         '/models/deepseek-chat-v2',
       ),
     );
+    // 有归宿是「已合并」，不是「已下架」——同一个状态值的两种情形，提示不能互相串。
+    expect(screen.queryByText(/已下架/)).toBeNull();
+  });
+
+  // 已下架（#599）= 已退役 **且** 没有归宿。旧链接仍能打开，但不能给出一个「看起来像正常模型」
+  // 的页面：要说清它已经下架、也不再能被声明。
+  it('已下架时明确告知，而不是一个像正常模型的页面', async () => {
+    const gone = profile();
+    gone.model.status = 'deprecated';
+    gone.model.mergedIntoSlug = '';
+    getModel.mockResolvedValue({ status: 200, data: gone });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText(/这个模型已下架/)).toBeInTheDocument());
+    expect(screen.getByText(/不能再被声明/)).toBeInTheDocument();
+    // 抬头那行也换成「已下架」，别只说「已弃用」——后者读起来像「不推荐」而不是「下架」。
+    expect(screen.getByText(/· 已下架/)).toBeInTheDocument();
+    expect(screen.queryByText(/已合并到/)).toBeNull();
   });
 
   // 档案为空时原本文案是「管理员可以从导入页补录」：管理员读了还得手敲地址，

@@ -5,6 +5,7 @@ import { getModel, type ModelProfile, type ModelSpecs } from '@/api';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui';
 import { Page } from '@/components/layout/page';
 import { useAuth } from '@/features/auth/AuthContext';
+import { isModelDelisted } from '@/features/models/profile-completeness';
 
 /**
  * 模型页（模型域 §5.1）。
@@ -77,12 +78,19 @@ export function ModelPage() {
 
   const profile = query.data;
   const { model, specs, site } = profile;
+  // 「已下架」= 已退役 **且** 没有归宿（isModelDelisted 是全仓唯一实现，与管理端列表徽章、
+  // 选择器提示同一个函数）。判定不在这里重算。
+  const delisted = isModelDelisted(model);
 
   return (
     <Page
       title={model.name}
       description={
-        (model.vendor || '厂商未标注') + ' · ' + model.slug + ' · ' + statusLabel(model.status)
+        (model.vendor || '厂商未标注') +
+        ' · ' +
+        model.slug +
+        ' · ' +
+        (delisted ? '已下架' : statusLabel(model.status))
       }
       actions={
         <Link className="text-sm underline" to="/models">
@@ -91,6 +99,13 @@ export function ModelPage() {
       }
     >
       {model.description && <p className="mt-2 text-sm text-gray-700">{model.description}</p>}
+      {/* 已下架的模型仍然能被打开（旧链接不该变成 404，历史作品还引用着它），但页面必须
+          说清这件事：它不在公开目录里、也不再能被声明。这一句是 #599 的访客侧验收。 */}
+      {delisted && (
+        <p className="mt-2 rounded border border-gray-300 p-3 text-sm text-gray-800">
+          这个模型已下架：它不再出现在公开模型目录里，也不能再被声明使用。本页只保留它过去被引用过的记录。
+        </p>
+      )}
       {model.mergedIntoSlug && (
         <p className="mt-1 text-sm text-amber-700">
           这个模型已合并到{' '}

@@ -74,9 +74,15 @@ type ServerInterface interface {
 	// 确认候选模型
 	// (POST /api/v1/admin/models/{slug}/confirmation)
 	ConfirmModelCandidate(w http.ResponseWriter, r *http.Request, slug string)
+	// 下架一个模型（驳回候选也是它）
+	// (POST /api/v1/admin/models/{slug}/delist)
+	DelistModel(w http.ResponseWriter, r *http.Request, slug string)
 	// 把一条模型合并到归宿（可撤销）
 	// (POST /api/v1/admin/models/{slug}/merge)
 	MergeModel(w http.ResponseWriter, r *http.Request, slug string)
+	// 重新上架一个已下架的模型
+	// (POST /api/v1/admin/models/{slug}/restore)
+	RestoreModel(w http.ResponseWriter, r *http.Request, slug string)
 	// 撤销一次合并
 	// (POST /api/v1/admin/models/{slug}/unmerge)
 	UnmergeModel(w http.ResponseWriter, r *http.Request, slug string)
@@ -398,9 +404,21 @@ func (_ Unimplemented) ConfirmModelCandidate(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// 下架一个模型（驳回候选也是它）
+// (POST /api/v1/admin/models/{slug}/delist)
+func (_ Unimplemented) DelistModel(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // 把一条模型合并到归宿（可撤销）
 // (POST /api/v1/admin/models/{slug}/merge)
 func (_ Unimplemented) MergeModel(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 重新上架一个已下架的模型
+// (POST /api/v1/admin/models/{slug}/restore)
+func (_ Unimplemented) RestoreModel(w http.ResponseWriter, r *http.Request, slug string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1409,6 +1427,37 @@ func (siw *ServerInterfaceWrapper) ConfirmModelCandidate(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// DelistModel operation middleware
+func (siw *ServerInterfaceWrapper) DelistModel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DelistModel(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // MergeModel operation middleware
 func (siw *ServerInterfaceWrapper) MergeModel(w http.ResponseWriter, r *http.Request) {
 
@@ -1431,6 +1480,37 @@ func (siw *ServerInterfaceWrapper) MergeModel(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.MergeModel(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreModel operation middleware
+func (siw *ServerInterfaceWrapper) RestoreModel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreModel(w, r, slug)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3494,7 +3574,13 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/admin/models/{slug}/confirmation", wrapper.ConfirmModelCandidate)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/admin/models/{slug}/delist", wrapper.DelistModel)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/admin/models/{slug}/merge", wrapper.MergeModel)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/admin/models/{slug}/restore", wrapper.RestoreModel)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/admin/models/{slug}/unmerge", wrapper.UnmergeModel)
