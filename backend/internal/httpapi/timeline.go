@@ -57,11 +57,9 @@ func (h *Handler) ListDemoTimeline(w http.ResponseWriter, r *http.Request, slug 
 	}
 	// 作者读自己的记录；审核视角读在审稿件的处理经过（#462）。
 	// 其他人仍然 404，不是 403。
-	if row.AuthorSub == "" || account.Sub != row.AuthorSub {
-		if !h.viewerCanReview(ctx, account.Sub) {
-			writeError(w, http.StatusNotFound, api.NotFound, "作品不存在")
-			return
-		}
+	if (row.AuthorSub == "" || account.Sub != row.AuthorSub) && !canReadDemoAsStaff(account) {
+		writeError(w, http.StatusNotFound, api.NotFound, "作品不存在")
+		return
 	}
 
 	rows, err := h.queries.ListDemoTimeline(ctx, row.ID)

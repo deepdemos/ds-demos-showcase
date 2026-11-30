@@ -140,40 +140,17 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 对外可见 = 已发布 **且** 审过 **且** 渠道不是 hidden。
-	//
-	// 前两条缺一都只有作者与审核员能看，因为「审核通过」与「发布」是两次独立的
-	// 状态跃迁（设计 §7.4）。第三条是本轮补的：之前预览完全不看渠道，
-	// 于是 hidden 的作品「从列表里藏起来了，但知道直链的人仍然能看完整内容」——
-	// 下载端点在上一轮已经判了渠道，预览没判，两处口径不一致。
-	//
-	// 判定放在 `published` 里而不是加一道独立的 404：缓存头
-	// （`cacheControlOf(published, versioned)`）与它共用同一个布尔，
-	// 分开写会出现「按不可见处理但给了 immutable 长缓存」这种自相矛盾的组合。
-	// 对外可见 = 已发布 **且有对外版本** **且** 渠道不是 hidden。
-	//
-	// 中间那一条原来是「审核态必须是 approved」（迁移 0014）。换掉的理由与前几处
-	// 读路径相同：审核态从此描述**当前版本**，作者改稿后它是 pending，
-	// 而对外的内容仍是上一版、照常在服务。继续判审核态会让作者一提交更新，
-	// 线上作品的预览与下载同时消失。
+	// 审核状态描述当前版本。复审期间继续按对外版本与渠道判断公开预览。
 	published := row.LifecycleState == "published" &&
 		row.HasPublishedRevision &&
 		row.HasVisibleChannel
-	if !published && !p.mayPreviewDraft(ctx, r, row.AuthorSub) {
-		// 作者视图不受渠道影响：作者要能在发布到 hidden 之后仍然检查自己的作品，
-		// 审核员同理（他们看的是「还没对外」的东西，本来就该绕过渠道判定）。
+	privilegedView := p.mayPreviewDraft(ctx, r, row.AuthorSub)
+	if !published && !privilegedView {
 		previewError(w, r, http.StatusNotFound, previewMissingDetail)
 		return
 	}
 
-	// 没指定版本时按「谁在看」选：作者与审核员看当前版本（含未过审的改动），
-	// 其他人看对外版本。**顺序不能反**——先判作者再判对外，
-	// 否则作者改完稿打开自己的作品看到的还是旧版。
-	//
-	// 变量叫 privilegedView 而不是 authorView：mayPreviewDraft 对**作者与持
-	// demo.review 的审核员**都返回 true。按作者命名会让下面那句
-	// `if rev > 0 && !privilegedView` 读起来像「审核员被挡」，实际不是。
-	privilegedView := p.mayPreviewDraft(ctx, r, row.AuthorSub)
+	// 作者与审核视角先选当前版本，复审期间也能看到新稿。
 	if rev == 0 {
 		if privilegedView && row.CurrentRevNo > 0 {
 			rev = int(row.CurrentRevNo)
@@ -271,7 +248,11 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ct := contentTypeOf(rel)
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", cacheControlOf(published, versioned))
+	if !versioned {
+		// 别名按会话选择版本，同一个 URL 可能返回不同的内容。
+		w.Header().Add("Vary", "Cookie")
+	}
+	w.Header().Set("Cache-Control", cacheControlOf(published && int32(rev) == row.PublishedRevNo, versioned))
 	if needsSandbox(ct) {
 		w.Header().Set("Content-Security-Policy", previewCSP)
 	}
@@ -341,9 +322,7 @@ func (p *Preview) resolveKey(ctx context.Context, slug string, rev int, rel stri
 	return storage.FilesKey(slug, rev, rel), nil
 }
 
-// mayPreviewDraft 判断这次请求能不能看未发布的内容：作者本人，或持有审核权的角色。
-//
-// 读会话或查权限失败一律当「不能看」——这里放行等于把所有人的草稿公开。
+// mayPreviewDraft 在会话验证成功后按作者或审核读取权限放行。
 func (p *Preview) mayPreviewDraft(ctx context.Context, r *http.Request, authorSub string) bool {
 	if p.identity == nil {
 		return false
@@ -356,18 +335,7 @@ func (p *Preview) mayPreviewDraft(ctx context.Context, r *http.Request, authorSu
 	if err != nil {
 		return false
 	}
-	if authorSub != "" && me.Sub == authorSub {
-		return true
-	}
-	ok, err := p.queries.HasPermission(ctx, store.HasPermissionParams{
-		Sub:           me.Sub,
-		PermissionKey: "demo.review",
-	})
-	if err != nil {
-		slog.Error("preview: 查权限失败", "sub", me.Sub, "err", err)
-		return false
-	}
-	return ok
+	return (authorSub != "" && me.Sub == authorSub) || canReadDemoAsStaff(me)
 }
 
 // splitPreviewPath 拆出「版本号 / 相对路径 / 是否版本化」。
@@ -481,8 +449,7 @@ func contentTypeOf(rel string) string {
 
 // cacheControlOf 决定缓存策略。
 //
-// 版本化 + 已发布 = 内容永不改变 → 一年 immutable。
-// 其余一律不让中间层缓存：草稿会变，当前版本别名也会变。
+// 对外版本的固定地址可长期缓存。别名短缓存，非公开内容禁止缓存。
 func cacheControlOf(published, versioned bool) string {
 	if published && versioned {
 		return "public, max-age=31536000, immutable"

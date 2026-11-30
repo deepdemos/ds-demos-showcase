@@ -11,7 +11,6 @@ import (
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
 // 版本历史与回滚的传输层。
@@ -90,27 +89,13 @@ func (h *Handler) RestoreDemoRevision(w http.ResponseWriter, r *http.Request, sl
 	})
 }
 
-// maySeeRevisions 判断这个人能不能看这件作品的版本列表：作者本人，或持 `demo.review`。
-//
-// 与 preview 的 mayPreviewDraft 是同一件事的两种表达，但不合并：
-// 那边传进来的是 author_sub（它已经查到了行），这边只有 slug，得先查作品归属。
-// 合并的写法会变成「先查一遍归属再判」，两边各自调用一次反而更直白。
+// maySeeRevisions 先确认作品存在，再按作者或审核读取权限放行。
 func (h *Handler) maySeeRevisions(ctx context.Context, slug string, account identity.Account) bool {
 	row, err := h.queries.GetDemoBySlug(ctx, slug)
 	if err != nil {
 		return false
 	}
-	if row.AuthorSub != "" && row.AuthorSub == account.Sub {
-		return true
-	}
-	ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{
-		Sub:           account.Sub,
-		PermissionKey: "demo.review",
-	})
-	if err != nil {
-		return false
-	}
-	return ok
+	return (row.AuthorSub != "" && row.AuthorSub == account.Sub) || canReadDemoAsStaff(account)
 }
 
 // errRevisionNoInvalid 是路径参数解析失败时的哨兵，不进领域包。
