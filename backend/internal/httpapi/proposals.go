@@ -570,9 +570,10 @@ func (h *Handler) auditProposalReview(ctx context.Context, actor demo.Actor, id 
 //   - 对象是**提案**不是模型：驳回那一刻还没有模型可指（通过通知的对象才是模型）。
 //     所以对象键是提案 id 的十进制串，标题取提案 payload 里的模型名（快照，NTF-007）。
 //   - 只有 `new_model` 走这条：别的 kind 的驳回沿用旧行为（不发通知），本票不顺手扩大。
-//   - 操作者就是提交人本人时不发（NTF-004）。身份轴是 `proposals.created_by`（users.id），
-//     与作品那条的账号轴（accounts.id）不是同一根；两轴都核一次，避免某条路径上
-//     UserID 缺失时漏掉这条不变量。
+//   - 操作者就是提交人本人时不发（NTF-004）。判据只用一条轴：`proposals.created_by`
+//     （users.id）与 `actor.UserID`。**不做账号轴的二次核对**——`users.sub` 与
+//     `accounts.sub` 都是唯一键，GetMeBySession 又是内连 users，所以「能换回会话」就一定有
+//     users 行、两轴恒等价，第二条判定只是第一条的影子（写出来会让人以为漏了哪条路径）。
 //
 // 接收者查不到（没有提交人 / 提交人已注销）、写库失败都只是静默跳过：通知是附加动作，
 // 不能反向影响裁决（写失败只记日志，见 notifyObject）。
@@ -592,11 +593,6 @@ func (h *Handler) notifyProposalRejected(ctx context.Context, actor demo.Actor, 
 		return
 	}
 	if !target.Valid {
-		return
-	}
-	// 账号轴再核一次：created_by 是 users.id，与账号 id 不是同一根轴；
-	// 两侧任意一边相等都算「自己」（NTF-004）。
-	if target.Int64 == actor.AccountID {
 		return
 	}
 	h.notifyObject(ctx, target.Int64, "model.proposal.rejected", notificationObject{

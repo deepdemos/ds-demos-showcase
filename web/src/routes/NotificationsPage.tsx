@@ -37,6 +37,8 @@ function objectLink(item: Notification): { href: string; label: string } | null 
       return { href: '/demos/' + item.objectKey, label: '查看作品' };
     case 'model':
       return { href: '/models/' + item.objectKey, label: '查看模型' };
+    // 提案（proposal）暂时没有链接：作者可读的提案视图还不存在（#633）。
+    // 驳回通知的对象正是提案，所以入口落地前作者只能读到标题与驳回理由。
     default:
       return null;
   }

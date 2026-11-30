@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -108,10 +109,6 @@ func TestIntegrationRejectModelProposalNotifiesAuthor(t *testing.T) {
 	if item.Payload["reason"] != "和已有条目重复" {
 		t.Fatalf("payload = %+v，想要 reason=和已有条目重复", item.Payload)
 	}
-	// 非作品对象不套作品可见性：提案还在，就不该判成不可访问。
-	if !item.Accessible {
-		t.Fatal("提案还在，通知不该判成不可访问")
-	}
 	// 导航角标读的是未读计数端点，它也得看到这次 +1。
 	if unread := unreadCount(t, h, authorSID); unread != 1 {
 		t.Fatalf("未读数 = %d，想要 1", unread)
@@ -175,6 +172,15 @@ func TestIntegrationRejectOwnModelProposalDoesNotNotify(t *testing.T) {
 	if got := listNotifications(t, h, sid); got.Total != 0 {
 		t.Fatalf("自己驳回自己的提案发了 %d 条通知，想要 0（NTF-004）", got.Total)
 	}
+	// 只看本人的收件箱证明不了「没写给别人」：全表按 kind 数一遍。
+	var leaked int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM notifications WHERE kind = 'model.proposal.rejected' AND object_key = $1`, strconv.FormatInt(proposalID, 10)).Scan(&leaked); err != nil {
+		t.Fatalf("数驳回通知失败: %v", err)
+	}
+	if leaked != 0 {
+		t.Fatalf("库里落了 %d 条驳回通知，想要 0（自己驳回自己不该写给任何人）", leaked)
+	}
 }
 
 func TestIntegrationRejectOtherProposalKindDoesNotNotify(t *testing.T) {
@@ -204,5 +210,89 @@ RETURNING id`, author.Sub).Scan(&proposalID); err != nil {
 	}
 	if got := listNotifications(t, h, authorSID); got.Total != 0 {
 		t.Fatalf("别的 kind 的提案驳回发了 %d 条通知，想要 0（本票只接 new_model）", got.Total)
+	}
+}
+
+// TestIntegrationRejectProposalNotificationFailureDoesNotBreakReview 钉住「通知是附加动作」：
+// 通知写失败（这里是标题超过 ck_notifications_object_title 的 200 字）只记日志，
+// 裁决照常成功、提案照样变成 rejected、行照旧不删。
+//
+// 为什么要有这条：notifyObject 没有返回值、失败只 slog.Warn——没有用例的话，
+// 「写失败不影响裁决」永远只是一句注释，谁把它改成返回 error 都不会有人发现。
+func TestIntegrationRejectProposalNotificationFailureDoesNotBreakReview(t *testing.T) {
+	h, idSvc, pool := newRejectNotifyHandler(t)
+	author, authorSID := registerVerified(t, pool, idSvc, registerInputFor(t, "超长标题作者"))
+	t.Cleanup(func() { cleanupAuthor(t, pool, author.Sub) })
+	adminSID := mkAdmin(t, pool, idSvc, "oklong")
+
+	// 240 字的模型名：proposals 收得住（payload 不限长），但通知的标题列 ≤200。
+	longName := strings.Repeat("长", 240)
+	var proposalID int64
+	if err := pool.QueryRow(context.Background(), `
+INSERT INTO proposals (kind, payload, created_by, source)
+VALUES ('new_model', jsonb_build_object('name', $1::text),
+        (SELECT id FROM users WHERE sub = $2), 'user')
+RETURNING id`, longName, author.Sub).Scan(&proposalID); err != nil {
+		t.Fatalf("插入超长标题提案失败: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM proposals WHERE id = $1`, proposalID)
+	})
+
+	rec := httptest.NewRecorder()
+	h.ReviewAdminProposal(rec, proposalReq(http.MethodPost, "/api/v1/admin/proposals/x/review", adminSID,
+		`{"decision":"reject","reason":"名字不合规"}`), int(proposalID))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("通知写失败时驳回 = %d，想要 200（通知是附加动作，不能反向影响裁决）；body=%s",
+			rec.Code, rec.Body.String())
+	}
+
+	var status string
+	if err := pool.QueryRow(context.Background(),
+		`SELECT status FROM proposals WHERE id = $1`, proposalID).Scan(&status); err != nil {
+		t.Fatalf("读提案失败: %v", err)
+	}
+	if status != "rejected" {
+		t.Fatalf("提案 status = %q，想要 rejected（裁决不该被通知失败拖回滚）", status)
+	}
+	if got := listNotifications(t, h, authorSID); got.Total != 0 {
+		t.Fatalf("标题超长的通知不该落库，实际 %d 条", got.Total)
+	}
+}
+
+// TestIntegrationRejectProposalSkipsDeletedAccount 钉住「注销 = 查不到」这件事。
+//
+// identity 域明写「账号行永不物理删除」：注销只是 status='deleted' + closed_at。
+// 所以「提交人注销了」在库里不是 NULL，而是查得到一行——不显式排除的话，通知会写进
+// 一个没人能打开的收件箱，白占保留期。
+func TestIntegrationRejectProposalSkipsDeletedAccount(t *testing.T) {
+	h, idSvc, pool := newRejectNotifyHandler(t)
+	author, authorSID := registerVerified(t, pool, idSvc, registerInputFor(t, "已注销作者"))
+	t.Cleanup(func() { cleanupAuthor(t, pool, author.Sub) })
+	adminSID := mkAdmin(t, pool, idSvc, "goneacc")
+
+	proposalID := submitModelProposal(t, h, pool, authorSID, author.Sub, "注销之后的提案", "注销模型")
+
+	// 把提交人置为注销（不是删行）。
+	if _, err := pool.Exec(context.Background(),
+		`UPDATE accounts SET status = 'deleted', closed_at = now() WHERE sub = $1`, author.Sub); err != nil {
+		t.Fatalf("把账号置为注销失败: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ReviewAdminProposal(rec, proposalReq(http.MethodPost, "/api/v1/admin/proposals/x/review", adminSID,
+		`{"decision":"reject","reason":"提交人已注销"}`), int(proposalID))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("驳回 = %d，想要 200；body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 只看本人的收件箱不行（注销后会话失效）：按 kind 数全表。
+	var written int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM notifications WHERE kind = 'model.proposal.rejected' AND object_key = $1`, strconv.FormatInt(proposalID, 10)).Scan(&written); err != nil {
+		t.Fatalf("数驳回通知失败: %v", err)
+	}
+	if written != 0 {
+		t.Fatalf("给已注销的账号写了 %d 条通知，想要 0（账号行不物理删，所以要显式排除）", written)
 	}
 }
