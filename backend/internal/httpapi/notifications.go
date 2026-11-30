@@ -32,6 +32,10 @@ const (
 // 其它类型（model / proposal）不套作品可见性。
 const objectTypeDemo = "demo"
 
+// objectTypeProposal 是提案对象的类型键（#595 的驳回通知）：驳回那一刻还没有模型可指，
+// 所以对象是提案（提案 id 的十进制串），不是作品、也不是模型。
+const objectTypeProposal = "proposal"
+
 // notificationObject 是通知指向的对象：类型 + 键 + 标题快照。
 //
 // 键就是「拿它能不能找到那个对象」：作品与模型是 slug，提案是提案 id 的十进制串。
