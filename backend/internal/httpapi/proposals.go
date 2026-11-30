@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -289,6 +290,8 @@ func (h *Handler) reviewProposalOne(ctx context.Context, actor demo.Actor, id in
 			return api.ProposalReviewResult{}, proposalFail(http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 		}
 		h.auditProposalReview(ctx, actor, id, row.Status, "rejected", "", 0, text)
+		// 驳回要给提交人一条通知（#595）：此时还没有模型可指，所以对象是**提案**。
+		h.notifyProposalRejected(ctx, actor, row, text)
 		return api.ProposalReviewResult{Id: int(rejected.ID), Status: api.ProposalReviewResultStatusRejected}, nil
 
 	case api.ProposalDecisionDecisionApprove:
@@ -559,6 +562,48 @@ func (h *Handler) auditProposalReview(ctx context.Context, actor demo.Actor, id 
 	}); err != nil {
 		slog.Warn("写提案审核审计失败", "proposal", id, "err", err)
 	}
+}
+
+// notifyProposalRejected 给「收录模型」提案的提交人写一条驳回通知（#595 / NTF-002）。
+//
+// 三个刻意的取舍：
+//   - 对象是**提案**不是模型：驳回那一刻还没有模型可指（通过通知的对象才是模型）。
+//     所以对象键是提案 id 的十进制串，标题取提案 payload 里的模型名（快照，NTF-007）。
+//   - 只有 `new_model` 走这条：别的 kind 的驳回沿用旧行为（不发通知），本票不顺手扩大。
+//   - 操作者就是提交人本人时不发（NTF-004）。身份轴是 `proposals.created_by`（users.id），
+//     与作品那条的账号轴（accounts.id）不是同一根；两轴都核一次，避免某条路径上
+//     UserID 缺失时漏掉这条不变量。
+//
+// 接收者查不到（没有提交人 / 提交人已注销）、写库失败都只是静默跳过：通知是附加动作，
+// 不能反向影响裁决（写失败只记日志，见 notifyObject）。
+func (h *Handler) notifyProposalRejected(ctx context.Context, actor demo.Actor, row store.GetProposalByIDRow, reason string) {
+	if h.queries == nil || row.Kind != "new_model" {
+		return
+	}
+	if row.CreatedBy.Valid && actor.UserID != 0 && row.CreatedBy.Int64 == actor.UserID {
+		return
+	}
+	target, err := h.queries.GetProposalNotifyTarget(ctx, row.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return
+	}
+	if err != nil {
+		slog.Warn("查提案通知接收者失败", "proposal", row.ID, "err", err)
+		return
+	}
+	if !target.Valid {
+		return
+	}
+	// 账号轴再核一次：created_by 是 users.id，与账号 id 不是同一根轴；
+	// 两侧任意一边相等都算「自己」（NTF-004）。
+	if target.Int64 == actor.AccountID {
+		return
+	}
+	h.notifyObject(ctx, target.Int64, "model.proposal.rejected", notificationObject{
+		Type:  objectTypeProposal,
+		Key:   strconv.FormatInt(row.ID, 10),
+		Title: proposalTitle(row.Payload),
+	}, map[string]any{"reason": reason})
 }
 
 // taskSlug 用标题生成 slug；纯中文标题折不出 ASCII 时退化成随机后缀。
