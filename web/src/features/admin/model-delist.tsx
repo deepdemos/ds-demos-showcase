@@ -32,11 +32,14 @@ import { delistModel, restoreModel, type AdminModelRow } from '@/api';
 export interface ModelDelistPanelProps {
   /** 要下架的那一行。 */
   row: AdminModelRow;
-  /** 成功之后收起面板（调用方负责刷新列表）。 */
+  /** 成功之后收起面板 + 报一句结果（调用方负责刷新列表）。 */
   onDone: () => void;
+  /** 取消：**只收起面板，不报结果**。和 onDone 分开是必须的——合成一个的话，
+   *  点「取消」也会显示「已下架 X」，等于对一个没发生的动作下了结论。 */
+  onCancel: () => void;
 }
 
-export function ModelDelistPanel({ row, onDone }: ModelDelistPanelProps) {
+export function ModelDelistPanel({ row, onDone, onCancel }: ModelDelistPanelProps) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -114,7 +117,7 @@ export function ModelDelistPanel({ row, onDone }: ModelDelistPanelProps) {
         >
           {pending ? '下架中…' : '确认下架'}
         </Button>
-        <Button disabled={pending} onClick={onDone}>
+        <Button disabled={pending} onClick={onCancel}>
           取消
         </Button>
       </div>

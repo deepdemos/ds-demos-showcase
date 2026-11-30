@@ -1,10 +1,12 @@
--- 模型治理写路径（#599）：下架 / 重新上架。
+-- 模型治理写路径（#599）：下架 / 重新上架（+ #598 合并用的那一把锁）。
 --
--- 为什么新开一个文件：`models.sql` 是模型域最大的合并冲突点（41 条查询 / 900 行，
--- 见 PROTOCOL §8 第 5 条），本票的两条状态跃迁单独成文件，合并时不必逐行对齐。
--- 锁行那条在 `model_confirm.sql`（`LockModelForGovern`）：确认 / 下架 / 重新上架
--- 三个治理动作共用同一把锁——它们的形状就是「读当前状态 → 判定跃迁合不合法 → 条件写回」，
--- 每个动作各写一条 `SELECT … FOR UPDATE` 只会让三条判定慢慢漂开。
+-- 为什么新开一个文件：`models.sql` 是模型域最大的合并冲突点（41 条查询 / 900 行），
+-- 本票的两条状态跃迁单独成文件，合并时不必逐行对齐。
+--
+-- 锁行那条 `LockModelForGovern` 就在本文件末尾：下架与重新上架共用它（形状是
+-- 「读当前状态 → 判定跃迁合不合法 → 条件写回」，各写一条 SELECT … FOR UPDATE 只会让
+-- 两条判定漂开）。**确认（#597 的落地）没有用它**——它把判定写进了 UPDATE 的 WHERE
+-- （`status = 'candidate'`），一步到位、没有「读—判—写」的窗口，这里不替它改。
 
 -- name: DelistModel :one
 -- 下架：置 deprecated，并**显式清空归宿**。
@@ -56,3 +58,14 @@ SELECT id, slug, name, status, COALESCE(merged_into_id, 0)::bigint AS merged_int
 FROM models
 WHERE id = @id
 FOR UPDATE;
+
+-- name: CountModelsMergedInto :one
+-- 有多少条模型的归宿指向这条（#599）。
+--
+-- 下架前必须数一遍：把一个**还是别人归宿**的模型下架，会让上游那条「已合并到它」的模型
+-- 跟着变成已下架（读侧沿指针解析到一条 deprecated 且没有归宿的终点），而 #598 的写侧
+-- 明令禁止「归宿已退役」这个形状（model_merge.go 判 409）。下架从另一个入口把它造出来
+-- 就是另一条腿把不变量破掉，所以这里先挡。
+SELECT count(*)::bigint AS merged_into_count
+FROM models
+WHERE merged_into_id = @id;

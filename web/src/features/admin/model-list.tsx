@@ -295,6 +295,7 @@ export function ModelList({
                           setMergeSlug(null);
                           setMergedName(model.name);
                         }}
+                        onCancel={() => setMergeSlug(null)}
                       />
                     </div>
                   )}
@@ -306,6 +307,7 @@ export function ModelList({
                           setDelistSlug(null);
                           setGovernNotice('已下架 ' + model.name);
                         }}
+                        onCancel={() => setDelistSlug(null)}
                       />
                     </div>
                   )}

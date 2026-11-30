@@ -7,7 +7,28 @@ package store
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const countModelsMergedInto = `-- name: CountModelsMergedInto :one
+SELECT count(*)::bigint AS merged_into_count
+FROM models
+WHERE merged_into_id = $1
+`
+
+// 有多少条模型的归宿指向这条（#599）。
+//
+// 下架前必须数一遍：把一个**还是别人归宿**的模型下架，会让上游那条「已合并到它」的模型
+// 跟着变成已下架（读侧沿指针解析到一条 deprecated 且没有归宿的终点），而 #598 的写侧
+// 明令禁止「归宿已退役」这个形状（model_merge.go 判 409）。下架从另一个入口把它造出来
+// 就是另一条腿把不变量破掉，所以这里先挡。
+func (q *Queries) CountModelsMergedInto(ctx context.Context, id pgtype.Int8) (int64, error) {
+	row := q.db.QueryRow(ctx, countModelsMergedInto, id)
+	var merged_into_count int64
+	err := row.Scan(&merged_into_count)
+	return merged_into_count, err
+}
 
 const delistModel = `-- name: DelistModel :one
 

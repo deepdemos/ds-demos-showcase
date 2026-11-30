@@ -343,6 +343,22 @@ test('下架入口要求先写原因，提交时按 slug 发出去', async () =>
   expect(await screen.findByText('已下架 待下架模型')).toBeInTheDocument();
 });
 
+// 取消不是成功：点「取消」只收起面板，既不发请求也不报「已下架 X」。
+test('下架面板点取消不报结果、不发请求', async () => {
+  vi.mocked(listAdminModels).mockResolvedValue({
+    status: 200,
+    data: { items: [makeRow({ slug: 'model-cancel', name: '取消下架模型' })] },
+  } as never);
+
+  renderList({ canGovern: true });
+  fireEvent.click(await screen.findByRole('button', { name: '下架' }));
+  const panel = await screen.findByRole('region', { name: '下架模型 取消下架模型' });
+  fireEvent.click(within(panel).getByRole('button', { name: '取消' }));
+
+  expect(screen.queryByText(/已下架 取消下架模型/)).toBeNull();
+  expect(vi.mocked(delistModel)).not.toHaveBeenCalled();
+});
+
 // 「已下架」（已退役且没有归宿）给的是重新上架；「已合并」（已退役且有归宿）两个入口都不给，
 // 要改回来走撤销合并（那条在合并面板里）。
 test('已下架行给重新上架，已合并行两个入口都不给', async () => {

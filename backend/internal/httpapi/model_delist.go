@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -167,6 +168,19 @@ func (h *Handler) delistModel(
 			"这条模型已经下架，不需要再下一次")
 	}
 
+	// 还是别人的归宿？下架它会让那些「已合并到它」的模型跟着变成已下架（读侧沿指针
+	// 解析到一条 deprecated 且没有归宿的终点），而 #598 的写侧明令禁止「归宿已退役」
+	// 这个形状。两条写路径对同一条不变量必须同一口径，所以这里先挡。
+	descendants, err := q.CountModelsMergedInto(ctx, pgtype.Int8{Int64: id, Valid: true})
+	if err != nil {
+		return api.Model{}, governFail(http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+	}
+	if descendants > 0 {
+		return api.Model{}, governFail(http.StatusConflict, api.Conflict,
+			"这条模型还是 "+strconv.FormatInt(descendants, 10)+
+				" 条模型的合并归宿；下架它会把那几条一起带下去。先撤销那些合并，或把它们改指别处")
+	}
+
 	if _, err := q.DelistModel(ctx, id); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// 锁到手之后状态还能被改：只有一种可能——并发的另一个事务刚提交。
@@ -264,8 +278,12 @@ func (h *Handler) mergedConflict(
 		return governFail(http.StatusConflict, api.Conflict,
 			"这条模型已合并到别的模型，不能"+action+"：要改回来请先撤销合并")
 	}
-	return governFail(http.StatusConflict, api.Conflict,
+	// 归宿用 existingSlug 带出去，不留给人从文案里抠：界面据此给一个能点过去的链接。
+	// 契约里这个字段的语义就是「另一条模型的 slug」，合并那条 409 用的也正是它。
+	failure := governFail(http.StatusConflict, api.Conflict,
 		"这条模型已合并到「"+row.MergedIntoSlug+"」，不能"+action+"：要改回来请先撤销合并")
+	failure.existingSlug = row.MergedIntoSlug
+	return failure
 }
 
 // insertModelStatusAudit 写一条 status_set 审计（动作复用注册表既有值）。

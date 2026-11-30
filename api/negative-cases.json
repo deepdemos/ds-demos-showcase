@@ -599,7 +599,14 @@
         }
       },
       {
-        "case": "不存在的模型 404、未登录 401、没有 model.govern 403",
+        "case": "不存在的模型 404，不落任何状态变更",
+        "test": {
+          "file": "backend/internal/httpapi/model_delist_integration_test.go",
+          "name": "TestIntegrationModelRestoreRejectsNotDelisted"
+        }
+      },
+      {
+        "case": "未登录 401、没有 model.govern 的账号 403，且状态与审计都不变",
         "test": {
           "file": "backend/internal/httpapi/model_delist_integration_test.go",
           "name": "TestIntegrationModelGovernPermissions"

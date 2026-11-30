@@ -68,11 +68,13 @@ export interface ModelMergePanelProps {
   row: AdminModelRow;
   /** 全量行：归宿从这里挑（本组件负责筛掉它自己与已退役的）。 */
   candidates: AdminModelRow[];
-  /** 成功后收起面板（调用方负责刷新列表）。 */
+  /** 成功后收起面板 + 报一句结果（调用方负责刷新列表）。 */
   onDone: () => void;
+  /** 取消：**只收起面板，不报结果**（与 onDone 分开，否则点取消会说「已合并」）。 */
+  onCancel: () => void;
 }
 
-export function ModelMergePanel({ row, candidates, onDone }: ModelMergePanelProps) {
+export function ModelMergePanel({ row, candidates, onDone, onCancel }: ModelMergePanelProps) {
   const queryClient = useQueryClient();
   const [targetSlug, setTargetSlug] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -135,7 +137,7 @@ export function ModelMergePanel({ row, candidates, onDone }: ModelMergePanelProp
         >
           {pending ? '合并中…' : '合并'}
         </Button>
-        <Button disabled={pending} onClick={onDone}>
+        <Button disabled={pending} onClick={onCancel}>
           取消
         </Button>
       </div>

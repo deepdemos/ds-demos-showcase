@@ -306,6 +306,11 @@ func TestIntegrationModelDelistRejectsMergedAndDelisted(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("下架已合并的模型 = %d，想要 409（body=%s）", rec.Code, rec.Body.String())
 	}
+	// 归宿用 existingSlug 带出去，别让人从文案里抠 slug：界面据此给一个能点过去的链接
+	// （与合并那条 409 同一个字段、同一个语义）。
+	if parsed := decodeAPIError(t, rec.Body.Bytes()); parsed.ExistingSlug == nil || *parsed.ExistingSlug != targetSlug {
+		t.Fatalf("409 的 existingSlug = %v，想要 %q", parsed.ExistingSlug, targetSlug)
+	}
 	status, mergedNull := modelRowOf(t, pool, mergedID)
 	if status != "deprecated" || mergedNull {
 		t.Fatalf("被拒之后状态/归宿 = %q/%v，想要 deprecated/有归宿（不动它）", status, mergedNull)
@@ -524,5 +529,80 @@ func TestIntegrationModelGovernPermissions(t *testing.T) {
 	}
 	if rec := postModelRestore(t, h, plainSid, slug); rec.Code != http.StatusForbidden {
 		t.Fatalf("普通用户上架 = %d，想要 403（body=%s）", rec.Code, rec.Body.String())
+	}
+}
+
+// TestIntegrationModelDelistRejectsMergeTarget 钉住一条 #598 的不变量：**还在当别人归宿的
+// 模型不能下架**。
+//
+// 下架它会让那些「已合并到它」的模型跟着变成已下架（读侧沿指针解析到一条 deprecated 且
+// 没有归宿的终点），而 #598 的写侧明令禁止「归宿已退役」这个形状。同一个不变量从两条
+// 写路径进来就必须同一口径，否则等于一条腿把另一条腿的守卫破掉。
+func TestIntegrationModelDelistRejectsMergeTarget(t *testing.T) {
+	h, idSvc, pool := newGovernTestHandler(t)
+	sid := mkAdmin(t, pool, idSvc, "delisttarget")
+	ctx := context.Background()
+
+	// A 可用；B 已合并到 A（B 退役 + 指针指向 A）。
+	aSlug := "it-delist-tgt-a-" + uniq()
+	bSlug := "it-delist-tgt-b-" + uniq()
+	insertModel(t, pool, aSlug, "IT 归宿 "+uniq(), "active")
+	insertModel(t, pool, bSlug, "IT 已合并 "+uniq(), "deprecated")
+	cleanupModelAuditsBySlug(t, pool, aSlug)
+	aID := modelIDBySlug(t, pool, aSlug)
+	bID := modelIDBySlug(t, pool, bSlug)
+	if _, err := pool.Exec(ctx,
+		`UPDATE models SET merged_into_id = $1 WHERE id = $2`, aID, bID); err != nil {
+		t.Fatalf("造「B 合并到 A」失败: %v", err)
+	}
+
+	rec := postModelDelist(t, h, sid, aSlug, delistReason("想下架归宿"))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("下架一条还是别人归宿的模型 = %d，想要 409（body=%s）", rec.Code, rec.Body.String())
+	}
+	if parsed := decodeAPIError(t, rec.Body.Bytes()); !containsAll(parsed.Message, "归宿") {
+		t.Fatalf("409 的文案没说清它是别人的归宿：%q", parsed.Message)
+	}
+	if status, _ := modelRowOf(t, pool, aID); status != "active" {
+		t.Fatalf("被拒绝之后 A 的状态 = %q，想要 active", status)
+	}
+	if ids := modelGovernAudits(t, pool, aID); len(ids) != 0 {
+		t.Fatalf("被拒绝的下架写了 %d 条审计，想要 0", len(ids))
+	}
+}
+
+// TestIntegrationModelDelistClearsDirtyMergePointer 钉住「下架一定落到 deprecated + 无归宿」。
+//
+// 「可用却带着归宿」是手工改库才有的形状（正常写路径产不出）。但下架的承诺是
+// 「已下架 = 已退役且没有归宿」，所以遇到它必须把指针清掉：只改 status 会留下
+// 「退役 + 还指着老归宿」的中间态，读路径会把它读成「已合并」——而操作者刚才做的明明是下架。
+// 这条用例同时是对 DelistModel 里 `merged_into_id = NULL` 那一半的**唯一**检验：
+// 从干净形状（active + 无指针）下架时，那一半写不写都一样绿。
+func TestIntegrationModelDelistClearsDirtyMergePointer(t *testing.T) {
+	h, idSvc, pool := newGovernTestHandler(t)
+	sid := mkAdmin(t, pool, idSvc, "delistdirty")
+	ctx := context.Background()
+
+	dstSlug := "it-delist-dirty-dst-" + uniq()
+	insertModel(t, pool, dstSlug, "IT 脏指针归宿 "+uniq(), "active")
+	dstID := modelIDBySlug(t, pool, dstSlug)
+
+	srcSlug := "it-delist-dirty-src-" + uniq()
+	insertModel(t, pool, srcSlug, "IT 脏指针源 "+uniq(), "active")
+	cleanupModelAuditsBySlug(t, pool, srcSlug)
+	srcID := modelIDBySlug(t, pool, srcSlug)
+	// 脏形状：可用，却已经带着归宿。
+	if _, err := pool.Exec(ctx,
+		`UPDATE models SET merged_into_id = $1 WHERE id = $2`, dstID, srcID); err != nil {
+		t.Fatalf("造脏指针失败: %v", err)
+	}
+
+	rec := postModelDelist(t, h, sid, srcSlug, delistReason("清掉这条脏数据"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("下架带脏指针的模型 = %d，想要 200（body=%s）", rec.Code, rec.Body.String())
+	}
+	status, mergedNull := modelRowOf(t, pool, srcID)
+	if status != "deprecated" || !mergedNull {
+		t.Fatalf("下架后 = %q / 指针为空=%v，想要 deprecated / true（下架必须清空归宿）", status, mergedNull)
 	}
 }
