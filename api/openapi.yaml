@@ -546,11 +546,12 @@ paths:
         按运营设定的 `featured_order` 从小到大返回当前首页精选作品。
 
         只返回满足公开规则（已审核对外版本 + `published` + 未删未擦 + 至少存在
-        `listed` 渠道）的作品，判据来自视图 `demo_public_demos` 与
-        `demo_listed_channels`——精选不能绕过公开规则（CUR-004）。
+        `listed` 渠道）且 `featured_order` 非空的作品，判据来自视图 `demo_public_demos` 与
+        `demo_listed_channels`——精选不能绕过公开规则（CUR-004）。若靠前作品后续下架或改为
+        非公开，读取时会在响应侧按原相对顺序重新编号为连续 `1..N`，确保始终存在
+        `featuredOrder = 1` 的唯一主展示位（CUR-003）；原作品恢复上架后可按原序回位。
 
         **清空精选池时仍然返回 `200` 与空数组**（CUR-007），前端据此整块隐藏而不是报错。
-        `featuredOrder = 1` 为唯一主展示位（CUR-003）。
       responses:
         '200':
           description: 当前精选作品列表（为空时返回空数组）
@@ -2993,7 +2994,7 @@ paths:
       tags: [治理]
       summary: 读取管理端当前精选池
       description: |
-        管理端专用：按 `featured_order` 从小到大返回当前正在首页精选池中的作品。
+        管理端专用：按 `featured_order` 从小到大返回当前公开可用的精选池作品，响应序号重排为连续 `1..N`。
         需要 `demo.featured` 权限。每行返回的 `curatedBy` 为 `users.id`（#504）。
       security:
         - sessionCookie: []

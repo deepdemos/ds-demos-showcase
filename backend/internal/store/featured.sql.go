@@ -131,7 +131,8 @@ JOIN demo_public_demos pd ON pd.demo_id = c.demo_id
 JOIN demo_listed_channels lc ON lc.demo_id = c.demo_id AND lc.channel = c.channel
 JOIN demos d ON d.id = c.demo_id
 WHERE c.featured
-ORDER BY c.featured_order ASC NULLS LAST, d.slug ASC
+  AND c.featured_order IS NOT NULL
+ORDER BY c.featured_order ASC, d.slug ASC
 `
 
 type ListFeaturedDemosRow struct {
@@ -146,6 +147,7 @@ type ListFeaturedDemosRow struct {
 }
 
 // 按 featured_order 从小到大列出当前公开可用的精选作品（公开首页与管理端读同一数据源）。
+// 过滤 featured_order IS NOT NULL，避免脏行返回 featuredOrder = 0（违反契约 minimum: 1）。
 func (q *Queries) ListFeaturedDemos(ctx context.Context) ([]ListFeaturedDemosRow, error) {
 	rows, err := q.db.Query(ctx, listFeaturedDemos)
 	if err != nil {

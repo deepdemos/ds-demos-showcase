@@ -9,6 +9,7 @@ SELECT pg_advisory_xact_lock(hashtext('demo_channels:featured'));
 
 -- name: ListFeaturedDemos :many
 -- 按 featured_order 从小到大列出当前公开可用的精选作品（公开首页与管理端读同一数据源）。
+-- 过滤 featured_order IS NOT NULL，避免脏行返回 featuredOrder = 0（违反契约 minimum: 1）。
 SELECT d.id, d.slug, d.title, d.cover_url, d.created_at,
        c.channel, c.featured_order, c.curated_by
 FROM demo_channels c
@@ -16,7 +17,8 @@ JOIN demo_public_demos pd ON pd.demo_id = c.demo_id
 JOIN demo_listed_channels lc ON lc.demo_id = c.demo_id AND lc.channel = c.channel
 JOIN demos d ON d.id = c.demo_id
 WHERE c.featured
-ORDER BY c.featured_order ASC NULLS LAST, d.slug ASC;
+  AND c.featured_order IS NOT NULL
+ORDER BY c.featured_order ASC, d.slug ASC;
 
 -- name: GetListedChannelForFeatured :one
 -- 挑选一件作品用于承载精选状态的公开 listed 渠道行。

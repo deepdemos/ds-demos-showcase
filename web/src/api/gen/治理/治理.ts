@@ -118,7 +118,7 @@ export const getListAdminFeaturedUrl = () => {
 }
 
 /**
- * 管理端专用：按 `featured_order` 从小到大返回当前正在首页精选池中的作品。
+ * 管理端专用：按 `featured_order` 从小到大返回当前公开可用的精选池作品，响应序号重排为连续 `1..N`。
  * 需要 `demo.featured` 权限。每行返回的 `curatedBy` 为 `users.id`（#504）。
  * @summary 读取管理端当前精选池
  */

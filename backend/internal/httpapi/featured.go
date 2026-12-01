@@ -40,10 +40,10 @@ func (h *Handler) ListFeaturedDemos(w http.ResponseWriter, r *http.Request) {
 	classes := h.classificationsByIDs(ctx, ids)
 
 	items := make([]api.PublicFeaturedItem, 0, len(rows))
-	for _, row := range rows {
+	for i, row := range rows {
 		items = append(items, api.PublicFeaturedItem{
 			Channel:       row.Channel,
-			FeaturedOrder: int(row.FeaturedOrder.Int32),
+			FeaturedOrder: i + 1,
 			Demo: api.DemoSummary{
 				Slug:            row.Slug,
 				Title:           textPtr(row.Title),
@@ -75,12 +75,12 @@ func (h *Handler) ListAdminFeatured(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items := make([]api.AdminFeaturedItem, 0, len(rows))
-	for _, row := range rows {
+	for i, row := range rows {
 		items = append(items, api.AdminFeaturedItem{
 			Slug:          row.Slug,
 			Title:         textPtr(row.Title),
 			Channel:       row.Channel,
-			FeaturedOrder: int(row.FeaturedOrder.Int32),
+			FeaturedOrder: i + 1,
 			CuratedBy:     int64Ptr(row.CuratedBy),
 		})
 	}
