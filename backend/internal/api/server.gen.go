@@ -35,6 +35,12 @@ type ServerInterface interface {
 	// 发布作品
 	// (POST /api/v1/admin/demos/{slug}/publish)
 	PublishDemo(w http.ResponseWriter, r *http.Request, slug string)
+	// 读取管理端当前精选池
+	// (GET /api/v1/admin/featured)
+	ListAdminFeatured(w http.ResponseWriter, r *http.Request)
+	// 整体替换精选池与排序
+	// (PUT /api/v1/admin/featured)
+	ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request)
 	// 聚合收件箱
 	// (GET /api/v1/admin/inbox)
 	GetAdminInbox(w http.ResponseWriter, r *http.Request, params GetAdminInboxParams)
@@ -218,6 +224,9 @@ type ServerInterface interface {
 	// 记一次浏览
 	// (POST /api/v1/demos/{slug}/view)
 	PostDemoView(w http.ResponseWriter, r *http.Request, slug string)
+	// 首页精选作品列表
+	// (GET /api/v1/featured)
+	ListFeaturedDemos(w http.ResponseWriter, r *http.Request)
 	// 当前登录者
 	// (GET /api/v1/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -323,6 +332,18 @@ func (_ Unimplemented) RemoveDemoChannel(w http.ResponseWriter, r *http.Request,
 // 发布作品
 // (POST /api/v1/admin/demos/{slug}/publish)
 func (_ Unimplemented) PublishDemo(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 读取管理端当前精选池
+// (GET /api/v1/admin/featured)
+func (_ Unimplemented) ListAdminFeatured(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 整体替换精选池与排序
+// (PUT /api/v1/admin/featured)
+func (_ Unimplemented) ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -692,6 +713,12 @@ func (_ Unimplemented) PostDemoView(w http.ResponseWriter, r *http.Request, slug
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// 首页精选作品列表
+// (GET /api/v1/featured)
+func (_ Unimplemented) ListFeaturedDemos(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // 当前登录者
 // (GET /api/v1/me)
 func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
@@ -1045,6 +1072,46 @@ func (siw *ServerInterfaceWrapper) PublishDemo(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PublishDemo(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminFeatured operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminFeatured(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminFeatured(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplaceAdminFeatured operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceAdminFeatured(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2769,6 +2836,20 @@ func (siw *ServerInterfaceWrapper) PostDemoView(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListFeaturedDemos operation middleware
+func (siw *ServerInterfaceWrapper) ListFeaturedDemos(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFeaturedDemos(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
 
@@ -3535,6 +3616,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/admin/demos/{slug}/publish", wrapper.PublishDemo)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/featured", wrapper.ListAdminFeatured)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/admin/featured", wrapper.ReplaceAdminFeatured)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/admin/inbox", wrapper.GetAdminInbox)
 	})
 	r.Group(func(r chi.Router) {
@@ -3716,6 +3803,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/demos/{slug}/view", wrapper.PostDemoView)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/featured", wrapper.ListFeaturedDemos)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/me", wrapper.GetMe)

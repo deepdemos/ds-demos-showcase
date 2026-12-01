@@ -9,8 +9,9 @@
  * 模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
- * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架，
- * 共 88 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
+ * 精选位管理与首页精选展示，
+ * 共 91 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -53,6 +54,7 @@ import type {
   ModelProfile,
   MyDemoList,
   ProfileDemoList,
+  PublicFeaturedList,
   RankingList,
   RecommendationList,
   RelatedList,
@@ -568,6 +570,63 @@ export const listRankings = async (params?: ListRankingsParams, options?: Reques
 
   const data: listRankingsResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as listRankingsResponse
+}
+
+
+export type listFeaturedDemosResponse200 = {
+  data: PublicFeaturedList
+  status: 200
+}
+
+export type listFeaturedDemosResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type listFeaturedDemosResponseSuccess = (listFeaturedDemosResponse200) & {
+  headers: Headers;
+};
+export type listFeaturedDemosResponseError = (listFeaturedDemosResponse503) & {
+  headers: Headers;
+};
+
+export type listFeaturedDemosResponse = (listFeaturedDemosResponseSuccess | listFeaturedDemosResponseError)
+
+export const getListFeaturedDemosUrl = () => {
+
+
+
+
+  return `/api/v1/featured`
+}
+
+/**
+ * 按运营设定的 `featured_order` 从小到大返回当前首页精选作品。
+ *
+ * 只返回满足公开规则（已审核对外版本 + `published` + 未删未擦 + 至少存在
+ * `listed` 渠道）的作品，判据来自视图 `demo_public_demos` 与
+ * `demo_listed_channels`——精选不能绕过公开规则（CUR-004）。
+ *
+ * **清空精选池时仍然返回 `200` 与空数组**（CUR-007），前端据此整块隐藏而不是报错。
+ * `featuredOrder = 1` 为唯一主展示位（CUR-003）。
+ * @summary 首页精选作品列表
+ */
+export const listFeaturedDemos = async ( options?: RequestInit): Promise<listFeaturedDemosResponse> => {
+
+  const res = await fetch(getListFeaturedDemosUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listFeaturedDemosResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listFeaturedDemosResponse
 }
 
 

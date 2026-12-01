@@ -9,8 +9,9 @@
  * 模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
- * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架，
- * 共 88 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
+ * 精选位管理与首页精选展示，
+ * 共 91 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -32,6 +33,7 @@
  */
 import type {
   AdminAppealList,
+  AdminFeaturedList,
   AdminInbox,
   AdminModelDelist,
   AdminModelList,
@@ -70,11 +72,173 @@ import type {
   ProposalReviewResult,
   PublishRequest,
   PublishResult,
+  ReplaceFeaturedRequest,
   ReviewDecision,
   ReviewQueue,
   ReviewResult,
   SuggestModelSlugParams
 } from '../model';
+
+
+export type listAdminFeaturedResponse200 = {
+  data: AdminFeaturedList
+  status: 200
+}
+
+export type listAdminFeaturedResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type listAdminFeaturedResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type listAdminFeaturedResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type listAdminFeaturedResponseSuccess = (listAdminFeaturedResponse200) & {
+  headers: Headers;
+};
+export type listAdminFeaturedResponseError = (listAdminFeaturedResponse401 | listAdminFeaturedResponse403 | listAdminFeaturedResponse503) & {
+  headers: Headers;
+};
+
+export type listAdminFeaturedResponse = (listAdminFeaturedResponseSuccess | listAdminFeaturedResponseError)
+
+export const getListAdminFeaturedUrl = () => {
+
+
+
+
+  return `/api/v1/admin/featured`
+}
+
+/**
+ * 管理端专用：按 `featured_order` 从小到大返回当前正在首页精选池中的作品。
+ * 需要 `demo.featured` 权限。每行返回的 `curatedBy` 为 `users.id`（#504）。
+ * @summary 读取管理端当前精选池
+ */
+export const listAdminFeatured = async ( options?: RequestInit): Promise<listAdminFeaturedResponse> => {
+
+  const res = await fetch(getListAdminFeaturedUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAdminFeaturedResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listAdminFeaturedResponse
+}
+
+
+export type replaceAdminFeaturedResponse200 = {
+  data: AdminFeaturedList
+  status: 200
+}
+
+export type replaceAdminFeaturedResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type replaceAdminFeaturedResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type replaceAdminFeaturedResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type replaceAdminFeaturedResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type replaceAdminFeaturedResponse422 = {
+  data: Error
+  status: 422
+}
+
+export type replaceAdminFeaturedResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type replaceAdminFeaturedResponseSuccess = (replaceAdminFeaturedResponse200) & {
+  headers: Headers;
+};
+export type replaceAdminFeaturedResponseError = (replaceAdminFeaturedResponse400 | replaceAdminFeaturedResponse401 | replaceAdminFeaturedResponse403 | replaceAdminFeaturedResponse404 | replaceAdminFeaturedResponse422 | replaceAdminFeaturedResponse503) & {
+  headers: Headers;
+};
+
+export type replaceAdminFeaturedResponse = (replaceAdminFeaturedResponseSuccess | replaceAdminFeaturedResponseError)
+
+export const getReplaceAdminFeaturedUrl = () => {
+
+
+
+
+  return `/api/v1/admin/featured`
+}
+
+/**
+ * 按传入的有序 `slugs` 数组在一个事务内整体替换首页精选池（#428）：
+ *
+ * - 数组第 1 位（`featuredOrder = 1`）即为唯一主展示位（CUR-003），依次为 `1..N`；
+ * - 传空数组 `[]` 会清空全部精选位，首页返回 200 与空列表并隐藏该区块（CUR-007）；
+ * - 传重复 slug 或空白 slug 或超过 50 条回 400（CUR-005 禁止重复条目）；
+ * - 不存在或已删除/擦除的作品回 404；
+ * - 作品存在但未上架或没有公开 `listed` 渠道（如 `pending` / `draft` / `archived` / `removed` / 仅 `unlisted`）回 **422**（CUR-004）；
+ * - 写入及移出精选时均将 `demo_channels.curated_by` 记为操作者的 `users.id`（#504），
+ *   并在 `audit_log` 写入一条 `featured_order` 汇总审计（`actor_id = accounts.id`，
+ *   `entity_type = 'demo'`，`entity_id = 0`，`before`/`after` 记录完整有序快照）。
+ *
+ * 需要 `demo.featured` 权限。
+ * @summary 整体替换精选池与排序
+ */
+export const replaceAdminFeatured = async (replaceFeaturedRequest: ReplaceFeaturedRequest, options?: RequestInit): Promise<replaceAdminFeaturedResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getReplaceAdminFeaturedUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(replaceFeaturedRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: replaceAdminFeaturedResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as replaceAdminFeaturedResponse
+}
 
 
 export type listDemoChannelsResponse200 = {

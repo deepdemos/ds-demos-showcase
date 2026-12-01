@@ -9,8 +9,9 @@
  * 模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
- * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架，
- * 共 88 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
+ * 精选位管理与首页精选展示，
+ * 共 91 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -38,6 +39,8 @@ export * from './accountStatus';
 export * from './adminAppeal';
 export * from './adminAppealList';
 export * from './adminAppealStatus';
+export * from './adminFeaturedItem';
+export * from './adminFeaturedList';
 export * from './adminInbox';
 export * from './adminModelDelist';
 export * from './adminModelList';
@@ -214,6 +217,8 @@ export * from './proposalSummarySource';
 export * from './proposalSummaryStatus';
 export * from './proposalWithdrawn';
 export * from './proposalWithdrawnStatus';
+export * from './publicFeaturedItem';
+export * from './publicFeaturedList';
 export * from './publicProfile';
 export * from './publishRequest';
 export * from './publishRequestLang';
@@ -229,6 +234,7 @@ export * from './recommendationList';
 export * from './registerAccepted';
 export * from './registerRequest';
 export * from './relatedList';
+export * from './replaceFeaturedRequest';
 export * from './restoreResult';
 export * from './restoreResultModerationState';
 export * from './reviewDecision';

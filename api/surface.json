@@ -102,6 +102,34 @@
         "optional": false
       }
     },
+    "AdminFeaturedItem": {
+      "channel": {
+        "type": "string",
+        "optional": false
+      },
+      "curatedBy": {
+        "type": "int64",
+        "optional": true
+      },
+      "featuredOrder": {
+        "type": "int",
+        "optional": false
+      },
+      "slug": {
+        "type": "string",
+        "optional": false
+      },
+      "title": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "AdminFeaturedList": {
+      "items": {
+        "type": "[]AdminFeaturedItem",
+        "optional": false
+      }
+    },
     "AdminInbox": {
       "approvedUnpublished": {
         "type": "[]ReviewQueueItem",
@@ -2376,6 +2404,26 @@
         "optional": false
       }
     },
+    "PublicFeaturedItem": {
+      "channel": {
+        "type": "string",
+        "optional": false
+      },
+      "demo": {
+        "type": "DemoSummary",
+        "optional": false
+      },
+      "featuredOrder": {
+        "type": "int",
+        "optional": false
+      }
+    },
+    "PublicFeaturedList": {
+      "items": {
+        "type": "[]PublicFeaturedItem",
+        "optional": false
+      }
+    },
     "PublicProfile": {
       "avatarUrl": {
         "type": "string",
@@ -2503,6 +2551,12 @@
     "RelatedList": {
       "items": {
         "type": "[]DemoSummary",
+        "optional": false
+      }
+    },
+    "ReplaceFeaturedRequest": {
+      "slugs": {
+        "type": "[]string",
         "optional": false
       }
     },
@@ -3126,6 +3180,16 @@
       "pathParams": 1,
       "params": null
     },
+    "GET /api/v1/admin/featured": {
+      "method": "ListAdminFeatured",
+      "pathParams": 0,
+      "params": null
+    },
+    "PUT /api/v1/admin/featured": {
+      "method": "ReplaceAdminFeatured",
+      "pathParams": 0,
+      "params": null
+    },
     "GET /api/v1/admin/inbox": {
       "method": "GetAdminInbox",
       "pathParams": 0,
@@ -3429,6 +3493,11 @@
     "POST /api/v1/demos/{slug}/view": {
       "method": "PostDemoView",
       "pathParams": 1,
+      "params": null
+    },
+    "GET /api/v1/featured": {
+      "method": "ListFeaturedDemos",
+      "pathParams": 0,
       "params": null
     },
     "GET /api/v1/me": {

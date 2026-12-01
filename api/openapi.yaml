@@ -11,8 +11,9 @@ info:
     模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
-    管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架，
-    共 88 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
+    精选位管理与首页精选展示，
+    共 91 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -529,6 +530,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/featured:
+    get:
+      operationId: listFeaturedDemos
+      tags: [作品]
+      summary: 首页精选作品列表
+      description: |
+        按运营设定的 `featured_order` 从小到大返回当前首页精选作品。
+
+        只返回满足公开规则（已审核对外版本 + `published` + 未删未擦 + 至少存在
+        `listed` 渠道）的作品，判据来自视图 `demo_public_demos` 与
+        `demo_listed_channels`——精选不能绕过公开规则（CUR-004）。
+
+        **清空精选池时仍然返回 `200` 与空数组**（CUR-007），前端据此整块隐藏而不是报错。
+        `featuredOrder = 1` 为唯一主展示位（CUR-003）。
+      responses:
+        '200':
+          description: 当前精选作品列表（为空时返回空数组）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicFeaturedList'
         '503':
           description: 数据库不可用
           content:
@@ -2947,6 +2976,110 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/featured:
+    get:
+      operationId: listAdminFeatured
+      tags: [治理]
+      summary: 读取管理端当前精选池
+      description: |
+        管理端专用：按 `featured_order` 从小到大返回当前正在首页精选池中的作品。
+        需要 `demo.featured` 权限。每行返回的 `curatedBy` 为 `users.id`（#504）。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 当前精选列表（为空时返回空数组）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFeaturedList'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有精选管理权限（`demo.featured`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      operationId: replaceAdminFeatured
+      tags: [治理]
+      summary: 整体替换精选池与排序
+      description: |
+        按传入的有序 `slugs` 数组在一个事务内整体替换首页精选池（#428）：
+
+        - 数组第 1 位（`featuredOrder = 1`）即为唯一主展示位（CUR-003），依次为 `1..N`；
+        - 传空数组 `[]` 会清空全部精选位，首页返回 200 与空列表并隐藏该区块（CUR-007）；
+        - 传重复 slug 或空白 slug 或超过 50 条回 400（CUR-005 禁止重复条目）；
+        - 不存在或已删除/擦除的作品回 404；
+        - 作品存在但未上架或没有公开 `listed` 渠道（如 `pending` / `draft` / `archived` / `removed` / 仅 `unlisted`）回 **422**（CUR-004）；
+        - 写入及移出精选时均将 `demo_channels.curated_by` 记为操作者的 `users.id`（#504），
+          并在 `audit_log` 写入一条 `featured_order` 汇总审计（`actor_id = accounts.id`，
+          `entity_type = 'demo'`，`entity_id = 0`，`before`/`after` 记录完整有序快照）。
+
+        需要 `demo.featured` 权限。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceFeaturedRequest'
+      responses:
+        '200':
+          description: 更新后的精选池
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFeaturedList'
+        '400':
+          description: 请求体非法 / 存在空白或重复 slug / 超过上限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有精选管理权限（`demo.featured`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 存在不存在或已删/擦除的作品 slug
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 作品未上架或没有公开 `listed` 渠道（如待审、草稿、已下架或仅非公开直链）
           content:
             application/json:
               schema:
@@ -8149,6 +8282,78 @@ components:
         visibility:
           type: string
           enum: [listed, unlisted, hidden]
+
+    PublicFeaturedItem:
+      type: object
+      additionalProperties: false
+      required: [featuredOrder, channel, demo]
+      properties:
+        featuredOrder:
+          type: integer
+          minimum: 1
+          description: 从 1 起连续的展示顺序；1 为唯一主展示位（CUR-003）
+        channel:
+          type: string
+          description: 承载精选状态的渠道
+        demo:
+          $ref: '#/components/schemas/DemoSummary'
+
+    PublicFeaturedList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicFeaturedItem'
+
+    AdminFeaturedItem:
+      type: object
+      additionalProperties: false
+      required: [slug, title, channel, featuredOrder, curatedBy]
+      properties:
+        slug:
+          type: string
+          maxLength: 128
+        title:
+          type: string
+          nullable: true
+          maxLength: 200
+        channel:
+          type: string
+        featuredOrder:
+          type: integer
+          minimum: 1
+        curatedBy:
+          type: integer
+          format: int64
+          nullable: true
+          description: 策展人 `users.id`（外键指向 `users(id)`，与 `accounts.id` 区分）
+
+    AdminFeaturedList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminFeaturedItem'
+
+    ReplaceFeaturedRequest:
+      type: object
+      additionalProperties: false
+      required: [slugs]
+      properties:
+        slugs:
+          type: array
+          maxItems: 50
+          description: 按目标展示顺序排列的作品 slug 列表；允许空数组以清空精选池
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
 
   securitySchemes:
     sessionCookie:

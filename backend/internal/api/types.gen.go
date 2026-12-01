@@ -522,6 +522,22 @@ type AdminAppealList struct {
 	Total    int           `json:"total"`
 }
 
+// AdminFeaturedItem defines model for AdminFeaturedItem.
+type AdminFeaturedItem struct {
+	Channel string `json:"channel"`
+
+	// CuratedBy 策展人 `users.id`（外键指向 `users(id)`，与 `accounts.id` 区分）
+	CuratedBy     *int64  `json:"curatedBy"`
+	FeaturedOrder int     `json:"featuredOrder"`
+	Slug          string  `json:"slug"`
+	Title         *string `json:"title"`
+}
+
+// AdminFeaturedList defines model for AdminFeaturedList.
+type AdminFeaturedList struct {
+	Items []AdminFeaturedItem `json:"items"`
+}
+
 // AdminInbox defines model for AdminInbox.
 type AdminInbox struct {
 	ApprovedUnpublished      []ReviewQueueItem `json:"approvedUnpublished"`
@@ -2266,6 +2282,21 @@ type ProposalWithdrawn struct {
 // ProposalWithdrawnStatus defines model for ProposalWithdrawn.Status.
 type ProposalWithdrawnStatus string
 
+// PublicFeaturedItem defines model for PublicFeaturedItem.
+type PublicFeaturedItem struct {
+	// Channel 承载精选状态的渠道
+	Channel string      `json:"channel"`
+	Demo    DemoSummary `json:"demo"`
+
+	// FeaturedOrder 从 1 起连续的展示顺序；1 为唯一主展示位（CUR-003）
+	FeaturedOrder int `json:"featuredOrder"`
+}
+
+// PublicFeaturedList defines model for PublicFeaturedList.
+type PublicFeaturedList struct {
+	Items []PublicFeaturedItem `json:"items"`
+}
+
 // PublicProfile defines model for PublicProfile.
 type PublicProfile struct {
 	// AvatarUrl 头像 URL；没有头像时为 null（不要回退到任何第三方头像服务）
@@ -2385,6 +2416,12 @@ type RelatedList struct {
 	// Items 按相关性从高到低。`score` 与共用信号的明细不返回：界面只用来排序，
 	// 而把「因为共用 3D建模」写出来会让读者以为这是审核结论。
 	Items []DemoSummary `json:"items"`
+}
+
+// ReplaceFeaturedRequest defines model for ReplaceFeaturedRequest.
+type ReplaceFeaturedRequest struct {
+	// Slugs 按目标展示顺序排列的作品 slug 列表；允许空数组以清空精选池
+	Slugs []string `json:"slugs"`
 }
 
 // RestoreResult 回滚的回执。回滚不是「撤销」，它追加了一个新版本，所以回执里同时有新版本号与来源版本号。
@@ -2969,6 +3006,9 @@ type AddDemoChannelJSONRequestBody = DemoChannelRequest
 
 // PublishDemoJSONRequestBody defines body for PublishDemo for application/json ContentType.
 type PublishDemoJSONRequestBody = PublishRequest
+
+// ReplaceAdminFeaturedJSONRequestBody defines body for ReplaceAdminFeatured for application/json ContentType.
+type ReplaceAdminFeaturedJSONRequestBody = ReplaceFeaturedRequest
 
 // CreateModelJSONRequestBody defines body for CreateModel for application/json ContentType.
 type CreateModelJSONRequestBody = ModelManualCreate
