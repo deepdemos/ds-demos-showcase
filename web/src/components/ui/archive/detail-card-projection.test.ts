@@ -88,4 +88,21 @@ describe('computeQuadHomographyMatrix3d', () => {
       expect(computeQuadHomographyMatrix3d(560, dimension, tl, tr, bl, br)).toBeNull();
     }
   });
+
+  it('rejects or accurately maps extreme finite dimensions', () => {
+    const tl = { x: 0, y: 0 };
+    const tr = { x: 100, y: 0 };
+    const bl = { x: 0, y: 100 };
+    const br = { x: 100, y: 100 };
+    const narrow = 100 / 1e30;
+    const matrix = computeQuadHomographyMatrix3d(narrow, 291, tl, tr, bl, br);
+    expect(matrix).not.toBeNull();
+    expect(applyMatrix3d(matrix!, 0, 0)).toEqual(tl);
+    expect(applyMatrix3d(matrix!, narrow, 0).x).toBeCloseTo(tr.x);
+    expect(applyMatrix3d(matrix!, 0, 291).y).toBeCloseTo(bl.y);
+    const corner = applyMatrix3d(matrix!, narrow, 291);
+    expect(corner.x).toBeCloseTo(br.x);
+    expect(corner.y).toBeCloseTo(br.y);
+    expect(computeQuadHomographyMatrix3d(Number.MIN_VALUE, 291, tl, tr, bl, br)).toBeNull();
+  });
 });

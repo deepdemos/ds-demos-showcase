@@ -57,4 +57,21 @@ describe('RenderState zero-allocation helpers', () => {
       expect(record(true)).toBe(false);
     }
   });
+
+  it('preserves exact version counters and invalidates one frame', () => {
+    const state = new RenderState();
+    const record = (version: number) => {
+      state.begin();
+      state.add(version);
+      return state.end();
+    };
+
+    expect(record(16777216)).toBe(true);
+    expect(record(16777216)).toBe(false);
+    expect(record(16777217)).toBe(true);
+    expect(record(16777217)).toBe(false);
+    state.invalidate();
+    expect(record(16777217)).toBe(true);
+    expect(record(16777217)).toBe(false);
+  });
 });

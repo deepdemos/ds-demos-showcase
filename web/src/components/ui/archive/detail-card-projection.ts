@@ -13,8 +13,6 @@ export interface DetailCardProjectionState {
   interactive: boolean;
 }
 
-const fmt = (n: number) => (Math.abs(n) < 1e-12 ? '0' : n.toFixed(10).replace(/\.?0+$/, ''));
-
 /**
  * 求解从矩形 `[0..width, 0..height]` 到屏幕四边形 `[tl, tr, bl, br]` 的 2D 透视单应矩阵，
  * 返回精确贴合的 CSS `matrix3d(...)` 字符串；若背面朝向、退化或分母过零则返回 `null`。
@@ -65,6 +63,7 @@ export function computeQuadHomographyMatrix3d(
 
   const c = tl.x;
   const f = tl.y;
+  if (![a, d, gw, b, e, hw, c, f].every(Number.isFinite)) return null;
 
-  return `matrix3d(${fmt(a)}, ${fmt(d)}, 0, ${fmt(gw)}, ${fmt(b)}, ${fmt(e)}, 0, ${fmt(hw)}, 0, 0, 1, 0, ${fmt(c)}, ${fmt(f)}, 0, 1)`;
+  return `matrix3d(${a}, ${d}, 0, ${gw}, ${b}, ${e}, 0, ${hw}, 0, 0, 1, 0, ${c}, ${f}, 0, 1)`;
 }
