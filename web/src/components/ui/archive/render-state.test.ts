@@ -40,4 +40,21 @@ describe('RenderState zero-allocation helpers', () => {
     state.value(1);
     expect(state.end()).toBe(false);
   });
+
+  it('detects an appended undefined slot', () => {
+    for (const helper of ['value', 'float'] as const) {
+      const state = new RenderState();
+      const record = (append: boolean) => {
+        state.begin();
+        state.value(1);
+        if (append) state[helper](undefined);
+        return state.end();
+      };
+
+      expect(record(false)).toBe(true);
+      expect(record(false)).toBe(false);
+      expect(record(true)).toBe(true);
+      expect(record(true)).toBe(false);
+    }
+  });
 });

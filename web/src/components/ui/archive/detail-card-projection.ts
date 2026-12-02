@@ -27,7 +27,9 @@ export function computeQuadHomographyMatrix3d(
   bl: ProjectedCorner2D,
   br: ProjectedCorner2D,
 ): string | null {
-  if (width <= 0 || height <= 0) return null;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return null;
+  }
   // 检测屏幕坐标（Y 向下）下的正面绕向：TL->TR 与 TL->BL 外积必须为正
   const area2 = (tr.x - tl.x) * (bl.y - tl.y) - (tr.y - tl.y) * (bl.x - tl.x);
   if (!Number.isFinite(area2) || area2 <= 1) return null;

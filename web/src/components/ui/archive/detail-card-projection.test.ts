@@ -76,4 +76,16 @@ describe('computeQuadHomographyMatrix3d', () => {
       ),
     ).toBeNull();
   });
+
+  it('rejects non-finite source dimensions', () => {
+    const tl = { x: 0, y: 0 };
+    const tr = { x: 100, y: 0 };
+    const bl = { x: 0, y: 100 };
+    const br = { x: 100, y: 100 };
+
+    for (const dimension of [NaN, Infinity]) {
+      expect(computeQuadHomographyMatrix3d(dimension, 291, tl, tr, bl, br)).toBeNull();
+      expect(computeQuadHomographyMatrix3d(560, dimension, tl, tr, bl, br)).toBeNull();
+    }
+  });
 });

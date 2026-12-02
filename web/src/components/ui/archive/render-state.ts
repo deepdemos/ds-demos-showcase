@@ -7,19 +7,16 @@ export class RenderState {
     this.cursor = 0;
   }
   value(v: number | string | undefined) {
-    if (this.values[this.cursor] !== v) this.changed = true;
-    this.values[this.cursor++] = v;
+    const index = this.cursor++;
+    if (index === this.values.length || this.values[index] !== v) this.changed = true;
+    this.values[index] = v;
   }
   float(v: number | undefined) {
-    const rounded = v === undefined ? undefined : Math.fround(v);
-    if (this.values[this.cursor] !== rounded) this.changed = true;
-    this.values[this.cursor++] = rounded;
+    this.value(v === undefined ? undefined : Math.fround(v));
   }
   floatArray(values: ArrayLike<number>) {
     for (let i = 0; i < values.length; i++) {
-      const rounded = Math.fround(values[i]);
-      if (this.values[this.cursor] !== rounded) this.changed = true;
-      this.values[this.cursor++] = rounded;
+      this.value(Math.fround(values[i]));
     }
   }
   vec3(v: { x: number; y: number; z: number }) {
