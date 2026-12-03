@@ -2064,6 +2064,44 @@
         "optional": false
       }
     },
+    "MyProposal": {
+      "createdAt": {
+        "type": "time.Time",
+        "optional": false
+      },
+      "id": {
+        "type": "int",
+        "optional": false
+      },
+      "kind": {
+        "type": "string",
+        "optional": false
+      },
+      "payload": {
+        "type": "map[string]interface{}",
+        "optional": false
+      },
+      "rejectReason": {
+        "type": "string",
+        "optional": true
+      },
+      "reviewedAt": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "sourceDemo": {
+        "type": "ProposalSourceDemo",
+        "optional": true
+      },
+      "status": {
+        "type": "MyProposalStatus",
+        "optional": false
+      },
+      "updatedAt": {
+        "type": "time.Time",
+        "optional": false
+      }
+    },
     "Notification": {
       "accessible": {
         "type": "bool",
@@ -2978,6 +3016,13 @@
       "pending",
       "rejected"
     ],
+    "MyProposalStatus": [
+      "approved",
+      "pending",
+      "rejected",
+      "superseded",
+      "withdrawn"
+    ],
     "ProposalBatchItemStatus": [
       "approved",
       "rejected"
@@ -3528,6 +3573,11 @@
     "PUT /api/v1/me/history/settings": {
       "method": "UpdateMyHistorySettings",
       "pathParams": 0,
+      "params": null
+    },
+    "GET /api/v1/me/proposals/{id}": {
+      "method": "GetMyProposal",
+      "pathParams": 1,
       "params": null
     },
     "GET /api/v1/models": {

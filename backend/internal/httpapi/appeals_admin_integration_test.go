@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -24,7 +25,7 @@ func TestIntegrationAdminAppealApprove(t *testing.T) {
 		DisplayName: "申诉者",
 	})
 	t.Cleanup(func() { cleanupAuthor(t, pool, author.Sub) })
-	adminSID := mkAdmin(t, pool, idSvc, "appealadm")
+	admin, adminSID := registerMismatchedAdmin(t, pool, idSvc, "appealadm")
 
 	slug := submitHTML(t, h, sid, "待申诉作品", "<h1>a</h1>")
 	publishNow(t, pool, slug)
@@ -67,8 +68,9 @@ WHERE slug=$1`, slug); err != nil {
 
 	// 通过：恢复 published + 通知作者 + 审计。
 	rec = httptest.NewRecorder()
-	h.ReviewAdminAppeal(rec, appealReq(http.MethodPost, "/api/v1/admin/appeals/x/review", adminSID,
-		`{"decision":"approve","reason":"误判，恢复"}`), appeal.Id)
+	NewRouter(h, nil, nil).ServeHTTP(rec, appealReq(http.MethodPost,
+		fmt.Sprintf("/api/v1/admin/appeals/%d/review", appeal.Id), adminSID,
+		`{"decision":"approve","reason":"误判，恢复"}`))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("通过申诉 = %d（body=%s）", rec.Code, rec.Body.String())
 	}
@@ -86,19 +88,33 @@ SELECT d.lifecycle_state, a.status FROM demo_appeals a JOIN demos d ON d.id=a.de
 		t.Fatalf("恢复结果 = %s / %s，想要 published / approved", lifecycle, status)
 	}
 
-	var notices, audits int
+	var timelineActorID int64
+	if err := pool.QueryRow(context.Background(), `
+SELECT t.actor_id FROM demo_timeline t JOIN demo_appeals a ON a.demo_id=t.demo_id
+WHERE a.id=$1 AND t.kind='restore'`, appeal.Id).Scan(&timelineActorID); err != nil {
+		t.Fatalf("读恢复动态操作者失败: %v", err)
+	}
+	if timelineActorID != admin.UserID {
+		t.Fatalf("恢复动态操作者 = %d，想要 users.id %d", timelineActorID, admin.UserID)
+	}
+
+	var notices int
 	if err := pool.QueryRow(context.Background(), `
 SELECT count(*) FROM notifications n
 JOIN accounts ac ON ac.id=n.account_id
 WHERE ac.sub=$1 AND n.kind='appeal.approved'`, author.Sub).Scan(&notices); err != nil || notices < 1 {
 		t.Fatalf("申诉通过通知 = %d err=%v", notices, err)
 	}
+	var auditActorID int64
 	if err := pool.QueryRow(context.Background(), `
-SELECT count(*) FROM audit_log
+SELECT actor_id FROM audit_log
 WHERE entity_type='demo' AND action='review'
   AND entity_id=(SELECT demo_id FROM demo_appeals WHERE id=$1)
-  AND after->>'appeal_status'='approved'`, appeal.Id).Scan(&audits); err != nil || audits < 1 {
-		t.Fatalf("申诉审计 = %d err=%v", audits, err)
+  AND after->>'appeal_status'='approved'`, appeal.Id).Scan(&auditActorID); err != nil {
+		t.Fatalf("读申诉审计操作者失败: %v", err)
+	}
+	if auditActorID != admin.ID {
+		t.Fatalf("申诉审计操作者 = %d，想要 accounts.id %d", auditActorID, admin.ID)
 	}
 
 	// 重复裁决 409。

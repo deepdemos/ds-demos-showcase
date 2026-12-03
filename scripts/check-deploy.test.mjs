@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkDeploy, parseBodySize, MAX_UPLOAD_BYTES } from './check-deploy.mjs';
+import { checkBareMetalCommands, checkDeploy, parseBodySize, MAX_UPLOAD_BYTES } from './check-deploy.mjs';
 
 /**
  * 部署门禁的自测。
@@ -37,7 +37,7 @@ Description=x
 
 [Service]
 EnvironmentFile=/etc/deepdemos/api.env
-ExecStart=/usr/local/bin/deepdemos-api
+ExecStart=/usr/local/bin/api
 
 [Install]
 WantedBy=multi-user.target
@@ -49,6 +49,76 @@ const run = (over = {}) =>
     headers: over.headers ?? goodHeaders,
     unit: over.unit ?? goodUnit,
   });
+
+const bareMetalDocs = [
+  '## 2. 目录与账号',
+  '### 2.1 构建并安装后端',
+  '',
+  '```bash',
+  ...['api', 'migrate', 'admin-grant'].map(
+    (name) => `CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o "$build_dir/${name}" ./cmd/${name}`,
+  ),
+  'sudo install -m 0755 "$build_dir/api" "$build_dir/migrate" "$build_dir/admin-grant" /usr/local/bin/',
+  '```',
+  '',
+  '## 4. 数据库',
+  '',
+  '```bash',
+  'DATABASE_URL=… /usr/local/bin/migrate -schema db/schema -migrations db/migrations up',
+  'DATABASE_URL=… /usr/local/bin/migrate -seeds db/seeds seed',
+  'DATABASE_URL=… ADMIN_GRANT_PASSWORD="$ADMIN_GRANT_PASSWORD" \\',
+  '  /usr/local/bin/admin-grant -email admin@example.com -username admin -display 管理员',
+  '```',
+].join('\n');
+
+test('裸机构建、安装、数据库命令和 systemd 产物名一致', () => {
+  assert.deepEqual(checkBareMetalCommands(bareMetalDocs, goodUnit), []);
+});
+
+test('部署文档恢复事故现场的 DATABASE_URL=… ./旧产物 up 形式时失败', () => {
+  const legacyName = ['deepdemos', 'api', 'migrate'].join('-');
+  const docs = bareMetalDocs.replace(
+    'DATABASE_URL=… /usr/local/bin/migrate -schema db/schema -migrations db/migrations up',
+    `DATABASE_URL=… ./${legacyName} up      # cmd/migrate`,
+  );
+  assert.ok(checkBareMetalCommands(docs, goodUnit).some((problem) => problem.includes(legacyName)));
+});
+
+test('旧产物路径加单引号或双引号后仍会报告该路径', () => {
+  const legacyName = ['deepdemos', 'api', 'migrate'].join('-');
+  for (const quote of ['"', "'"]) {
+    const docs = bareMetalDocs.replace('/usr/local/bin/migrate -schema', `${quote}./${legacyName}${quote} -schema`);
+    assert.ok(checkBareMetalCommands(docs, goodUnit).some((problem) => problem.includes(`./${legacyName}`)));
+  }
+});
+
+test('安装遗漏 admin-grant 时，拒绝文档中的管理员命令', () => {
+  const docs = bareMetalDocs.replace('"$build_dir/admin-grant" /usr/local/bin/', '/usr/local/bin/');
+  assert.ok(checkBareMetalCommands(docs, goodUnit).some((problem) => problem.includes('/usr/local/bin/admin-grant')));
+});
+
+test('数据库小节缺失时报告缺少迁移、开发种子和管理员命令', () => {
+  const docs = bareMetalDocs.split('## 4. 数据库')[0];
+  const problems = checkBareMetalCommands(docs, goodUnit).join('\n');
+  assert.match(problems, /migrate up/);
+  assert.match(problems, /migrate seed/);
+  assert.match(problems, /admin-grant/);
+});
+
+test('用已安装的 api 替代 migrate 执行 up 时仍报告缺少迁移命令', () => {
+  const docs = bareMetalDocs.replace('/usr/local/bin/migrate -schema', '/usr/local/bin/api -schema');
+  assert.ok(checkBareMetalCommands(docs, goodUnit).some((problem) => problem.includes('migrate up')));
+});
+
+test('构建目标指向不存在的 Go 入口时失败', () => {
+  const docs = bareMetalDocs.replace('./cmd/migrate', './cmd/missing');
+  assert.ok(checkBareMetalCommands(docs, goodUnit).some((problem) => problem.includes('./cmd/missing')));
+});
+
+test('systemd 启动未安装的文件时失败', () => {
+  const unit = goodUnit.replace('ExecStart=/usr/local/bin/api', 'ExecStart=/usr/local/bin/deepdemos-api');
+  assert.ok(checkBareMetalCommands(bareMetalDocs, unit).some((problem) => problem.includes('ExecStart')));
+});
 
 test('三份配置齐全 → 绿', () => {
   const r = run();
