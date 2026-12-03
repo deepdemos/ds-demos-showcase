@@ -10,6 +10,7 @@ export interface ArchiveShowcaseProps {
   rotation: number;
   zoom: number;
   onFrameStats?: (stats: ArchiveFrameStats) => void;
+  modelUrl?: string;
 }
 
 export function ArchiveShowcase({
@@ -18,6 +19,7 @@ export function ArchiveShowcase({
   rotation,
   zoom,
   onFrameStats,
+  modelUrl,
 }: ArchiveShowcaseProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -48,7 +50,7 @@ export function ArchiveShowcase({
 
     let scene;
     try {
-      scene = createArchiveScene(viewport, canvas, publishProjection, showFallback);
+      scene = createArchiveScene(viewport, canvas, publishProjection, showFallback, modelUrl);
     } catch {
       showFallback();
       return;
@@ -60,11 +62,11 @@ export function ArchiveShowcase({
       sceneRef.current = null;
       scene.dispose();
     };
-  }, []);
+  }, [modelUrl]);
 
   useEffect(() => {
     sceneRef.current?.setPose({ rotation, zoom });
-  }, [rotation, zoom]);
+  }, [rotation, zoom, modelUrl]);
 
   useEffect(() => {
     if (!onFrameStats || unavailable) return;
