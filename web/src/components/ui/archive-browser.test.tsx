@@ -118,8 +118,15 @@ it('外部操作持有焦点时数据更新不抢走焦点', () => {
   );
   const { rerender } = render(view(records));
   fireEvent.keyDown(screen.getByRole('button', { name: '选择 档案 0' }), { key: 'End' });
+  rerender(view(records));
   const external = screen.getByRole('button', { name: '外部操作' });
   external.focus();
   rerender(view(records.filter((item) => item.id !== 'record-7')));
+  expect(external).toHaveFocus();
+  const first = screen.getByRole('button', { name: '选择 档案 0' });
+  first.focus();
+  fireEvent.keyDown(first, { key: 'Home' });
+  external.focus();
+  rerender(view(records.slice(0, 6)));
   expect(external).toHaveFocus();
 });

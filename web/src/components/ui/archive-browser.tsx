@@ -52,6 +52,7 @@ export function ArchiveBrowser({
   }, [activeId, selectedId, onSelect]);
 
   useLayoutEffect(() => {
+    // ref 回调在同一数组的无关重渲染时也会执行，快照必须在每次提交后清空。
     const detached = detachedFocusId.current;
     const restore = detached !== null && !items.some((item) => item.id === detached);
     const requested = focusId.current;
@@ -64,12 +65,12 @@ export function ArchiveBrowser({
         .find((button) => button.dataset.archiveId === activeId)
         ?.focus();
     }
-  }, [activeId, page, items]);
+  });
 
   const select = (nextIndex: number) => {
     const next = items[Math.max(0, Math.min(items.length - 1, nextIndex))];
     if (!next) return;
-    focusId.current = next.id;
+    focusId.current = next.id === activeId ? null : next.id;
     onSelect(next.id);
   };
   const onKeyDown = (event: KeyboardEvent, currentIndex: number) => {
