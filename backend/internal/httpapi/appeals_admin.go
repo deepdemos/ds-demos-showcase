@@ -188,7 +188,7 @@ func (h *Handler) ReviewAdminAppeal(w http.ResponseWriter, r *http.Request, id i
 			DemoID:  row.DemoID,
 			Kind:    "restore",
 			Column3: "申诉通过，作品恢复发布",
-			ActorID: pgtype.Int8{Int64: actor.AccountID, Valid: actor.AccountID != 0},
+			ActorID: pgtype.Int8{Int64: actor.UserID, Valid: actor.UserID != 0},
 		}); err != nil {
 			unavailable(w, err)
 			return

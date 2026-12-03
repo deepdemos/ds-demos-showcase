@@ -31,8 +31,19 @@ export function CommunityGuidelinesPage() {
         仍保留标题与处理时间，作者可以在墓碑页提交一次申诉；申诉处理期间作品不会恢复公开，
         也不能修改。申诉结果会显示在同一个位置。
       </p>
+      {/* #523：站内反馈通道（#522）落地前，这页不能承诺站内没有的入口，先指向 GitHub issues；
+          通道上线后把这里换成站内入口。 */}
       <p className="mt-2 text-sm">
-        对规范本身有疑问，可以在站内反馈渠道提出；不要用重复提交申诉来代替沟通。
+        对规范本身有疑问，开发者可以到{' '}
+        <a
+          className="underline"
+          href="https://github.com/deepdemos/ds-demos-showcase/issues"
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          GitHub issues
+        </a>{' '}
+        提出；不要用重复提交申诉来代替沟通。
       </p>
 
       <p className="mt-6 text-sm">

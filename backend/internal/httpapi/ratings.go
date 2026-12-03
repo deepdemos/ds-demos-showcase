@@ -48,10 +48,10 @@ func (h *Handler) PutDemoRating(w http.ResponseWriter, r *http.Request, slug str
 
 	// 范围校验在领域层（`demo.Rate`）：写两处的话，改了一处另一处还在，
 	// 而反向验证会证明「删掉其中一处照样绿」——判断就没被真正压住。
-	accountID, viewerKey := h.raterOf(ctx, r)
+	accountID, userID, viewerKey := h.raterOf(ctx, r)
 	// 第一次打分才通知作者：改分是 UPDATE，同一个人反复改分不该刷屏。
 	before := h.demos.RatingOf(ctx, slug, viewerKey)
-	rating, err := h.demos.Rate(ctx, slug, viewerKey, accountID, body.Score)
+	rating, err := h.demos.Rate(ctx, slug, viewerKey, userID, body.Score)
 	if err != nil {
 		h.writeRatingError(w, err)
 		return
@@ -72,7 +72,7 @@ func (h *Handler) DeleteDemoRating(w http.ResponseWriter, r *http.Request, slug 
 	ctx, cancel := context.WithTimeout(r.Context(), ratingTimeout)
 	defer cancel()
 
-	_, viewerKey := h.raterOf(ctx, r)
+	_, _, viewerKey := h.raterOf(ctx, r)
 	rating, err := h.demos.Unrate(ctx, slug, viewerKey)
 	if err != nil {
 		h.writeRatingError(w, err)
@@ -81,16 +81,16 @@ func (h *Handler) DeleteDemoRating(w http.ResponseWriter, r *http.Request, slug 
 	writeJSON(w, http.StatusOK, ratingOf(rating))
 }
 
-// raterOf 折出「谁在投票」：账号 id（匿名是 0）与去重键。
+// raterOf 返回通知使用的账号 ID、评分外键使用的用户 ID，以及去重键。匿名时两个 ID 都为 0。
 //
 // 与浏览计数共用 identity.Service.ViewerKey——两处各算各的，同一个人在
 // 「看过」和「打过分」里就会是两个人。
-func (h *Handler) raterOf(ctx context.Context, r *http.Request) (int64, string) {
-	var accountID int64
+func (h *Handler) raterOf(ctx context.Context, r *http.Request) (accountID, userID int64, viewerKey string) {
 	if account, err := h.identity.Me(ctx, readSessionCookie(r)); err == nil {
 		accountID = account.ID
+		userID = account.UserID
 	}
-	return accountID, h.identity.ViewerKey(accountID, clientIP(r))
+	return accountID, userID, h.identity.ViewerKey(accountID, clientIP(r))
 }
 
 func (h *Handler) writeRatingError(w http.ResponseWriter, err error) {
