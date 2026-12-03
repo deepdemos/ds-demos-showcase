@@ -1,4 +1,5 @@
 import { AdminAppealsPage } from '@/routes/AdminAppealsPage';
+import { AdminFeaturedPage } from '@/routes/AdminFeaturedPage';
 import { BenchmarkDetailPage } from '@/routes/BenchmarkDetailPage';
 import { BenchmarkLeaderboardsPage } from '@/routes/BenchmarkLeaderboardsPage';
 import { BenchmarkOverviewPage } from '@/routes/BenchmarkOverviewPage';
@@ -78,5 +79,6 @@ export const routeElements: RouteElementMap = {
   'admin-proposal': <ProposalDetailPage />,
   'admin-appeals': <AdminAppealsPage />,
   'admin-models': <AdminModelsPage />,
+  'admin-featured': <AdminFeaturedPage />,
   'not-found': <NotFoundPage />,
 } satisfies RouteElementMap;
