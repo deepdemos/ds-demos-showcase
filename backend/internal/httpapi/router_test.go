@@ -356,6 +356,18 @@ func (s *stub) SubmitDemo(_ http.ResponseWriter, _ *http.Request, _ api.SubmitDe
 	s.hits = append(s.hits, "submit")
 }
 
+func (s *stub) ListFeaturedDemos(http.ResponseWriter, *http.Request) {
+	s.hits = append(s.hits, "featured")
+}
+
+func (s *stub) ListAdminFeatured(http.ResponseWriter, *http.Request) {
+	s.hits = append(s.hits, "admin-featured")
+}
+
+func (s *stub) ReplaceAdminFeatured(http.ResponseWriter, *http.Request) {
+	s.hits = append(s.hits, "replace-featured")
+}
+
 // TestRouterUsesContractPaths 守住一条不变式：路由表来自契约，而不是人手写的地址清单。
 // 契约改了路径而生成物没重跑、或有人绕过生成物手写路由，这里就会红。
 func TestRouterUsesContractPaths(t *testing.T) {
@@ -429,6 +441,9 @@ func TestRouterUsesContractPaths(t *testing.T) {
 		{http.MethodGet, "/api/v1/admin/reviews/demo", "review-queue"},
 		{http.MethodPost, "/api/v1/admin/reviews/demo/some-slug", "review:some-slug"},
 		{http.MethodPost, "/api/v1/admin/demos/some-slug/publish", "publish:some-slug"},
+		{http.MethodGet, "/api/v1/featured", "featured"},
+		{http.MethodGet, "/api/v1/admin/featured", "admin-featured"},
+		{http.MethodPut, "/api/v1/admin/featured", "replace-featured"},
 	}
 
 	for _, tc := range cases {

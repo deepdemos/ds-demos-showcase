@@ -1534,6 +1534,54 @@
           "name": "TestIntegrationGetBenchmarkEmptyAndMissing"
         }
       }
+    ],
+    "GET /api/v1/featured": [
+      {
+        "case": "数据库未接线时返回 503，不泄漏内部错误文本",
+        "test": {
+          "file": "backend/internal/httpapi/featured_test.go",
+          "name": "TestListFeaturedDemosUnavailableWithoutDB"
+        }
+      },
+      {
+        "case": "已下架或仅非公开直链的作品不会出现在公开精选列表（精选不能绕过公开规则）",
+        "test": {
+          "file": "backend/internal/httpapi/featured_guard_integration_test.go",
+          "name": "TestIntegrationFeaturedRejections"
+        }
+      }
+    ],
+    "GET /api/v1/admin/featured": [
+      {
+        "case": "未登录 401，没有 demo.featured 权限（含版主）一律 403",
+        "test": {
+          "file": "backend/internal/httpapi/featured_guard_integration_test.go",
+          "name": "TestIntegrationFeaturedRequiresPermission"
+        }
+      },
+      {
+        "case": "数据库或身份服务未接线时返回 503，不泄漏内部错误",
+        "test": {
+          "file": "backend/internal/httpapi/featured_test.go",
+          "name": "TestListAdminFeaturedUnavailableWithoutServices"
+        }
+      }
+    ],
+    "PUT /api/v1/admin/featured": [
+      {
+        "case": "未登录 401，没有 demo.featured 权限（含版主）一律 403",
+        "test": {
+          "file": "backend/internal/httpapi/featured_guard_integration_test.go",
+          "name": "TestIntegrationFeaturedRequiresPermission"
+        }
+      },
+      {
+        "case": "待审、仅 unlisted、已下架等未上架公开的作品加精选回 422 且整批回滚（CUR-004）；重复 slug 回 400（CUR-005）；不存在回 404",
+        "test": {
+          "file": "backend/internal/httpapi/featured_guard_integration_test.go",
+          "name": "TestIntegrationFeaturedRejections"
+        }
+      }
     ]
   },
   "outsideContract": {
