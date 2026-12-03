@@ -1418,6 +1418,36 @@
         }
       }
     ],
+    "GET /api/v1/me/proposals/{id}": [
+      {
+        "case": "不是自己提交的提案一律 404，且响应体与「不存在」逐字节相同（管理员读别人的也一样，角色不加分）",
+        "test": {
+          "file": "backend/internal/httpapi/proposals_mine_integration_test.go",
+          "name": "TestIntegrationGetMyProposalHidesWhatIsNotMine"
+        }
+      },
+      {
+        "case": "已擦除的提案对提交人自己也是 404，不是 500 也不是空壳提案",
+        "test": {
+          "file": "backend/internal/httpapi/proposals_mine_integration_test.go",
+          "name": "TestIntegrationGetMyProposalHidesWhatIsNotMine"
+        }
+      },
+      {
+        "case": "未登录 401；编号不是正整数 400，不拿 0 去查库",
+        "test": {
+          "file": "backend/internal/httpapi/proposals_mine_integration_test.go",
+          "name": "TestIntegrationGetMyProposalHidesWhatIsNotMine"
+        }
+      },
+      {
+        "case": "响应不带内部用户 id 与机器来源字段（createdBy / reviewedBy / source / confidence）",
+        "test": {
+          "file": "backend/internal/httpapi/proposals_mine_integration_test.go",
+          "name": "TestIntegrationGetMyProposalFollowsRejectNotification"
+        }
+      }
+    ],
     "POST /api/v1/proposals": [
       {
         "case": "白名单之外的 kind 一律 422，不假装受理（report 已作废、merge_* 属管理员场景）",

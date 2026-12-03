@@ -296,6 +296,10 @@ func (s *stub) WithdrawProposal(_ http.ResponseWriter, _ *http.Request, id int) 
 	s.hits = append(s.hits, "withdraw-proposal:"+strconv.Itoa(id))
 }
 
+func (s *stub) GetMyProposal(_ http.ResponseWriter, _ *http.Request, id int) {
+	s.hits = append(s.hits, "my-proposal:"+strconv.Itoa(id))
+}
+
 func (s *stub) GetDemoAppeal(_ http.ResponseWriter, _ *http.Request, slug string) {
 	s.hits = append(s.hits, "demo-appeal:"+slug)
 }
@@ -409,6 +413,8 @@ func TestRouterUsesContractPaths(t *testing.T) {
 		{http.MethodPost, "/api/v1/admin/proposals/batch", "batch-proposals"},
 		{http.MethodPost, "/api/v1/proposals", "submit-proposal"},
 		{http.MethodPost, "/api/v1/proposals/12/withdraw", "withdraw-proposal:12"},
+		// 提交人读自己的提案（#633）：落在 /me 下，不能被管理端的 /admin/proposals/{id} 混用。
+		{http.MethodGet, "/api/v1/me/proposals/12", "my-proposal:12"},
 		{http.MethodPost, "/api/v1/admin/benchmarks/import", "import-benchmarks"},
 		{http.MethodGet, "/api/v1/benchmarks", "benchmarks"},
 		{http.MethodGet, "/api/v1/benchmarks/swe-bench", "benchmark:swe-bench"},

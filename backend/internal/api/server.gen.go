@@ -245,6 +245,9 @@ type ServerInterface interface {
 	// 开关我的账号浏览历史
 	// (PUT /api/v1/me/history/settings)
 	UpdateMyHistorySettings(w http.ResponseWriter, r *http.Request)
+	// 我提交的一条提案
+	// (GET /api/v1/me/proposals/{id})
+	GetMyProposal(w http.ResponseWriter, r *http.Request, id int)
 	// 模型目录（全部状态，可筛）
 	// (GET /api/v1/models)
 	ListModels(w http.ResponseWriter, r *http.Request, params ListModelsParams)
@@ -752,6 +755,12 @@ func (_ Unimplemented) GetMyHistory(w http.ResponseWriter, r *http.Request, para
 // 开关我的账号浏览历史
 // (PUT /api/v1/me/history/settings)
 func (_ Unimplemented) UpdateMyHistorySettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 我提交的一条提案
+// (GET /api/v1/me/proposals/{id})
+func (_ Unimplemented) GetMyProposal(w http.ResponseWriter, r *http.Request, id int) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3056,6 +3065,37 @@ func (siw *ServerInterfaceWrapper) UpdateMyHistorySettings(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// GetMyProposal operation middleware
+func (siw *ServerInterfaceWrapper) GetMyProposal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyProposal(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListModels operation middleware
 func (siw *ServerInterfaceWrapper) ListModels(w http.ResponseWriter, r *http.Request) {
 
@@ -3824,6 +3864,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/v1/me/history/settings", wrapper.UpdateMyHistorySettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/me/proposals/{id}", wrapper.GetMyProposal)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/models", wrapper.ListModels)
