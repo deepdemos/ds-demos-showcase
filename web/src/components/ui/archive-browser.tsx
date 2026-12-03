@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 import { ArchiveShowcase } from './archive-showcase';
 import { Button } from './button';
 import { EmptyState } from './empty-state';
@@ -44,21 +44,27 @@ export function ArchiveBrowser({
   const page = Math.floor(index / ARCHIVE_PAGE_SIZE);
   const rootRef = useRef<HTMLDivElement>(null);
   const focusId = useRef<string | null>(null);
+  const rows = useRef(new Map<string, HTMLLIElement>());
+  const detachedFocusId = useRef<string | null>(null);
 
   useEffect(() => {
     if (selectedId !== activeId) onSelect(activeId);
   }, [activeId, selectedId, onSelect]);
 
-  useEffect(() => {
-    if (focusId.current === activeId && activeId !== null) {
+  useLayoutEffect(() => {
+    const detached = detachedFocusId.current;
+    const restore = detached !== null && !items.some((item) => item.id === detached);
+    const requested = focusId.current;
+    detachedFocusId.current = null;
+    focusId.current = null;
+    if ((requested === activeId || restore) && activeId !== null) {
       const buttons =
         rootRef.current?.querySelectorAll<HTMLButtonElement>('button[data-archive-id]');
       Array.from(buttons ?? [])
         .find((button) => button.dataset.archiveId === activeId)
         ?.focus();
-      focusId.current = null;
     }
-  }, [activeId, page]);
+  }, [activeId, page, items]);
 
   const select = (nextIndex: number) => {
     const next = items[Math.max(0, Math.min(items.length - 1, nextIndex))];
@@ -90,7 +96,21 @@ export function ArchiveBrowser({
         {items
           .slice(page * ARCHIVE_PAGE_SIZE, (page + 1) * ARCHIVE_PAGE_SIZE)
           .map((item, offset) => (
-            <li key={item.id}>
+            <li
+              key={item.id}
+              ref={(node) => {
+                if (node) {
+                  rows.current.set(item.id, node);
+                } else {
+                  // ref 在节点移除前执行，只有被移除的选择按钮持有焦点才需要迁移。
+                  const button = rows.current
+                    .get(item.id)
+                    ?.querySelector('button[data-archive-id]');
+                  if (button === document.activeElement) detachedFocusId.current = item.id;
+                  rows.current.delete(item.id);
+                }
+              }}
+            >
               <ArchiveShowcase
                 title={item.title}
                 description={item.description}

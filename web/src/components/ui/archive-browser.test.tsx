@@ -97,3 +97,29 @@ it('无效 ID 输入显示错误并清理选择，不渲染重复场景', () => 
   expect(screen.getByLabelText('当前 ID')).toHaveTextContent('无');
   expect(screen.queryByTestId('archive-preview')).toBeNull();
 });
+
+it('移除键盘所选记录后焦点迁移到首项', () => {
+  const { rerender } = render(<Controlled />);
+  fireEvent.keyDown(screen.getByRole('button', { name: '选择 档案 0' }), { key: 'End' });
+  expect(screen.getByRole('button', { name: '选择 档案 7' })).toHaveFocus();
+  rerender(<Controlled items={records.filter((item) => item.id !== 'record-7')} />);
+  const first = screen.getByRole('button', { name: '选择 档案 0' });
+  expect(first).toHaveFocus();
+  fireEvent.keyDown(first, { key: 'ArrowRight' });
+  expect(screen.getByRole('button', { name: '选择 档案 1' })).toHaveFocus();
+});
+
+it('外部操作持有焦点时数据更新不抢走焦点', () => {
+  const view = (items: ArchiveBrowseRecord[]) => (
+    <>
+      <button type="button">外部操作</button>
+      <Controlled items={items} />
+    </>
+  );
+  const { rerender } = render(view(records));
+  fireEvent.keyDown(screen.getByRole('button', { name: '选择 档案 0' }), { key: 'End' });
+  const external = screen.getByRole('button', { name: '外部操作' });
+  external.focus();
+  rerender(view(records.filter((item) => item.id !== 'record-7')));
+  expect(external).toHaveFocus();
+});
