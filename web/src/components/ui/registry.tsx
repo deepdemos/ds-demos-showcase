@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ArchiveShowcaseDefaultDemo } from './archive-showcase.demo';
 import {
   ButtonDangerDemo,
   ButtonDefaultDemo,
@@ -41,6 +42,7 @@ export const controlCategories = [
   { id: 'selection', name: '选择' },
   { id: 'navigation', name: '导航' },
   { id: 'feedback', name: '反馈' },
+  { id: 'display', name: '展示' },
 ] as const;
 
 /**
@@ -66,6 +68,14 @@ export interface ControlSpec {
 }
 
 export const controls: ControlSpec[] = [
+  {
+    id: 'archive-showcase/default',
+    component: 'ArchiveShowcase',
+    name: '档案展示',
+    category: 'display',
+    description: '验证档案纸卡投影和静止帧复用。',
+    Demo: ArchiveShowcaseDefaultDemo,
+  },
   {
     id: 'button/default',
     component: 'Button',

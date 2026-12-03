@@ -1,4 +1,8 @@
-/** Exact state comparison. This never changes or snaps the animation state. */
+/**
+ * 比较帧状态，不修改动画参数。
+ * 基于 ShenGE0v0/RhineLabUI_Deepdemos@8bd2eb33 的 src/render-state.ts（MIT）。
+ * 本仓库扩展了逐项和数组写入接口，并补上追加 undefined 槽位的差异检测。
+ */
 export class RenderState {
   private values: (number | string | undefined)[] = [];
   private cursor = 0;
