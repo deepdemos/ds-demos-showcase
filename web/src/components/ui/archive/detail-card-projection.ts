@@ -16,11 +16,10 @@ export interface DetailCardProjectionState {
 /**
  * 求解从矩形 `[0..width, 0..height]` 到屏幕四边形 `[tl, tr, bl, br]` 的 2D 透视单应矩阵，
  * 返回精确贴合的 CSS `matrix3d(...)` 字符串；若背面朝向、退化或分母过零则返回 `null`。
- * 本站档案迁移分支 c3f5522f 首次加入此文件，其原件与
- * deepdemos/ds-demos-showcase@e17a0e32 的同路径文件逐字一致。
- * 主站导入提交 858503d5 沿用单应矩阵求解，补了有限值校验，
- * 并改写系数序列化以保留指数精度。
- * RhineLabUI_Deepdemos@8bd2eb33 是 RenderState 的来源。四角投影由本站迁移分支单独实现。
+ * 公开源码基线为 deepdemos/ds-demos-showcase@e17a0e32cd52329f8a35162aa3b7abe09de60d80，
+ * 文件路径为 web/src/components/ui/archive/detail-card-projection.ts（#635 初版）。
+ * 主站合入版本 858503d5 复制了该版本的单应矩阵求解，补充有限值校验，
+ * 并将系数格式化改为直接序列化，以保留极端尺寸下的指数精度。
  */
 export function computeQuadHomographyMatrix3d(
   width: number,
