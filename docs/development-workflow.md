@@ -20,8 +20,8 @@
 
     gh issue create --title "fix: 描述问题" --body "现象 / 期望 / 验收标准"
 
-- PR 描述用 Closes #123 / Fixes #123 / Refs #123 关联；建议独立成行，代码块里的关键字不算。
-- pr-guard 只做文本关联，不校验 issue 是否存在/OPEN；review 必须人工核对，不一致同样阻断。
+- PR 描述用 Closes #123 / Fixes #123 / Refs #123 关联；建议独立成行，代码块、缩进代码、行内代码与 HTML 注释里的关键字不算。
+- pr-guard 只做文本关联（只认 Closes / Fixes / Resolves / Refs 前缀，裸 `issue #123` 不算），不校验 issue 是否存在/OPEN；review 必须人工核对，不一致同样阻断。
 
 ## 2. 分支、PR 与规模
 
