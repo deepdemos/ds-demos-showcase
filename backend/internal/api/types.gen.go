@@ -243,6 +243,15 @@ const (
 	MyDemoSummaryModerationStateRejected MyDemoSummaryModerationState = "rejected"
 )
 
+// Defines values for MyProposalStatus.
+const (
+	MyProposalStatusApproved   MyProposalStatus = "approved"
+	MyProposalStatusPending    MyProposalStatus = "pending"
+	MyProposalStatusRejected   MyProposalStatus = "rejected"
+	MyProposalStatusSuperseded MyProposalStatus = "superseded"
+	MyProposalStatusWithdrawn  MyProposalStatus = "withdrawn"
+)
+
 // Defines values for ProposalBatchItemStatus.
 const (
 	ProposalBatchItemStatusApproved ProposalBatchItemStatus = "approved"
@@ -442,9 +451,9 @@ const (
 
 // Defines values for ListMyDemosParamsModeration.
 const (
-	Approved ListMyDemosParamsModeration = "approved"
-	Pending  ListMyDemosParamsModeration = "pending"
-	Rejected ListMyDemosParamsModeration = "rejected"
+	ListMyDemosParamsModerationApproved ListMyDemosParamsModeration = "approved"
+	ListMyDemosParamsModerationPending  ListMyDemosParamsModeration = "pending"
+	ListMyDemosParamsModerationRejected ListMyDemosParamsModeration = "rejected"
 )
 
 // Defines values for ListModelsParamsStatus.
@@ -2061,6 +2070,30 @@ type MyDemoSummary struct {
 // MyDemoSummaryModerationState 当前版本的审核态，作者视角给真实值。
 // 与 `lifecycleState` 正交：`published` + `pending` = 复审中的已上线作品。
 type MyDemoSummaryModerationState string
+
+// MyProposal 提交人视角的一条提案（#633）。比管理端的 `ProposalDetail` 窄：不带内部用户 id 与机器来源字段。
+type MyProposal struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Id        int       `json:"id"`
+
+	// Kind 提案 kind；取值由 proposals 的 CHECK 定义，不在契约里复制一份
+	Kind string `json:"kind"`
+
+	// Payload 提案内容原文；擦除后为 null
+	Payload *map[string]interface{} `json:"payload"`
+
+	// RejectReason 驳回理由；只有被驳回时有值
+	RejectReason *string    `json:"rejectReason"`
+	ReviewedAt   *time.Time `json:"reviewedAt"`
+
+	// SourceDemo 来源作品；无来源作品或作品已删除/擦除时为 null
+	SourceDemo *ProposalSourceDemo `json:"sourceDemo"`
+	Status     MyProposalStatus    `json:"status"`
+	UpdatedAt  time.Time           `json:"updatedAt"`
+}
+
+// MyProposalStatus defines model for MyProposal.Status.
+type MyProposalStatus string
 
 // Notification defines model for Notification.
 type Notification struct {

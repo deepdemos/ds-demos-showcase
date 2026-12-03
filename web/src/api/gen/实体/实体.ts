@@ -10,8 +10,8 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
- * 精选位管理与首页精选展示，
- * 共 91 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 精选位管理与首页精选展示、提交人读自己的提案，
+ * 共 92 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -33,6 +33,7 @@
  */
 import type {
   Error,
+  MyProposal,
   ProposalSubmission,
   ProposalSubmissionResult,
   ProposalWithdrawn
@@ -189,6 +190,81 @@ export const withdrawProposal = async (id: number, options?: RequestInit): Promi
 
   const data: withdrawProposalResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as withdrawProposalResponse
+}
+
+
+export type getMyProposalResponse200 = {
+  data: MyProposal
+  status: 200
+}
+
+export type getMyProposalResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type getMyProposalResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type getMyProposalResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type getMyProposalResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type getMyProposalResponseSuccess = (getMyProposalResponse200) & {
+  headers: Headers;
+};
+export type getMyProposalResponseError = (getMyProposalResponse400 | getMyProposalResponse401 | getMyProposalResponse404 | getMyProposalResponse503) & {
+  headers: Headers;
+};
+
+export type getMyProposalResponse = (getMyProposalResponseSuccess | getMyProposalResponseError)
+
+export const getGetMyProposalUrl = (id: number,) => {
+
+
+
+
+  return `/api/v1/me/proposals/${id}`
+}
+
+/**
+ * 提交人读自己那一条提案（#633）：驳回通知点过来，看到的正是「这是什么提案、
+ * 现在什么状态、为什么被驳回」。
+ *
+ * 可见性只按一条轴判：`proposals.created_by` 是不是当前登录用户。**不是自己的、不存在的、
+ * 已擦除的一律 `404`**，与 `POST /api/v1/proposals/{id}/withdraw` 同一口径 —— 不泄露存在性。
+ * 所以提案被删之后，旧链接拿到的也是 `404` 而不是 `500`；页面据此给「已被删除」的提示，
+ * 不靠响应体去区分「不存在」与「不是你的」。
+ *
+ * 不查 `proposal.review`：管理员看别人的提案走 `GET /api/v1/admin/proposals/{id}`；
+ * 管理员自己提交的提案，以提交人身份在这里照常可读。响应比管理端的 `ProposalDetail` 窄 ——
+ * 不带内部用户 id（`createdBy` / `reviewedBy`）与机器来源字段（`source` / `confidence`）。
+ * @summary 我提交的一条提案
+ */
+export const getMyProposal = async (id: number, options?: RequestInit): Promise<getMyProposalResponse> => {
+
+  const res = await fetch(getGetMyProposalUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getMyProposalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getMyProposalResponse
 }
 
 

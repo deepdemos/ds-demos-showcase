@@ -12,8 +12,8 @@ info:
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
-    精选位管理与首页精选展示，
-    共 91 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    精选位管理与首页精选展示、提交人读自己的提案，
+    共 92 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -4818,6 +4818,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /api/v1/me/proposals/{id}:
+    get:
+      operationId: getMyProposal
+      tags: [实体]
+      summary: 我提交的一条提案
+      description: |
+        提交人读自己那一条提案（#633）：驳回通知点过来，看到的正是「这是什么提案、
+        现在什么状态、为什么被驳回」。
+
+        可见性只按一条轴判：`proposals.created_by` 是不是当前登录用户。**不是自己的、不存在的、
+        已擦除的一律 `404`**，与 `POST /api/v1/proposals/{id}/withdraw` 同一口径 —— 不泄露存在性。
+        所以提案被删之后，旧链接拿到的也是 `404` 而不是 `500`；页面据此给「已被删除」的提示，
+        不靠响应体去区分「不存在」与「不是你的」。
+
+        不查 `proposal.review`：管理员看别人的提案走 `GET /api/v1/admin/proposals/{id}`；
+        管理员自己提交的提案，以提交人身份在这里照常可读。响应比管理端的 `ProposalDetail` 窄 ——
+        不带内部用户 id（`createdBy` / `reviewedBy`）与机器来源字段（`source` / `confidence`）。
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: 提案（提交人视角）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyProposal'
+        '400':
+          description: 提案编号不是正整数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 提案不存在，或不是你提交的（含已擦除）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/v1/admin/proposals/{id}:
     get:
       operationId: getAdminProposal
@@ -7892,6 +7949,44 @@ components:
           type: string
           nullable: true
           maxLength: 200
+
+    MyProposal:
+      type: object
+      additionalProperties: false
+      description: 提交人视角的一条提案（#633）。比管理端的 `ProposalDetail` 窄：不带内部用户 id 与机器来源字段。
+      required: [id, kind, status, payload, createdAt, updatedAt]
+      properties:
+        id: { type: integer, minimum: 1 }
+        kind:
+          type: string
+          description: 提案 kind；取值由 proposals 的 CHECK 定义，不在契约里复制一份
+        status:
+          type: string
+          enum: [pending, approved, rejected, withdrawn, superseded]
+        payload:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: 提案内容原文；擦除后为 null
+        rejectReason:
+          type: string
+          nullable: true
+          description: 驳回理由；只有被驳回时有值
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        sourceDemo:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/ProposalSourceDemo'
+          description: 来源作品；无来源作品或作品已删除/擦除时为 null
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
 
     ProposalSummary:
       type: object
