@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Page, PageSection } from '@/components/layout/page';
 import { Skeleton } from '@/components/ui';
-import { listDemos, type DemoList } from '@/api';
+import { listDemos, listFeaturedDemos, type DemoList, type PublicFeaturedList } from '@/api';
 import { DemoCard } from '@/features/demo/demo-card';
 import { useAuth } from '@/features/auth/AuthContext';
 
@@ -13,6 +13,14 @@ const actionLink =
 
 export function HomePage() {
   const { me } = useAuth();
+  const featured = useQuery({
+    queryKey: ['home-featured'],
+    queryFn: async (): Promise<PublicFeaturedList> => {
+      const response = await listFeaturedDemos();
+      if (response.status !== 200) throw new Error('精选加载失败（' + response.status + '）');
+      return response.data;
+    },
+  });
   const latest = useQuery({
     queryKey: ['home-latest'],
     queryFn: async (): Promise<DemoList> => {
@@ -50,6 +58,21 @@ export function HomePage() {
           </Link>
         )}
       </p>
+
+      {featured.data && featured.data.items.length > 0 ? (
+        <PageSection title="精选作品" description="管理员推荐作品；第一位为主展示位。">
+          <ol className="grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
+            {featured.data.items.map((item) => (
+              <li key={item.demo.slug}>
+                <p className="mb-1 text-xs font-medium text-gray-600">
+                  {item.featuredOrder === 1 ? '主推精选' : '精选'}
+                </p>
+                <DemoCard demo={item.demo} />
+              </li>
+            ))}
+          </ol>
+        </PageSection>
+      ) : null}
 
       <PageSection
         title="最新上架"
