@@ -186,7 +186,7 @@ func (h *Handler) GetDemo(w http.ResponseWriter, r *http.Request, slug string) {
 	// （与浏览计数同一原则：它是详情页的一部分，不是详情本身）。
 	// 墓碑态照样给——「这件作品当初 4.5 分」是事实，不因为下架而不再成立。
 	if h.demos != nil {
-		_, viewerKey := h.raterOf(ctx, r)
+		_, _, viewerKey := h.raterOf(ctx, r)
 		detail.Rating = h.ratingOfDetail(ctx, slug, viewerKey)
 	} else {
 		detail.Rating = api.DemoRating{}

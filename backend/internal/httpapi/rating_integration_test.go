@@ -79,6 +79,36 @@ func getDetailFrom(t *testing.T, h *Handler, slug, sid, addr string) *httptest.R
 	return rec
 }
 
+func TestIntegrationRatingWithDistinctAccountAndUserIDs(t *testing.T) {
+	h, idSvc, pool := newRatingTestHandler(t)
+	author, authorSID := registerVerified(t, pool, idSvc, identity.RegisterInput{
+		Email:       "it-rate-user-id@example.com",
+		Password:    "ratetest1234",
+		Username:    "it-rate-user-id",
+		DisplayName: "评分错位测试作者",
+	})
+	t.Cleanup(func() { cleanupAuthor(t, pool, author.Sub) })
+	voter, voterSID := registerMismatchedAdmin(t, pool, idSvc, "rate-user-id")
+	slug := submitHTML(t, h, authorSID, "评分错位测试作品", "<h1>评分</h1>")
+	publishNow(t, pool, slug)
+
+	if rec := putRating(t, h, slug, voterSID, 4); rec.Code != http.StatusOK {
+		t.Fatalf("登录打分 = %d，想要 200；body=%s", rec.Code, rec.Body.String())
+	}
+
+	var userID int64
+	var raterKey string
+	if err := pool.QueryRow(context.Background(), `
+		SELECT r.user_id, r.rater_key
+		FROM demo_ratings r JOIN demos d ON d.id = r.demo_id
+		WHERE d.slug = $1`, slug).Scan(&userID, &raterKey); err != nil {
+		t.Fatalf("读取评分行失败: %v", err)
+	}
+	if userID != voter.UserID || raterKey != idSvc.ViewerKey(voter.ID, "") {
+		t.Fatalf("评分归属 = %d / %q，想要 users.id %d 与账号去重键", userID, raterKey, voter.UserID)
+	}
+}
+
 type ratingBody struct {
 	Average float64 `json:"average"`
 	Count   int     `json:"count"`
