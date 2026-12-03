@@ -20,10 +20,28 @@ export interface ArchiveFrameStats {
   reused: number;
 }
 
+const MAX_ROTATION_DEGREES = 50;
+const MAX_ZOOM = 1.15;
+
+function fitCardToViewport(camera: PerspectiveCamera): number {
+  // 近侧卡角会在旋转时变大，按最外侧投影留出 4% 的边距。
+  const verticalSlope = Math.tan(MathUtils.degToRad(camera.fov / 2)) * 0.96;
+  const horizontalSlope = verticalSlope * camera.aspect;
+  const halfWidth = CARD_WIDTH / 2;
+  const horizontalScale =
+    (camera.position.z * horizontalSlope) / (halfWidth * Math.hypot(1, horizontalSlope));
+  const verticalScale =
+    (camera.position.z * verticalSlope) /
+    (CARD_HEIGHT / 2 +
+      halfWidth * Math.sin(MathUtils.degToRad(MAX_ROTATION_DEGREES)) * verticalSlope);
+  return Math.min(1, horizontalScale / MAX_ZOOM, verticalScale / MAX_ZOOM);
+}
+
 export function createArchiveScene(
   viewport: HTMLElement,
   canvas: HTMLCanvasElement,
   publishProjection: (matrix: string | null) => void,
+  showFallback: () => void,
 ) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
   const scene = new Scene();
@@ -48,11 +66,12 @@ export function createArchiveScene(
   let rendered = 0;
   let reused = 0;
   let contextLost = false;
+  let fitScale = 1;
 
   const onContextLost = (event: Event) => {
     event.preventDefault();
     contextLost = true;
-    publishProjection(null);
+    showFallback();
   };
   const onContextRestored = () => {
     contextLost = false;
@@ -73,9 +92,12 @@ export function createArchiveScene(
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      fitScale = fitCardToViewport(camera);
     }
-    card.rotation.y = MathUtils.degToRad(MathUtils.clamp(pose.rotation, -50, 50));
-    card.scale.setScalar(MathUtils.clamp(pose.zoom, 0.7, 1.15) * Math.min(camera.aspect, 1));
+    card.rotation.y = MathUtils.degToRad(
+      MathUtils.clamp(pose.rotation, -MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
+    );
+    card.scale.setScalar(MathUtils.clamp(pose.zoom, 0.7, MAX_ZOOM) * fitScale);
     if (
       renderArchiveFrame({
         state,

@@ -31,14 +31,26 @@ export function ArchiveShowcase({
     const reading = readingRef.current;
     if (!viewport || !canvas || !reading) return;
 
+    const publishProjection = (matrix: string | null) => {
+      if (matrix === null) {
+        reading.style.removeProperty('--archive-reading-transform');
+        reading.style.removeProperty('--archive-reading-visibility');
+        return;
+      }
+      reading.style.setProperty('--archive-reading-transform', matrix);
+      reading.style.setProperty('--archive-reading-visibility', 'visible');
+      setUnavailable(false);
+    };
+    const showFallback = () => {
+      publishProjection(null);
+      setUnavailable(true);
+    };
+
     let scene;
     try {
-      scene = createArchiveScene(viewport, canvas, (matrix) => {
-        reading.style.visibility = matrix ? 'visible' : 'hidden';
-        if (matrix) reading.style.transform = matrix;
-      });
+      scene = createArchiveScene(viewport, canvas, publishProjection, showFallback);
     } catch {
-      setUnavailable(true);
+      showFallback();
       return;
     }
 
@@ -64,11 +76,18 @@ export function ArchiveShowcase({
   }, [onFrameStats, unavailable]);
 
   return (
-    <div ref={viewportRef} className="relative h-64 min-w-0 overflow-hidden bg-gray-100">
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
+    <div
+      ref={viewportRef}
+      className={`relative h-64 min-w-0 bg-gray-100 ${unavailable ? 'overflow-auto' : 'overflow-hidden'}`}
+    >
+      <canvas
+        ref={canvasRef}
+        className={`absolute inset-0 h-full w-full ${unavailable ? 'invisible' : ''}`}
+        aria-hidden="true"
+      />
       {unavailable && (
         <p role="status" className="px-4">
-          无法启动三维场景，已显示档案内容。
+          三维场景暂不可用，已显示档案内容。
         </p>
       )}
       <article
@@ -76,9 +95,17 @@ export function ArchiveShowcase({
         className={
           unavailable
             ? 'p-4 text-gray-900'
-            : 'invisible absolute left-0 top-0 origin-top-left overflow-auto p-6 text-gray-900'
+            : 'absolute left-0 top-0 origin-top-left overflow-auto p-6 text-gray-900 [visibility:var(--archive-reading-visibility,hidden)]'
         }
-        style={unavailable ? undefined : { width: DETAIL_DOM_WIDTH, height: DETAIL_DOM_HEIGHT }}
+        style={
+          unavailable
+            ? undefined
+            : {
+                width: DETAIL_DOM_WIDTH,
+                height: DETAIL_DOM_HEIGHT,
+                transform: 'var(--archive-reading-transform, none)',
+              }
+        }
       >
         <h3 className="text-xl font-medium">{title}</h3>
         <p className="whitespace-pre-wrap">{description}</p>
