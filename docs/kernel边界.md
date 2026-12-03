@@ -11,7 +11,7 @@ kernel，四个现在不下沉；这不是一次搬迁计划，没有真实调�
 | --- | --- | --- | --- | --- | --- |
 | 邮件验证码 | 已在 kernel，保留 | ✅ | ✅ | ✅ | 三个 purpose 已被身份域真实使用 |
 | 一次性令牌 | 现在不下沉 | ❌ | ✅ | ✅ | 邀请/改邮箱没有实现；重置密码是六位码 |
-| 频率限制 | 现在不下沉 | ❌ | ❌ | — | 策略与登录失败语义绑定，只有登录一个调用方 |
+| 频率限制 | 现在不下沉 | ✅ | ❌ | — | 登录多层锁定与提案日配额是两套策略，只有计数这一点可共用 |
 | 文件/图片处理 | 现在不下沉 | ❌ | ✅ | — | 只有格式白名单与预览 MIME，没有处理管线 |
 | 内容可见性谓词 | 现在不下沉 | ❌ | ❌ | — | 状态是 Demo 与标准对象的业务语义，只有 Demo 使用 |
 | 审计留痕 | 不该进 kernel | ✅ | ❌ | — | 治理语义；该由治理域经窄接口提供 |
@@ -56,18 +56,23 @@ pgx 与生成的 `store`。调用方都在身份域：`register.go:42`、`emailc
 
 **现状**：登录限流内联在身份域。`backend/internal/domain/identity/login.go:39-45` 定义三层阈值
 （同账号 + 同 IP 10 次、同 IP 50 次延迟、同 IP 每小时 200 次），`:272` 的 `checkRateLimits`
-在 `:287-308` 判定、`:311-323` 的 `record` 写尝试记录；唯一调用点是 `Login`（`:75`）。
+在 `:287-308` 判定、`:311-322` 的 `record` 写尝试记录；登录调用点在 `Login`（`:75`）。
 发验证码另有 IP 小时配额：`emailcode.go:80` 的 `emailCodeIPHourlyLimit = 20`，由 `:86` 判定。
-`verification.go:54-55` 的频率是验证码机制自身的发送频率，不是通用计数器。
+提案侧还有第二处真实限流：`backend/internal/httpapi/proposals_public.go:136-150` 限制同一账号
+24 小时内最多 `proposalDailyCap` 条提案，调用 `CountProposalsByCreatorSince`，超限返回
+`429 api.RateLimited`。`verification.go:54-55` 的频率是验证码机制自身的发送频率，不是通用计数器。
 
-**三条判据**：1. ❌ 只有登录一条流程，发码配额也属于身份域；2. ❌ 三层阈值、15 分钟锁定、
-2 秒延迟都与「登录失败意味着什么」绑定，换域不能照搬；3. — 没有第二个域验证 L3。
+**三条判据**：1. ✅ 登录（多层失败窗口）与提案（业务表 24 小时计数）两处真实调用；2. ❌ 两处
+「机制」并不相同——登录是多窗口 + 15 分钟锁定 + 2 秒延迟，提案是去重后的业务表计数；共同点只有
+「按 key 数窗口内的条数」，抽成 kernel 只能抽一个很薄的计数器，策略仍留在两处，换域调用内部逻辑
+要重写；3. — 两处分别在身份域与 `httpapi`，没有跨域 Go import 被 L3 挡住，重复的是各自 SQL。
 
 **结论**：现在不下沉，不新建 `kernel/ratelimit`。搬进 kernel 会让它认识登录失败语义，违反 L6；
-把验证码内部频率当通用限流则是把两个问题混成一个。
+把验证码内部频率或提案日配额当成通用限流，则是把三个不同策略混成一个。
 
-**触发条件**：通知、投稿或评论出现真实限流需求时，先抽**计数原语**（放 `platform`），
-阈值、窗口与惩罚策略留在各自域；是否再往上收一层，等第二个调用方给出证据。
+**触发条件**：通知、投稿或评论出现第三个真实调用方，且愿意共用一张独立的事件/计数表时，
+先抽**计数原语**（放 `platform`），阈值、窗口与惩罚策略留在各自域；是否再往上收一层，
+等第二个调用方给出同一套机制的证据。
 
 ## 4. 文件 / 图片处理：现在不下沉
 
@@ -102,23 +107,25 @@ pgx 与生成的 `store`。调用方都在身份域：`register.go:42`、`emailc
 业务语义，kernel 不该认识；3. — 没有第二个域验证 L3。
 
 **结论**：现在不下沉。搬进 kernel 会让它认识 moderation / lifecycle 语义，违反 L6；
-公开判定的唯一出处已经是 SQL 视图，继续沿用。
+公开判定的权威定义已是 SQL 视图 `demo_public_demos`（存量查询按 `0022` 注释逐步收敛），继续沿用。
 
 **触发条件**：第二个域出现同一套状态机时，先判断共享的是 **SQL 视图**还是领域策略；
 即便共享，也优先放数据库或各域只读查询，而不是 kernel。
 
 ## 6. 审计留痕：不该进 kernel
 
-**现状**：非测试代码有 16 处直接调用 `store.InsertAuditLog`：Demo 域 6 处
+**现状**：非测试代码有 17 处写 `audit_log`：16 处直接调用 `store.InsertAuditLog`——Demo 域 6 处
 （`channels.go:155`、`:248`，`featured.go:177`，`lifecycle.go:282`，`publish.go:221`，
 `review.go:137`），`httpapi` 10 处（`appeals_admin.go:260`、`benchmarks_import.go:117`、
 `model_confirmation.go:146`、`model_delist.go:308`、`model_import_apply.go:212`、
 `model_merge.go:347` 与 `:548`、`model_write.go:266`、`proposal_model_approve.go:322`、
-`proposals.go:553`）；`domain/model` 没有直接调用。参数带治理语义：
-`backend/internal/store/review.sql.go:146-155` 的 `InsertAuditLogParams` 含 `action` /
-`entity_type` / `reason`，表在 `db/schema/20-governance.sql:104`。当前没有 `domain/governance`。
+`proposals.go:553`）；另有身份域 `domain/identity/grant.go:206` 调用
+`store.InsertRoleSetAudit`（SQL 见 `backend/db/queries/identity.sql:250-259`）；`domain/model`
+没有直接调用。参数带治理语义：`backend/internal/store/review.sql.go:146-155` 的
+`InsertAuditLogParams` 含 `action` / `entity_type` / `reason`，表在
+`db/schema/20-governance.sql:104`。当前没有 `domain/governance`。
 
-**三条判据**：1. ✅ 16 处调用是实打实的重复；2. ❌ `entity_type` / `action` / `reason`
+**三条判据**：1. ✅ 17 处写入是实打实的重复；2. ❌ `entity_type` / `action` / `reason`
 是治理域业务词汇，kernel 认识它们就开始对治理有意见；3. — 正确解法不是 L3 例外，而是
 「使用方声明窄接口、治理域实现、`cmd` 注入」。
 
@@ -148,10 +155,11 @@ Go 检索能力」被 L3 挡住，重复的是 SQL 判据，不是跨域 import�
 
 ## 复核方式
 
-以下命令在 `worktrees/issue-156` 根目录或 `backend/` 下实际执行：
+以下命令在仓库根目录或 `backend/` 下实际执行：
 
 - `grep -rn "InsertAuditLog(ctx" backend --include='*.go' | grep -v _test.go` → 16 处调用点
-  （Demo 域 6、`httpapi` 10）；生成的 `store/review.sql.go` 只有定义与包装。
+  （Demo 域 6、`httpapi` 10）；另有 `domain/identity/grant.go:206` 的 `InsertRoleSetAudit`
+  → 1 处，合计 17 处 `audit_log` 写入；生成的 `store/review.sql.go` 只有定义与包装。
 - `grep -rni "invite" backend db api --include='*.go' --include='*.sql' --include='*.yaml'` → 0 处；
   `email_change` 仅在 schema 枚举、迁移注释与验证码测试。
 - `grep -rn "verification\." backend/internal/domain/identity --include='*.go' | grep -v _test.go`
