@@ -55,7 +55,7 @@ type Rating struct {
 
 // Rate 记一次打分（改分是 UPDATE）。viewerKey 为空时直接拒绝——
 // 没有去重键就没法保证一人一票，写进去只会变成可以刷的分。
-func (s *Service) Rate(ctx context.Context, slug, viewerKey string, accountID int64, score int) (Rating, error) {
+func (s *Service) Rate(ctx context.Context, slug, viewerKey string, userID int64, score int) (Rating, error) {
 	if score < MinRatingScore || score > MaxRatingScore {
 		return Rating{}, ErrRatingOutOfRange
 	}
@@ -71,7 +71,7 @@ func (s *Service) Rate(ctx context.Context, slug, viewerKey string, accountID in
 			Slug:     slug,
 			RaterKey: viewerKey,
 			Score:    int32(score),
-			UserID:   nullableID(accountID),
+			UserID:   nullableID(userID),
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
