@@ -1,6 +1,7 @@
 # systemd 单元：DeepDemos API
 #
 # 安装：
+#   先按 docs/部署.md §2.1 安装 /usr/local/bin/api，并按 §3–§4 配置和迁移数据库。
 #   sudo useradd --system --home /srv/deepdemos --shell /usr/sbin/nologin deepdemos
 #   sudo install -m 0644 deploy/systemd/deepdemos-api.service /etc/systemd/system/
 #   sudo install -d -o deepdemos -g deepdemos /srv/deepdemos/storage
@@ -21,7 +22,7 @@ User=deepdemos
 Group=deepdemos
 WorkingDirectory=/srv/deepdemos
 EnvironmentFile=/etc/deepdemos/api.env
-ExecStart=/usr/local/bin/deepdemos-api
+ExecStart=/usr/local/bin/api
 Restart=always
 RestartSec=2s
 # 优雅退出：给在途的 200 MiB 上传留时间

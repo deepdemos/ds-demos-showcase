@@ -95,10 +95,11 @@ file-size 扫描 git 跟踪的源码（.go .ts .tsx .js .jsx .mjs .cjs .css）�
 `deploy/nginx/deepdemos.conf` 里四段反代（`/api/`、`/healthz`、`/preview/`、`/download/`）、
 SPA 回退 `try_files … /index.html`、上传上限（不小于契约允许的 200 MiB）都在，
 `deploy/nginx/security-headers.conf` 里有 CSP / nosniff / Referrer-Policy，
-`deploy/systemd/deepdemos-api.service` 有 `EnvironmentFile=` 与 `ExecStart=`。
+`deploy/systemd/deepdemos-api.service` 有 `EnvironmentFile=` 与 `ExecStart=`，
+`docs/部署.md` §2.1 的 Go 构建入口和安装产物与 §4 的数据库命令及 `ExecStart=` 一致。
 
 **它能证明什么**：这些块没有被整段删掉或改歪。
-**它不能证明什么**：主机名对不对、上传真的能过、单元真的能起——宿主与 WSL 的 rootfs 里都没有
+**它不能证明什么**：二进制能否在目标机安装运行、主机名对不对、上传真的能过、单元真的能起——宿主与 WSL 的 rootfs 里都没有
 `nginx`，`deploy/nginx/deepdemos.conf` 没被 `nginx -t` 加载过；
 `deploy/systemd/deepdemos-api.service` 也没被 `systemctl start` 起过
 （WSL 里 systemd 是 PID 1，但这个单元从没安装过）。这些只在部署机按 `docs/部署.md` §7 的清单验。

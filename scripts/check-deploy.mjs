@@ -20,6 +20,7 @@
  *   4. `deploy/nginx/security-headers.conf` 有 CSP、nosniff、Referrer-Policy，
  *      且 CSP 含 `script-src 'self'`、`frame-ancestors`、`object-src 'none'`；
  *   5. `deploy/systemd/deepdemos-api.service` 有 EnvironmentFile 与 ExecStart。
+ *   6. 裸机手册里的构建入口、安装产物、数据库命令和 ExecStart 对得上。
  *
  * # 它不能证明什么
  *
@@ -51,6 +52,48 @@ export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 const PROXY_PATHS = ['/api/', '/healthz', '/preview/', '/download/'];
 
 const CSP_MUST = ['script-src', 'frame-ancestors', "object-src 'none'", "default-src 'self'"];
+const BARE_METAL_BINARIES = ['api', 'migrate', 'admin-grant'];
+
+export function checkBareMetalCommands(docs, unit) {
+  const problems = [];
+  const sections = docs.split(/^## /m);
+  const bashInSection = (number) => {
+    const section = sections.find((text) => text.startsWith(`${number}. `)) ?? '';
+    return [...section.matchAll(/^```bash\r?\n([\s\S]*?)^```\s*$/gm)].map((match) => match[1]).join('\n');
+  };
+  const setup = bashInSection(2);
+  const builds = new Set();
+  for (const [, name, target] of setup.matchAll(
+    /^CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o "\$build_dir\/([\w-]+)" (\.\/cmd\/[\w-]+)\s*$/gm,
+  )) {
+    if (target !== `./cmd/${name}` || !existsSync(join(ROOT, 'backend', target, 'main.go'))) {
+      problems.push(`docs/部署.md 的 ${target} 不是 ${name} 对应的 Go 构建入口`);
+    } else {
+      builds.add(name);
+    }
+  }
+
+  const install = setup.match(/^sudo install -m 0755 (.+) \/usr\/local\/bin\/\s*$/m);
+  const installed = new Set();
+  for (const name of BARE_METAL_BINARIES) {
+    if (builds.has(name) && install?.[1].split(/\s+/).includes(`"$build_dir/${name}"`)) {
+      installed.add(`/usr/local/bin/${name}`);
+    } else {
+      problems.push(`docs/部署.md 缺少 /usr/local/bin/${name} 的构建或安装命令`);
+    }
+  }
+
+  const database = bashInSection(4);
+  for (const [, path] of database.matchAll(/(?:^|[ \t])((?:\.\/|\/usr\/local\/bin\/)[\w-]+)(?=[ \t]|\r?$)/gm)) {
+    if (!installed.has(path)) problems.push(`docs/部署.md 调用了未通过裸机安装步骤提供的 ${path}`);
+  }
+
+  const execStart = unit.match(/^ExecStart=([^\s]+)/m)?.[1];
+  if (execStart !== '/usr/local/bin/api' || !installed.has(execStart)) {
+    problems.push('systemd 单元的 ExecStart 必须指向裸机安装的 /usr/local/bin/api');
+  }
+  return problems;
+}
 
 /** 把 `client_max_body_size 220m;` 解析成字节数；看不懂就返回 0。 */
 export function parseBodySize(text) {
@@ -110,17 +153,20 @@ function readOrExit(path, label) {
 }
 
 function main() {
+  const unit = readOrExit(UNIT, 'systemd 单元');
   const result = checkDeploy({
     nginx: readOrExit(NGINX, 'nginx 配置'),
     headers: readOrExit(HEADERS, '安全头文件'),
-    unit: readOrExit(UNIT, 'systemd 单元'),
+    unit,
   });
-  if (!result.ok) {
+  const docs = readOrExit(join(ROOT, 'docs', '部署.md'), '部署文档');
+  const problems = [...result.problems, ...checkBareMetalCommands(docs, unit)];
+  if (problems.length > 0) {
     console.error('部署门禁失败：');
-    for (const p of result.problems) console.error(`  - ${p}`);
+    for (const p of problems) console.error(`  - ${p}`);
     process.exit(1);
   }
-  console.log('部署门禁通过（四段反代、SPA 回退、上传上限、安全头、服务单元都在）');
+  console.log('部署门禁通过（四段反代、SPA 回退、上传上限、安全头、服务单元、裸机命令）');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
