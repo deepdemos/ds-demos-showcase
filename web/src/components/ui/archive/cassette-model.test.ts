@@ -5,7 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { loadCassette } from './cassette-model';
 import { CARD_HEIGHT, CARD_WIDTH } from './scene-runtime/frame-render';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function fixture() {
   const root = new Group();
@@ -71,4 +74,33 @@ it('模型缺少阅读卡面时失败并释放已解码资源', async () => {
 it('请求失败会传递到场景回退路径', async () => {
   vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockRejectedValue(new Error('HTTP 404'));
   await expect(loadCassette('/missing.glb')).rejects.toThrow('HTTP 404');
+});
+
+it('真实 GLB 经加载器释放内嵌位图', async () => {
+  const bytes = readFileSync('public/archive/assets/archive-cassette.glb');
+  const input = new Uint8Array(bytes).buffer;
+  const images = new Map<string, Blob>();
+  vi.stubGlobal('URL', {
+    createObjectURL(blob: Blob) {
+      const url = `blob:archive-test-${images.size}`;
+      images.set(url, blob);
+      return url;
+    },
+    revokeObjectURL: vi.fn(),
+  });
+  vi.stubGlobal('fetch', async (url: string) => ({ blob: async () => images.get(url) }));
+  const close = vi.fn();
+  const decode = vi.fn(async (blob: Blob) => {
+    expect(blob.size).toBeGreaterThan(0);
+    return { width: 1, height: 1, close };
+  });
+  vi.stubGlobal('createImageBitmap', decode);
+  const loader = new GLTFLoader();
+  vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(() =>
+    loader.parseAsync(input, ''),
+  );
+  const model = await loadCassette('/archive/assets/archive-cassette.glb');
+  expect(decode).toHaveBeenCalledTimes(1);
+  model.dispose();
+  expect(close).toHaveBeenCalledTimes(1);
 });
