@@ -216,21 +216,6 @@ function AdminAnnouncementsFixture() {
   );
 }
 
-function AdminFeaturedFixture() {
-  return (
-    <Page width="wide" title="精选" description={NOTE}>
-      <ul className="mt-6 list-none divide-y divide-gray-200 border-y border-gray-200 p-0">
-        {['钢琴卷帘', 'SDF 光线步进', '路径追踪器'].map((title) => (
-          <li key={title} className="py-3 text-sm">
-            {title}
-            <span className="ml-2 text-gray-500">候选</span>
-          </li>
-        ))}
-      </ul>
-    </Page>
-  );
-}
-
 export const fixturePages: readonly PageEntry[] = [
   {
     id: 'fixture-settings-profile',
@@ -312,16 +297,6 @@ export const fixturePages: readonly PageEntry[] = [
     width: 'wide',
     availability: 'fixture',
   },
-  {
-    id: 'fixture-admin-featured',
-    path: '/admin/featured',
-    title: '精选',
-    description: NOTE,
-    group: 'admin',
-    access: { kind: 'auth' },
-    width: 'wide',
-    availability: 'fixture',
-  },
 ];
 
 export const fixtureElements: Record<string, ReactElement> = {
@@ -333,5 +308,4 @@ export const fixtureElements: Record<string, ReactElement> = {
   'fixture-admin-settings': <AdminSettingsFixture />,
   'fixture-admin-classifications': <AdminClassificationsFixture />,
   'fixture-admin-announcements': <AdminAnnouncementsFixture />,
-  'fixture-admin-featured': <AdminFeaturedFixture />,
 };
