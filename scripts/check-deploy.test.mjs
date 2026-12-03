@@ -84,9 +84,30 @@ test('部署文档恢复事故现场的 DATABASE_URL=… ./旧产物 up 形式�
   assert.ok(checkBareMetalCommands(docs, goodUnit).some((problem) => problem.includes(legacyName)));
 });
 
+test('旧产物路径加单引号或双引号后仍会报告该路径', () => {
+  const legacyName = ['deepdemos', 'api', 'migrate'].join('-');
+  for (const quote of ['"', "'"]) {
+    const docs = bareMetalDocs.replace('/usr/local/bin/migrate -schema', `${quote}./${legacyName}${quote} -schema`);
+    assert.ok(checkBareMetalCommands(docs, goodUnit).some((problem) => problem.includes(`./${legacyName}`)));
+  }
+});
+
 test('安装遗漏 admin-grant 时，拒绝文档中的管理员命令', () => {
   const docs = bareMetalDocs.replace('"$build_dir/admin-grant" /usr/local/bin/', '/usr/local/bin/');
   assert.ok(checkBareMetalCommands(docs, goodUnit).some((problem) => problem.includes('/usr/local/bin/admin-grant')));
+});
+
+test('数据库小节缺失时报告缺少迁移、开发种子和管理员命令', () => {
+  const docs = bareMetalDocs.split('## 4. 数据库')[0];
+  const problems = checkBareMetalCommands(docs, goodUnit).join('\n');
+  assert.match(problems, /migrate up/);
+  assert.match(problems, /migrate seed/);
+  assert.match(problems, /admin-grant/);
+});
+
+test('用已安装的 api 替代 migrate 执行 up 时仍报告缺少迁移命令', () => {
+  const docs = bareMetalDocs.replace('/usr/local/bin/migrate -schema', '/usr/local/bin/api -schema');
+  assert.ok(checkBareMetalCommands(docs, goodUnit).some((problem) => problem.includes('migrate up')));
 });
 
 test('构建目标指向不存在的 Go 入口时失败', () => {

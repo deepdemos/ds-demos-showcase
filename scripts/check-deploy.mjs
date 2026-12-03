@@ -83,9 +83,18 @@ export function checkBareMetalCommands(docs, unit) {
     }
   }
 
-  const database = bashInSection(4);
-  for (const [, path] of database.matchAll(/(?:^|[ \t])((?:\.\/|\/usr\/local\/bin\/)[\w-]+)(?=[ \t]|\r?$)/gm)) {
+  const database = bashInSection(4).replace(/(?:^|[ \t]+)#.*$/gm, '');
+  const databaseCommands = new Set();
+  const invocation = /(?:^|[ \t])(['"]?)((?:\.\/|\/usr\/local\/bin\/)[\w.-]+)\1(?=[ \t]|\r?$)([^\r\n]*)/gm;
+  for (const [, , path, args] of database.matchAll(invocation)) {
     if (!installed.has(path)) problems.push(`docs/部署.md 调用了未通过裸机安装步骤提供的 ${path}`);
+    if (path === '/usr/local/bin/migrate') {
+      databaseCommands.add(`migrate ${args.trim().split(/\s+/).at(-1)}`);
+    }
+    if (path === '/usr/local/bin/admin-grant') databaseCommands.add('admin-grant');
+  }
+  for (const command of ['migrate up', 'migrate seed', 'admin-grant']) {
+    if (!databaseCommands.has(command)) problems.push(`docs/部署.md §4 缺少 ${command} 命令`);
   }
 
   const execStart = unit.match(/^ExecStart=([^\s]+)/m)?.[1];
