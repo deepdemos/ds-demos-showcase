@@ -8,6 +8,7 @@ export function disposeCassette(root: Group, detachedTextures: Texture[] = []) {
   const geometries = new Set<Mesh['geometry']>();
   const materials = new Set<Material>();
   const textures = new Set<Texture>(detachedTextures);
+  const bitmaps = new Set<ImageBitmap>();
   root.traverse((node) => {
     if (!(node instanceof Mesh)) return;
     geometries.add(node.geometry);
@@ -22,7 +23,13 @@ export function disposeCassette(root: Group, detachedTextures: Texture[] = []) {
   });
   for (const geometry of geometries) geometry.dispose();
   for (const material of materials) material.dispose();
-  for (const texture of textures) texture.dispose();
+  for (const texture of textures) {
+    const image = texture.source.data as ImageBitmap | undefined;
+    if (typeof image?.close === 'function') bitmaps.add(image);
+    texture.dispose();
+  }
+  // Texture.dispose 只清理 GPU 资源，共享的解码位图也要单独关闭。
+  for (const bitmap of bitmaps) bitmap.close();
 }
 
 export async function loadCassette(url: string) {

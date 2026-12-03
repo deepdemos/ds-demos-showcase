@@ -9,8 +9,10 @@ afterEach(() => vi.restoreAllMocks());
 
 function fixture() {
   const root = new Group();
-  const texture = new Texture();
+  const bitmap = { close: vi.fn() };
+  const texture = new Texture(bitmap);
   const material = new MeshBasicMaterial({ map: texture });
+  material.alphaMap = new Texture(bitmap);
   const geometry = new BoxGeometry(5, 3.7, 0.1);
   const paper = new Mesh(geometry, material);
   paper.name = 'REF_card';
@@ -18,7 +20,7 @@ function fixture() {
   root.add(paper);
   root.add(new Mesh(geometry, material));
   vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockResolvedValue({ scene: root } as GLTF);
-  return { root, paper, texture, material, geometry };
+  return { root, paper, texture, material, geometry, bitmap };
 }
 
 it('真实 GLB 保留阅读卡面和内嵌资源，格式与尺寸有效', () => {
@@ -52,6 +54,7 @@ it('加载模型保持比例、投影实际纸面并只释放一次共享资源'
   expect(geometryDispose).toHaveBeenCalledTimes(1);
   expect(materialDispose).toHaveBeenCalledTimes(1);
   expect(textureDispose).toHaveBeenCalledTimes(1);
+  expect(data.bitmap.close).toHaveBeenCalledTimes(1);
 });
 
 it('模型缺少阅读卡面时失败并释放已解码资源', async () => {
@@ -62,6 +65,7 @@ it('模型缺少阅读卡面时失败并释放已解码资源', async () => {
     '缺少阅读卡面',
   );
   expect(geometryDispose).toHaveBeenCalledTimes(1);
+  expect(data.bitmap.close).toHaveBeenCalledTimes(1);
 });
 
 it('请求失败会传递到场景回退路径', async () => {
