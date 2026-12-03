@@ -1,0 +1,68 @@
+import { Vector3, type Mesh, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import {
+  computeQuadHomographyMatrix3d,
+  DETAIL_DOM_HEIGHT,
+  DETAIL_DOM_WIDTH,
+  type ProjectedCorner2D,
+} from '../detail-card-projection';
+import { type RenderState } from '../render-state';
+
+export const CARD_WIDTH = 2.4;
+export const CARD_HEIGHT = (CARD_WIDTH * DETAIL_DOM_HEIGHT) / DETAIL_DOM_WIDTH;
+
+interface FrameViewport {
+  width: number;
+  height: number;
+  pixelRatio: number;
+}
+
+interface ArchiveFrame {
+  state: RenderState;
+  card: Mesh;
+  camera: PerspectiveCamera;
+  scene: Scene;
+  renderer: Pick<WebGLRenderer, 'render'>;
+  viewport: FrameViewport;
+  publishProjection: (matrix: string | null) => void;
+}
+
+export function renderArchiveFrame({
+  state,
+  card,
+  camera,
+  scene,
+  renderer,
+  viewport,
+  publishProjection,
+}: ArchiveFrame): boolean {
+  const { width, height, pixelRatio } = viewport;
+  if (width <= 0 || height <= 0) return false;
+
+  state.begin();
+  state.add(width, height, pixelRatio);
+  state.float(card.rotation.y);
+  state.float(card.scale.x);
+  if (!state.end()) return false;
+
+  renderer.render(scene, camera);
+  card.updateWorldMatrix(true, false);
+  camera.updateWorldMatrix(true, false);
+
+  // 与完整档案场景相同，以 WebGL 卡面四角的屏幕投影定位 DOM 阅读层。
+  const corner = new Vector3();
+  const projectCorner = (x: number, y: number): ProjectedCorner2D => {
+    corner.set(x, y, 0).applyMatrix4(card.matrixWorld).project(camera);
+    return { x: (corner.x * 0.5 + 0.5) * width, y: (0.5 - corner.y * 0.5) * height };
+  };
+  publishProjection(
+    computeQuadHomographyMatrix3d(
+      DETAIL_DOM_WIDTH,
+      DETAIL_DOM_HEIGHT,
+      projectCorner(-CARD_WIDTH / 2, CARD_HEIGHT / 2),
+      projectCorner(CARD_WIDTH / 2, CARD_HEIGHT / 2),
+      projectCorner(-CARD_WIDTH / 2, -CARD_HEIGHT / 2),
+      projectCorner(CARD_WIDTH / 2, -CARD_HEIGHT / 2),
+    ),
+  );
+  return true;
+}

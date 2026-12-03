@@ -1,5 +1,10 @@
 import '@jetbrains/ring-ui-built/components/style.css';
 
+export {
+  ArchiveShowcase,
+  type ArchiveShowcaseProps,
+  type ArchiveFrameStats,
+} from './archive-showcase';
 export { Button, type ButtonProps } from './button';
 export { Checkbox, type CheckboxProps } from './checkbox';
 export { EmptyState, type EmptyStateProps } from './empty-state';

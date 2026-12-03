@@ -1,0 +1,112 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DETAIL_DOM_HEIGHT, DETAIL_DOM_WIDTH } from './archive/detail-card-projection';
+import { ArchiveShowcase } from './archive-showcase';
+
+const draw = vi.hoisted(() => vi.fn());
+
+vi.mock('three', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('three')>()),
+  WebGLRenderer: class {
+    render = draw;
+    setPixelRatio() {}
+    setSize() {}
+    dispose() {}
+  },
+}));
+
+let runFrame: FrameRequestCallback;
+
+beforeEach(() => {
+  draw.mockClear();
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    runFrame = callback;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(256);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(256);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function readProjectedMatrix(reading: HTMLElement) {
+  return reading.style.getPropertyValue('--archive-reading-transform') || reading.style.transform;
+}
+
+describe('档案单卡组件', () => {
+  it('WebGL 上下文丢失时保留档案文字并在恢复后重新贴合', () => {
+    const { container } = render(
+      <ArchiveShowcase title="公开档案" description="仍可阅读的正文" rotation={0} zoom={1} />,
+    );
+    const canvas = container.querySelector('canvas')!;
+    const reading = container.querySelector('article')!;
+    act(() => runFrame(0));
+    const firstProjection = readProjectedMatrix(reading);
+    expect(firstProjection).toMatch(/^matrix3d\(/);
+
+    const event = new Event('webglcontextlost', { cancelable: true });
+    fireEvent(canvas, event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(screen.getByRole('status')).toHaveTextContent('已显示档案内容');
+    expect(screen.getByText('仍可阅读的正文')).toBeVisible();
+    expect(readProjectedMatrix(reading)).toBe('');
+    act(() => runFrame(16));
+    expect(draw).toHaveBeenCalledTimes(1);
+
+    fireEvent(canvas, new Event('webglcontextrestored'));
+    act(() => runFrame(32));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(readProjectedMatrix(reading)).toBe(firstProjection);
+    expect(draw).toHaveBeenCalledTimes(2);
+  });
+
+  it('窄容器下正面最大缩放时卡面完整且静止帧复用', () => {
+    const title = '公开档案';
+    const description = '档案正文';
+    const { container, rerender } = render(
+      <ArchiveShowcase title={title} description={description} rotation={0} zoom={1.15} />,
+    );
+    const reading = container.querySelector('article')!;
+    for (const [index, rotation] of [0, -20, 20, -50, 50].entries()) {
+      if (index > 0) {
+        rerender(
+          <ArchiveShowcase
+            title={title}
+            description={description}
+            rotation={rotation}
+            zoom={1.15}
+          />,
+        );
+      }
+      act(() => runFrame(index * 32));
+      const m = readProjectedMatrix(reading).slice('matrix3d('.length, -1).split(', ').map(Number);
+
+      for (const x of [0, DETAIL_DOM_WIDTH]) {
+        for (const y of [0, DETAIL_DOM_HEIGHT]) {
+          const denominator = m[3] * x + m[7] * y + m[15];
+          const bounds = [
+            (m[0] * x + m[4] * y + m[12]) / denominator,
+            (m[1] * x + m[5] * y + m[13]) / denominator,
+          ];
+          for (const coordinate of bounds) {
+            expect(coordinate).toBeGreaterThanOrEqual(0);
+            expect(coordinate).toBeLessThanOrEqual(256);
+          }
+        }
+      }
+      act(() => runFrame(index * 32 + 16));
+      expect(draw).toHaveBeenCalledTimes(index + 1);
+    }
+  });
+});
