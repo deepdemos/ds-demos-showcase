@@ -1,6 +1,13 @@
 import '@jetbrains/ring-ui-built/components/style.css';
 
 export {
+  ArchiveBrowser,
+  type ArchiveBrowserProps,
+  type ArchiveBrowseRecord,
+  type ArchiveBrowseSort,
+} from './archive-browser';
+
+export {
   ArchiveShowcase,
   type ArchiveShowcaseProps,
   type ArchiveFrameStats,
