@@ -16,9 +16,13 @@ export function HomePage() {
   const featured = useQuery({
     queryKey: ['home-featured'],
     queryFn: async (): Promise<PublicFeaturedList> => {
-      const response = await listFeaturedDemos();
-      if (response.status !== 200) throw new Error('精选加载失败（' + response.status + '）');
-      return response.data;
+      try {
+        const response = await listFeaturedDemos();
+        if (response.status === 200) return response.data;
+      } catch {
+        // CUR-007：精选加载失败或返回非 JSON 时静默降级为隐藏该区块，不影响首页使用。
+      }
+      return { items: [] };
     },
   });
   const latest = useQuery({
@@ -63,7 +67,7 @@ export function HomePage() {
         <PageSection title="精选作品" description="管理员推荐作品；第一位为主展示位。">
           <ol className="grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
             {featured.data.items.map((item) => (
-              <li key={item.demo.slug}>
+              <li key={item.demo.slug} className="flex flex-col">
                 <p className="mb-1 text-xs font-medium text-gray-600">
                   {item.featuredOrder === 1 ? '主推精选' : '精选'}
                 </p>

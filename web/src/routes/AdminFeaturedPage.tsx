@@ -3,11 +3,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import { listAdminFeatured, listDemos, replaceAdminFeatured, type AdminFeaturedList } from '@/api';
 import { Page, PageSection } from '@/components/layout/page';
-import { Button, EmptyState, ErrorState, Input, Skeleton } from '@/components/ui';
+import { Button, EmptyState, ErrorState, Input, Pagination, Skeleton } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
 
 /** 精选池单批允许保存的上限，与 OpenAPI `maxItems: 50` 对齐。 */
 const FEATURED_MAX = 50;
+const CANDIDATE_PAGE_SIZE = 20;
+const SEARCH_MAX_LENGTH = 100;
+const SLUG_MAX_LENGTH = 128;
 
 interface DraftFeaturedItem {
   slug: string;
@@ -15,11 +18,20 @@ interface DraftFeaturedItem {
   channel?: string;
 }
 
+class FeaturedApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 function sameOrder(a: readonly DraftFeaturedItem[], b: readonly DraftFeaturedItem[]): boolean {
   return a.length === b.length && a.every((item, index) => item.slug === b[index]?.slug);
 }
 
-function errorMessageFromResponse(status: number, data: unknown, fallback: string): string {
+function messageFromBody(status: number, data: unknown, fallback: string): string {
   if (status === 401) return '登录已过期，请重新登录';
   if (status === 403) return '没有精选管理权限';
   if (status >= 500) return '服务暂时不可用，请稍后重试';
@@ -27,6 +39,11 @@ function errorMessageFromResponse(status: number, data: unknown, fallback: strin
     const msg = (data as { message?: unknown }).message;
     if (typeof msg === 'string' && msg.trim() !== '') return msg;
   }
+  return fallback;
+}
+
+function toSafeErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof FeaturedApiError) return error.message;
   return fallback;
 }
 
@@ -38,23 +55,27 @@ export function AdminFeaturedPage() {
   const { me, isLoading } = useAuth();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<DraftFeaturedItem[] | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [manualError, setManualError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [candidatePage, setCandidatePage] = useState(1);
   const [manualSlug, setManualSlug] = useState('');
 
   const featured = useQuery({
     queryKey: ['admin', 'featured'],
-    queryFn: async () => {
-      const response = await listAdminFeatured();
+    queryFn: async (): Promise<AdminFeaturedList> => {
+      let response: Awaited<ReturnType<typeof listAdminFeatured>>;
+      try {
+        response = await listAdminFeatured();
+      } catch {
+        throw new FeaturedApiError(0, '网络异常或服务响应无法解析，请稍后重试');
+      }
       if (response.status !== 200) {
-        throw new Error(
-          errorMessageFromResponse(
-            response.status,
-            response.data,
-            `精选列表加载失败（${response.status}）`,
-          ),
+        throw new FeaturedApiError(
+          response.status,
+          messageFromBody(response.status, response.data, `精选列表加载失败（${response.status}）`),
         );
       }
       return response.data;
@@ -63,16 +84,26 @@ export function AdminFeaturedPage() {
   });
 
   const candidates = useQuery({
-    queryKey: ['admin', 'featured', 'candidates', searchQuery],
+    queryKey: ['admin', 'featured', 'candidates', searchQuery, candidatePage],
     queryFn: async () => {
-      const response = await listDemos({
-        q: searchQuery || undefined,
-        sort: 'latest',
-        page: 1,
-        pageSize: 20,
-      });
+      let response: Awaited<ReturnType<typeof listDemos>>;
+      try {
+        response = await listDemos({
+          q: searchQuery || undefined,
+          sort: 'latest',
+          page: candidatePage,
+          pageSize: CANDIDATE_PAGE_SIZE,
+        });
+      } catch {
+        throw new FeaturedApiError(0, '网络异常或服务暂时不可用，请稍后重试');
+      }
       if (response.status !== 200) {
-        throw new Error(`候选作品加载失败（${response.status}）`);
+        throw new FeaturedApiError(
+          response.status,
+          response.status === 400
+            ? messageFromBody(response.status, response.data, '搜索关键词过长或格式不合法')
+            : messageFromBody(response.status, response.data, '候选作品暂时加载失败，请稍后重试'),
+        );
       }
       return response.data;
     },
@@ -95,29 +126,36 @@ export function AdminFeaturedPage() {
 
   const save = useMutation({
     mutationFn: async (slugs: string[]): Promise<AdminFeaturedList> => {
-      const response = await replaceAdminFeatured({ slugs });
+      let response: Awaited<ReturnType<typeof replaceAdminFeatured>>;
+      try {
+        response = await replaceAdminFeatured({ slugs });
+      } catch {
+        throw new FeaturedApiError(0, '网络异常或服务响应无法解析，请稍后重试');
+      }
       if (response.status !== 200) {
-        throw new Error(
-          errorMessageFromResponse(
-            response.status,
-            response.data,
-            `保存精选失败（${response.status}）`,
-          ),
+        throw new FeaturedApiError(
+          response.status,
+          messageFromBody(response.status, response.data, `保存精选失败（${response.status}）`),
         );
       }
       return response.data;
     },
+    onMutate: () => {
+      setSaveError(null);
+      setManualError(null);
+      setSavedNotice(false);
+    },
     onSuccess: (data) => {
       setDraft(null);
-      setActionError(null);
+      setSaveError(null);
+      setManualError(null);
       setSavedNotice(true);
       queryClient.setQueryData(['admin', 'featured'], data);
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'featured'] });
       void queryClient.invalidateQueries({ queryKey: ['home-featured'] });
     },
     onError: (err) => {
       setSavedNotice(false);
-      setActionError(err instanceof Error ? err.message : '保存精选失败');
+      setSaveError(toSafeErrorMessage(err, '保存精选失败，请稍后重试'));
     },
   });
 
@@ -125,9 +163,14 @@ export function AdminFeaturedPage() {
   if (me === null) return <Navigate to="/login?return_to=/admin/featured" replace />;
 
   function updateDraft(updater: (current: DraftFeaturedItem[]) => DraftFeaturedItem[]) {
-    setActionError(null);
+    setSaveError(null);
+    setManualError(null);
     setSavedNotice(false);
-    setDraft((prev) => updater([...(prev ?? serverItems)]));
+    setDraft((prev) => {
+      const next = updater([...(prev ?? serverItems)]);
+      // 一旦手动改回与服务端完全一致的顺序，立即释放本地草稿，避免后续后台刷新被旧快照锁住。
+      return sameOrder(next, serverItems) ? null : next;
+    });
   }
 
   function moveTo(fromIndex: number, toIndex: number) {
@@ -144,18 +187,23 @@ export function AdminFeaturedPage() {
     updateDraft((next) => next.filter((_, i) => i !== index));
   }
 
-  function addItem(candidate: DraftFeaturedItem): boolean {
+  function addItem(candidate: DraftFeaturedItem, source: 'picker' | 'manual'): boolean {
     const slug = candidate.slug.trim();
+    const setErr = source === 'manual' ? setManualError : setSaveError;
+    setSavedNotice(false);
+    setSaveError(null);
+    setManualError(null);
+
     if (!slug) {
-      setActionError('请输入作品 slug。');
+      setErr('请输入作品 slug。');
       return false;
     }
     if (items.some((entry) => entry.slug === slug)) {
-      setActionError('该作品已在精选列表中。');
+      setErr('该作品已在精选列表中。');
       return false;
     }
     if (items.length >= FEATURED_MAX) {
-      setActionError(`精选池最多只能保留 ${FEATURED_MAX} 件作品。`);
+      setErr(`精选池最多只能保留 ${FEATURED_MAX} 件作品。`);
       return false;
     }
     updateDraft((next) => [...next, { ...candidate, slug }]);
@@ -164,17 +212,22 @@ export function AdminFeaturedPage() {
 
   function onSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setCandidatePage(1);
     setSearchQuery(searchInput.trim());
   }
 
   function onManualSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (addItem({ slug: manualSlug, title: null })) {
+    if (addItem({ slug: manualSlug, title: null }, 'manual')) {
       setManualSlug('');
     }
   }
 
+  const featuredErrorStatus =
+    featured.error instanceof FeaturedApiError ? featured.error.status : 0;
   const candidateItems = candidates.data?.items ?? [];
+  const candidateTotal = candidates.data?.total ?? 0;
+  const candidatePageCount = Math.ceil(candidateTotal / CANDIDATE_PAGE_SIZE);
   const featuredSlugSet = new Set(items.map((item) => item.slug));
 
   return (
@@ -198,12 +251,36 @@ export function AdminFeaturedPage() {
 
       {featured.isError ? (
         <div className="mt-4">
-          <ErrorState
-            title="精选列表加载失败"
-            description={featured.error instanceof Error ? featured.error.message : '请稍后重试。'}
-            onRetry={() => void featured.refetch()}
-            retrying={featured.isFetching}
-          />
+          {featuredErrorStatus === 401 ? (
+            <div className="space-y-1 text-center">
+              <ErrorState
+                title="登录已过期"
+                description="重新登录后即可继续管理精选。"
+                onRetry={() => void featured.refetch()}
+                retrying={featured.isFetching}
+              />
+              <Link
+                to="/login?return_to=/admin/featured"
+                className="text-sm text-neutral-600 underline hover:text-neutral-900"
+              >
+                去登录
+              </Link>
+            </div>
+          ) : featuredErrorStatus === 403 ? (
+            <ErrorState
+              title="没有精选管理权限"
+              description="需要 demo.featured 权限才能维护首页精选。"
+              onRetry={() => void featured.refetch()}
+              retrying={featured.isFetching}
+            />
+          ) : (
+            <ErrorState
+              title="精选列表加载失败"
+              description={toSafeErrorMessage(featured.error, '服务暂时不可用，请稍后重试。')}
+              onRetry={() => void featured.refetch()}
+              retrying={featured.isFetching}
+            />
+          )}
         </div>
       ) : null}
 
@@ -220,7 +297,8 @@ export function AdminFeaturedPage() {
                     disabled={save.isPending}
                     onClick={() => {
                       setDraft(null);
-                      setActionError(null);
+                      setSaveError(null);
+                      setManualError(null);
                       setSavedNotice(false);
                     }}
                   >
@@ -244,9 +322,9 @@ export function AdminFeaturedPage() {
               </p>
             ) : null}
 
-            {actionError ? (
+            {saveError ? (
               <p role="alert" className="mb-3 text-sm text-red-600">
-                {actionError}
+                {saveError}
               </p>
             ) : null}
 
@@ -263,56 +341,63 @@ export function AdminFeaturedPage() {
               />
             ) : (
               <ol className="list-none space-y-2 p-0">
-                {items.map((item, index) => (
-                  <li
-                    key={item.slug}
-                    className="flex flex-col gap-3 rounded-lg border border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <p className="m-0 text-xs text-gray-500">
-                        第 {index + 1} 位{index === 0 ? ' · 主展示位' : ''}
-                        {item.channel ? ` · 渠道 ${item.channel}` : ''}
-                      </p>
-                      <p className="m-0 mt-1 font-medium">
-                        <Link className="underline" to={'/demos/' + item.slug}>
-                          {item.title || item.slug}
-                        </Link>
-                      </p>
-                      <p className="m-0 mt-0.5 font-mono text-xs text-gray-500">{item.slug}</p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        disabled={index === 0 || save.isPending}
-                        onClick={() => moveTo(index, 0)}
-                      >
-                        设为主展示位
-                      </Button>
-                      <Button
-                        type="button"
-                        disabled={index === 0 || save.isPending}
-                        onClick={() => moveTo(index, index - 1)}
-                      >
-                        上移
-                      </Button>
-                      <Button
-                        type="button"
-                        disabled={index === items.length - 1 || save.isPending}
-                        onClick={() => moveTo(index, index + 1)}
-                      >
-                        下移
-                      </Button>
-                      <Button
-                        type="button"
-                        danger
-                        disabled={save.isPending}
-                        onClick={() => removeAt(index)}
-                      >
-                        移除
-                      </Button>
-                    </div>
-                  </li>
-                ))}
+                {items.map((item, index) => {
+                  const label = item.title || item.slug;
+                  return (
+                    <li
+                      key={item.slug}
+                      className="flex flex-col gap-3 rounded-lg border border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <p className="m-0 text-xs text-gray-500">
+                          第 {index + 1} 位{index === 0 ? ' · 主展示位' : ''}
+                          {item.channel ? ` · 渠道 ${item.channel}` : ''}
+                        </p>
+                        <p className="m-0 mt-1 font-medium">
+                          <Link className="underline" to={'/demos/' + item.slug}>
+                            {label}
+                          </Link>
+                        </p>
+                        <p className="m-0 mt-0.5 font-mono text-xs text-gray-500">{item.slug}</p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          aria-label={`设为主展示位：${label}`}
+                          disabled={index === 0 || save.isPending}
+                          onClick={() => moveTo(index, 0)}
+                        >
+                          设为主展示位
+                        </Button>
+                        <Button
+                          type="button"
+                          aria-label={`上移：${label}`}
+                          disabled={index === 0 || save.isPending}
+                          onClick={() => moveTo(index, index - 1)}
+                        >
+                          上移
+                        </Button>
+                        <Button
+                          type="button"
+                          aria-label={`下移：${label}`}
+                          disabled={index === items.length - 1 || save.isPending}
+                          onClick={() => moveTo(index, index + 1)}
+                        >
+                          下移
+                        </Button>
+                        <Button
+                          type="button"
+                          danger
+                          aria-label={`移除：${label}`}
+                          disabled={save.isPending}
+                          onClick={() => removeAt(index)}
+                        >
+                          移除
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ol>
             )}
           </PageSection>
@@ -327,6 +412,7 @@ export function AdminFeaturedPage() {
                   <span className="text-gray-600">搜索已上架作品</span>
                   <Input
                     fullWidth
+                    maxLength={SEARCH_MAX_LENGTH}
                     placeholder="输入标题或简介关键词"
                     value={searchInput}
                     onChange={(event) => setSearchInput(event.target.value)}
@@ -339,6 +425,7 @@ export function AdminFeaturedPage() {
                     onClick={() => {
                       setSearchInput('');
                       setSearchQuery('');
+                      setCandidatePage(1);
                     }}
                   >
                     清空条件
@@ -350,6 +437,7 @@ export function AdminFeaturedPage() {
                 <label className="flex flex-col gap-1 text-sm">
                   <span className="text-gray-600">按 slug 加入</span>
                   <Input
+                    maxLength={SLUG_MAX_LENGTH}
                     placeholder="输入作品 slug"
                     value={manualSlug}
                     onChange={(event) => setManualSlug(event.target.value)}
@@ -361,6 +449,12 @@ export function AdminFeaturedPage() {
               </form>
             </div>
 
+            {manualError ? (
+              <p role="alert" className="mt-2 text-sm text-red-600">
+                {manualError}
+              </p>
+            ) : null}
+
             {candidates.isPending ? (
               <div className="mt-4">
                 <Skeleton lines={3} />
@@ -371,7 +465,7 @@ export function AdminFeaturedPage() {
               <div className="mt-4">
                 <ErrorState
                   title="候选作品加载失败"
-                  description="请稍后重试。"
+                  description={toSafeErrorMessage(candidates.error, '请稍后重试。')}
                   onRetry={() => void candidates.refetch()}
                   retrying={candidates.isFetching}
                 />
@@ -388,33 +482,48 @@ export function AdminFeaturedPage() {
             ) : null}
 
             {candidateItems.length > 0 ? (
-              <ul className="mt-4 list-none space-y-2 p-0">
-                {candidateItems.map((demo) => {
-                  const inPool = featuredSlugSet.has(demo.slug);
-                  return (
-                    <li
-                      key={demo.slug}
-                      className="flex flex-col gap-2 rounded-lg border border-gray-200 p-3 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0">
-                        <p className="m-0 text-sm font-medium">
-                          <Link className="underline" to={'/demos/' + demo.slug}>
-                            {demo.title || demo.slug}
-                          </Link>
-                        </p>
-                        <p className="m-0 font-mono text-xs text-gray-500">{demo.slug}</p>
-                      </div>
-                      <Button
-                        type="button"
-                        disabled={inPool || save.isPending || items.length >= FEATURED_MAX}
-                        onClick={() => addItem({ slug: demo.slug, title: demo.title ?? null })}
+              <>
+                <p className="mt-4 text-xs text-gray-500">
+                  共 {candidateTotal} 件已上架作品（每页 {CANDIDATE_PAGE_SIZE} 件）
+                </p>
+                <ul className="mt-2 list-none space-y-2 p-0">
+                  {candidateItems.map((demo) => {
+                    const inPool = featuredSlugSet.has(demo.slug);
+                    const label = demo.title || demo.slug;
+                    return (
+                      <li
+                        key={demo.slug}
+                        className="flex flex-col gap-2 rounded-lg border border-gray-200 p-3 sm:flex-row sm:items-center sm:justify-between"
                       >
-                        {inPool ? '已在精选中' : '加入精选'}
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
+                        <div className="min-w-0">
+                          <p className="m-0 text-sm font-medium">
+                            <Link className="underline" to={'/demos/' + demo.slug}>
+                              {label}
+                            </Link>
+                          </p>
+                          <p className="m-0 font-mono text-xs text-gray-500">{demo.slug}</p>
+                        </div>
+                        <Button
+                          type="button"
+                          aria-label={inPool ? `已在精选中：${label}` : `加入精选：${label}`}
+                          disabled={inPool || save.isPending || items.length >= FEATURED_MAX}
+                          onClick={() =>
+                            addItem({ slug: demo.slug, title: demo.title ?? null }, 'picker')
+                          }
+                        >
+                          {inPool ? '已在精选中' : '加入精选'}
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <Pagination
+                  page={candidatePage}
+                  pageCount={candidatePageCount}
+                  onPageChange={(next) => setCandidatePage(next)}
+                  disabled={candidates.isFetching}
+                />
+              </>
             ) : null}
           </PageSection>
         </>

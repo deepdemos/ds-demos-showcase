@@ -97,13 +97,31 @@ describe('HomePage', () => {
     expect(container.textContent).not.toContain('只读');
   });
 
-  test('CUR-007：无精选作品或加载失败时隐藏精选区块，首页核心入口仍正常', async () => {
+  test('CUR-007：无精选作品时隐藏精选区块，首页核心入口仍正常', async () => {
     auth.me = null;
     renderHome();
 
     expect(await screen.findByText('还没有公开作品。')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '精选作品' })).toBeNull();
     expect(screen.getByRole('link', { name: /浏览作品库/ })).toBeInTheDocument();
+  });
+
+  test('CUR-007：精选接口返回 503 或抛 SyntaxError 时静默隐藏精选区块且不泄露报错', async () => {
+    auth.me = null;
+    vi.mocked(listFeaturedDemos).mockResolvedValueOnce({
+      status: 503,
+      data: { message: 'unavailable' },
+    } as never);
+    const first = renderHome();
+    expect(await screen.findByText('还没有公开作品。')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '精选作品' })).toBeNull();
+    first.unmount();
+
+    vi.mocked(listFeaturedDemos).mockRejectedValueOnce(new SyntaxError('Unexpected token <'));
+    const second = renderHome();
+    expect(await screen.findByText('还没有公开作品。')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '精选作品' })).toBeNull();
+    expect(second.container.textContent).not.toContain('Unexpected token');
   });
 
   test('CUR-002 / CUR-003：展示精选作品区块，区分唯一主推位与普通精选且保留顺序', async () => {
