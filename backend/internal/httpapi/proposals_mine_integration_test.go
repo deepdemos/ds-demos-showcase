@@ -84,7 +84,7 @@ func TestIntegrationGetMyProposalFollowsRejectNotification(t *testing.T) {
 	if proposal.ReviewedAt == nil {
 		t.Fatal("reviewedAt 为空，想要裁决时间")
 	}
-	if proposal.Payload == nil || (*proposal.Payload)["name"] != "提案入口模型" {
+	if proposal.Payload["name"] != "提案入口模型" {
 		t.Fatalf("payload = %v，想要带模型名的原文", proposal.Payload)
 	}
 
@@ -110,6 +110,19 @@ SELECT d.slug FROM proposal_refs pr
 		if _, ok := raw[field]; ok {
 			t.Fatalf("提交人视角的响应带了内部字段 %q：%s", field, mine.Body.String())
 		}
+	}
+
+	// 契约承诺 payload 总是对象。库里的 CHECK 允许未擦除的行 payload 为 NULL（数据异常），
+	// 这时也不能把它读成 null。
+	if string(raw["payload"]) == "null" {
+		t.Fatalf("payload = null，想要 JSON 对象：%s", mine.Body.String())
+	}
+	if _, err := pool.Exec(context.Background(),
+		`UPDATE proposals SET payload = NULL WHERE id = $1`, proposalID); err != nil {
+		t.Fatalf("清空 payload 失败: %v", err)
+	}
+	if body := decodeMyProposal(t, getMyProposal(t, h, authorSID, id)).Payload; body == nil || len(body) != 0 {
+		t.Fatalf("库里 payload 为空时读到 %+v，想要空对象", body)
 	}
 }
 

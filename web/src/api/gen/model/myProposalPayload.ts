@@ -33,7 +33,8 @@
  */
 
 /**
- * 提案内容原文；擦除后为 null
- * @nullable
+ * 提案内容原文；形状随 kind 而定。
+ * **总是对象**：已擦除的提案在本端点整个读不到（404），不会出现「擦除后为 null」那种形态；
+ * 库里 payload 为空时返回 `{}`。
  */
-export type MyProposalPayload = { [key: string]: unknown } | null;
+export type MyProposalPayload = { [key: string]: unknown };

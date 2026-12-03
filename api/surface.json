@@ -2079,7 +2079,7 @@
       },
       "payload": {
         "type": "map[string]interface{}",
-        "optional": true
+        "optional": false
       },
       "rejectReason": {
         "type": "string",

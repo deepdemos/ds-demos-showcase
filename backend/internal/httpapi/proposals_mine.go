@@ -61,12 +61,14 @@ func (h *Handler) GetMyProposal(w http.ResponseWriter, r *http.Request, id int) 
 // 刻意不带 createdBy / reviewedBy（内部用户 id）与 source / confidence（机器来源）：
 // 作者页用不上它们，少给就少一层可被拿去对照的信息。
 func myProposal(row store.GetProposalByIDRow) api.MyProposal {
+	// 契约承诺 payload 总是对象：proposalPayloadMap 对空值与非法 JSON 都给 `{}`；能让它返回 nil 的
+	// 只有 JSON 字面量 null，而 ck_proposals_payload 把那种值挡在库外。
 	payload := proposalPayloadMap(row.Payload)
 	out := api.MyProposal{
 		Id:         int(row.ID),
 		Kind:       row.Kind,
 		Status:     api.MyProposalStatus(row.Status),
-		Payload:    &payload,
+		Payload:    payload,
 		SourceDemo: proposalSourceDemo(row.SourceDemoSlug, row.SourceDemoTitle),
 		CreatedAt:  row.CreatedAt.Time,
 		UpdatedAt:  row.UpdatedAt.Time,

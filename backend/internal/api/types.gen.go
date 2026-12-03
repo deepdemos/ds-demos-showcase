@@ -2079,8 +2079,10 @@ type MyProposal struct {
 	// Kind 提案 kind；取值由 proposals 的 CHECK 定义，不在契约里复制一份
 	Kind string `json:"kind"`
 
-	// Payload 提案内容原文；擦除后为 null
-	Payload *map[string]interface{} `json:"payload"`
+	// Payload 提案内容原文；形状随 kind 而定。
+	// **总是对象**：已擦除的提案在本端点整个读不到（404），不会出现「擦除后为 null」那种形态；
+	// 库里 payload 为空时返回 `{}`。
+	Payload map[string]interface{} `json:"payload"`
 
 	// RejectReason 驳回理由；只有被驳回时有值
 	RejectReason *string    `json:"rejectReason"`
