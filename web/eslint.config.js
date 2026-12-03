@@ -34,6 +34,10 @@ export default tseslint.config(
               ],
               message: '页面只能从 @/components/ui 使用控件；Ring UI 只能在控件库内导入。',
             },
+            {
+              regex: '^(?:three(?:/|$)|(?:.*?/)?ui/archive(?:/|$))',
+              message: '档案渲染由控件库封装，页面和业务代码请使用 @/components/ui 的公开入口。',
+            },
           ],
         },
       ],
