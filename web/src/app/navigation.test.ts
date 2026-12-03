@@ -98,6 +98,11 @@ describe('导航派生', () => {
     const modelCreate = adminNav(me(['model.create']));
     expect(hasAdminAccess(me(['model.create']))).toBe(true);
     expect(modelCreate.map((item) => item.to)).toEqual(['/admin/models']);
+
+    const featured = adminNav(me(['demo.featured']));
+    expect(hasAdminAccess(me(['demo.featured']))).toBe(true);
+    expect(featured.map((item) => item.to)).toEqual(['/admin/featured']);
+    expect(featured[0]?.group).toBe('内容');
   });
 
   test('admin 角色看到全部管理入口', () => {
@@ -107,6 +112,7 @@ describe('导航派生', () => {
       '提案',
       '申诉',
       '模型导入',
+      '精选',
     ]);
   });
 
