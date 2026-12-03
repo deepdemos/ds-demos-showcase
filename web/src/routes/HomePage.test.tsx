@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { listDemos } from '@/api';
+import { listDemos, listFeaturedDemos } from '@/api';
 import { HomePage } from './HomePage';
 
-vi.mock('@/api', () => ({ listDemos: vi.fn() }));
+vi.mock('@/api', () => ({ listDemos: vi.fn(), listFeaturedDemos: vi.fn() }));
 
 const auth = vi.hoisted(() => ({
   me: null as null | { sub: string; username: string; displayName: string },
@@ -36,6 +36,10 @@ beforeEach(() => {
   vi.mocked(listDemos).mockResolvedValue({
     status: 200,
     data: { items: [], page: 1, pageSize: 3, total: 0 },
+  } as never);
+  vi.mocked(listFeaturedDemos).mockResolvedValue({
+    status: 200,
+    data: { items: [] },
   } as never);
 });
 
@@ -91,5 +95,76 @@ describe('HomePage', () => {
     const { container } = renderHome();
 
     expect(container.textContent).not.toContain('只读');
+  });
+
+  test('CUR-007：无精选作品时隐藏精选区块，首页核心入口仍正常', async () => {
+    auth.me = null;
+    renderHome();
+
+    expect(await screen.findByText('还没有公开作品。')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '精选作品' })).toBeNull();
+    expect(screen.getByRole('link', { name: /浏览作品库/ })).toBeInTheDocument();
+  });
+
+  test('CUR-007：精选接口返回 503 或抛 SyntaxError 时静默隐藏精选区块且不泄露报错', async () => {
+    auth.me = null;
+    vi.mocked(listFeaturedDemos).mockResolvedValueOnce({
+      status: 503,
+      data: { message: 'unavailable' },
+    } as never);
+    const first = renderHome();
+    expect(await screen.findByText('还没有公开作品。')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '精选作品' })).toBeNull();
+    first.unmount();
+
+    vi.mocked(listFeaturedDemos).mockRejectedValueOnce(new SyntaxError('Unexpected token <'));
+    const second = renderHome();
+    expect(await screen.findByText('还没有公开作品。')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '精选作品' })).toBeNull();
+    expect(second.container.textContent).not.toContain('Unexpected token');
+  });
+
+  test('CUR-002 / CUR-003：展示精选作品区块，区分唯一主推位与普通精选且保留顺序', async () => {
+    auth.me = null;
+    vi.mocked(listFeaturedDemos).mockResolvedValue({
+      status: 200,
+      data: {
+        items: [
+          {
+            featuredOrder: 1,
+            channel: 'deep',
+            demo: {
+              slug: 'hero-demo',
+              title: '主推作品',
+              coverUrl: null,
+              createdAt: '2026-01-02T00:00:00Z',
+              matchedIn: 'title',
+            },
+          },
+          {
+            featuredOrder: 2,
+            channel: 'deep',
+            demo: {
+              slug: 'second-demo',
+              title: '第二精选',
+              coverUrl: null,
+              createdAt: '2026-01-01T00:00:00Z',
+              matchedIn: 'title',
+            },
+          },
+        ],
+      },
+    } as never);
+
+    renderHome();
+
+    expect(await screen.findByRole('heading', { name: '精选作品' })).toBeInTheDocument();
+    expect(screen.getAllByText('主推精选')).toHaveLength(1);
+    expect(screen.getAllByText('精选')).toHaveLength(1);
+    const links = screen.getAllByRole('link', { name: /主推作品|第二精选/ });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/demos/hero-demo',
+      '/demos/second-demo',
+    ]);
   });
 });
