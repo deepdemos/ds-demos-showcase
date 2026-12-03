@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
@@ -161,11 +163,9 @@ func (h *Handler) UpdateMyHistorySettings(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, api.InvalidParam, "缺少 enabled")
 		return
 	}
-	if err := h.queries.SetUserHistoryEnabled(ctx, store.SetUserHistoryEnabledParams{
-		AccountID: account.ID,
-		Enabled:   *body.Enabled,
-	}); err != nil {
-		unavailable(w, err)
+	if !h.savePreferences(w, ctx, account.ID, map[string]json.RawMessage{
+		"history.record": json.RawMessage(strconv.FormatBool(*body.Enabled)),
+	}) {
 		return
 	}
 	writeJSON(w, http.StatusOK, api.AccountHistorySettings{Enabled: *body.Enabled})
