@@ -167,8 +167,9 @@ describe('SubmitPage', () => {
     fireEvent.change(screen.getByLabelText('标题'), { target: { value: '我的作品' } });
     pickFile();
 
-    const box = await screen.findByLabelText('小游戏');
-    fireEvent.click(box);
+    fireEvent.click(await screen.findByRole('button', { name: '展开 形态' }));
+    fireEvent.click(screen.getByLabelText('小游戏'));
+    fireEvent.click(screen.getByRole('button', { name: '展开 技术' }));
     fireEvent.click(screen.getByLabelText('3D建模'));
 
     fireEvent.click(screen.getByRole('button', { name: '提交投稿' }));
