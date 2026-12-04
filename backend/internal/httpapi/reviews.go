@@ -63,7 +63,9 @@ func (h *Handler) writeReviewError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, identity.ErrUnauthorized):
 		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
-	case errors.Is(err, errForbidden):
+	case errors.Is(err, identity.ErrAccountBanned):
+		writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
+	case errors.Is(err, identity.ErrForbidden), errors.Is(err, errForbidden):
 		// 403 不解释「缺哪个权限」——那等于把权限模型念给不该知道的人听。
 		writeError(w, http.StatusForbidden, api.Forbidden, "没有审核权限")
 	case errors.Is(err, demo.ErrNotFound):
@@ -93,8 +95,7 @@ func (h *Handler) ListDemoReviewQueue(w http.ResponseWriter, r *http.Request, pa
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	if _, err := h.reviewer(ctx, r); err != nil {
-		h.writeReviewError(w, err)
+	if _, ok := h.requireActorPermission(ctx, w, r, demo.PermReview, "没有审核权限"); !ok {
 		return
 	}
 
@@ -158,11 +159,11 @@ func (h *Handler) ReviewDemo(w http.ResponseWriter, r *http.Request, slug string
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	actor, err := h.reviewer(ctx, r)
-	if err != nil {
-		h.writeReviewError(w, err)
+	authActor, ok := h.requireActorPermission(ctx, w, r, demo.PermReview, "没有审核权限")
+	if !ok {
 		return
 	}
+	actor := demoActorOf(authActor)
 
 	var body api.ReviewDecision
 	if err := decodeJSON(w, r, &body); err != nil {

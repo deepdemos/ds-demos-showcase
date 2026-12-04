@@ -60,11 +60,14 @@ func (h *Handler) ListFeaturedDemos(w http.ResponseWriter, r *http.Request) {
 
 // ListAdminFeatured 处理 `GET /api/v1/admin/featured`。
 func (h *Handler) ListAdminFeatured(w http.ResponseWriter, r *http.Request) {
+	if h.queries == nil {
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	if _, err := h.requireAnyPermission(ctx, r, "demo.featured"); err != nil {
-		h.writeFeaturedError(w, err)
+	if _, ok := h.requireActorPermission(ctx, w, r, demo.PermFeatured, "没有精选管理权限"); !ok {
 		return
 	}
 
@@ -89,7 +92,7 @@ func (h *Handler) ListAdminFeatured(w http.ResponseWriter, r *http.Request) {
 
 // ReplaceAdminFeatured 处理 `PUT /api/v1/admin/featured`。
 func (h *Handler) ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request) {
-	if h.demos == nil || h.queries == nil || h.identity == nil {
+	if h.demos == nil || h.queries == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 		return
 	}
@@ -97,11 +100,11 @@ func (h *Handler) ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	actor, err := h.requireAnyPermission(ctx, r, "demo.featured")
-	if err != nil {
-		h.writeFeaturedError(w, err)
+	authActor, ok := h.requireActorPermission(ctx, w, r, demo.PermFeatured, "没有精选管理权限")
+	if !ok {
 		return
 	}
+	actor := demoActorOf(authActor)
 
 	var body api.ReplaceFeaturedRequest
 	if err := decodeJSON(w, r, &body); err != nil {

@@ -84,11 +84,11 @@ func (h *Handler) PublishDemo(w http.ResponseWriter, r *http.Request, slug strin
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	actor, err := h.publisher(ctx, r)
-	if err != nil {
-		h.writePublishError(w, err)
+	authActor, ok := h.requireActorPermission(ctx, w, r, demo.PermPublish, "没有发布权限")
+	if !ok {
 		return
 	}
+	actor := demoActorOf(authActor)
 
 	var body api.PublishRequest
 	if err := decodeJSON(w, r, &body); err != nil {
