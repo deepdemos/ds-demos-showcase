@@ -1,15 +1,12 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -20,32 +17,6 @@ import (
 // 这三个端点原来用 `demo.publish`，与标准对象 §EN-1、治理域 §4.3 两处文档相反，
 // 而 `demo.curate` 当时全仓没有使用者 —— 改用它是把文档与代码收口，不是新授权：
 // 加渠道本身仍要求内容已审核、作品已有对外版本。
-
-// curator 是渠道链路上唯一的鉴权点。
-func (h *Handler) curator(ctx context.Context, r *http.Request) (demo.Actor, error) {
-	if h.identity == nil || h.queries == nil {
-		return demo.Actor{}, errNotWired
-	}
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
-	if err != nil {
-		return demo.Actor{}, err
-	}
-	ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{
-		Sub:           account.Sub,
-		PermissionKey: "demo.curate",
-	})
-	if err != nil {
-		return demo.Actor{}, err
-	}
-	if !ok {
-		return demo.Actor{}, errForbidden
-	}
-	return demo.Actor{
-		AccountID: account.ID,
-		UserID:    account.UserID,
-		Role:      account.Role,
-	}, nil
-}
 
 // AddDemoChannel 给作品追加一个渠道，或改某个渠道的可见性。
 func (h *Handler) AddDemoChannel(w http.ResponseWriter, r *http.Request, slug string) {
@@ -106,12 +77,6 @@ func (h *Handler) RemoveDemoChannel(w http.ResponseWriter, r *http.Request, slug
 // 「还没对外过」「内容没通过审核」「这是最后一个渠道」——同一个码，三种下一步。
 func writeChannelError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, identity.ErrUnauthorized):
-		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
-	case errors.Is(err, errForbidden):
-		writeError(w, http.StatusForbidden, api.Forbidden, "没有渠道策展权限")
-	case errors.Is(err, errNotWired):
-		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 	case errors.Is(err, demo.ErrInvalidInput),
 		errors.Is(err, demo.ErrInvalidVisibility),
 		errors.Is(err, demo.ErrInvalidChannel):

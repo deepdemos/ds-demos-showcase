@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/model"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
@@ -138,30 +137,6 @@ func (h *Handler) ImportBenchmarks(w http.ResponseWriter, r *http.Request) {
 
 	result.DryRun = dryRun
 	writeJSON(w, http.StatusOK, result)
-}
-
-// benchmarkImportActor 是鉴权点：登录 + `benchmark.import`。
-func (h *Handler) benchmarkImportActor(w http.ResponseWriter, r *http.Request) (demo.Actor, bool) {
-	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
-	defer cancel()
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
-	if err != nil {
-		h.writeIdentityError(w, err)
-		return demo.Actor{}, false
-	}
-	ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{
-		Sub:           account.Sub,
-		PermissionKey: "benchmark.import",
-	})
-	if err != nil {
-		unavailable(w, err)
-		return demo.Actor{}, false
-	}
-	if !ok {
-		writeError(w, http.StatusForbidden, api.Forbidden, "没有基准导入权限")
-		return demo.Actor{}, false
-	}
-	return demo.Actor{AccountID: account.ID, UserID: account.UserID, Role: account.Role}, true
 }
 
 const benchmarkImportTimeout = 60 * time.Second

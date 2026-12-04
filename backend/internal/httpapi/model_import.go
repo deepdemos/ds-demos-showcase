@@ -63,7 +63,7 @@ func modelErrorParts(err error) (int, api.ErrorCode, string) {
 		return http.StatusUnauthorized, api.Unauthorized, "请先登录"
 	case errors.Is(err, identity.ErrAccountBanned):
 		return http.StatusForbidden, api.Forbidden, messageOf(err)
-	case errors.Is(err, identity.ErrForbidden), errors.Is(err, errForbidden):
+	case errors.Is(err, identity.ErrForbidden):
 		return http.StatusForbidden, api.Forbidden, "没有模型导入权限"
 	case errors.Is(err, errCatalogItemMissing):
 		return http.StatusNotFound, api.NotFound, "目录里没有这条上游条目，先刷新目录"

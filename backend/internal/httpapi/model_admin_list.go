@@ -97,7 +97,7 @@ func (h *Handler) ListAdminModels(w http.ResponseWriter, r *http.Request, params
 			writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
 		case errors.Is(err, identity.ErrAccountBanned):
 			writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
-		case errors.Is(err, identity.ErrForbidden), errors.Is(err, errForbidden):
+		case errors.Is(err, identity.ErrForbidden):
 			writeError(w, http.StatusForbidden, api.Forbidden, "没有模型管理权限")
 		case errors.Is(err, errNotWired):
 			writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")

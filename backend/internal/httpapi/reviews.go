@@ -10,7 +10,6 @@ import (
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
 // 审核裁决的传输层。
@@ -26,37 +25,10 @@ import (
 // 401 是「你还没说你是谁」，403 是「我知道你是谁，但你不行」。
 // 混成一个值会让前端的处理逻辑变成猜谜：401 该跳登录页，403 该提示无权，
 // 而跳登录页之后仍然没权限，用户会在两个页面之间来回弹。
-func (h *Handler) reviewer(ctx context.Context, r *http.Request) (demo.Actor, error) {
-	if h.identity == nil || h.queries == nil {
-		return demo.Actor{}, errNotWired
-	}
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
-	if err != nil {
-		return demo.Actor{}, err
-	}
-	ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{
-		Sub:           account.Sub,
-		PermissionKey: "demo.review",
-	})
-	if err != nil {
-		return demo.Actor{}, err
-	}
-	if !ok {
-		return demo.Actor{}, errForbidden
-	}
-	return demo.Actor{
-		AccountID: account.ID,
-		UserID:    account.UserID,
-		Role:      account.Role,
-	}, nil
-}
 
-// errForbidden 与 errNotWired 是传输层自己的哨兵，不进领域包——
-// 领域层不需要知道「HTTP 状态码」这件事，也不需要知道「依赖没接线」。
-var (
-	errForbidden = errors.New("httpapi: 没有权限")
-	errNotWired  = errors.New("httpapi: 依赖未接线")
-)
+// errNotWired 是传输层自己的哨兵，不进领域包——
+// 领域层不需要知道「依赖没接线」。
+var errNotWired = errors.New("httpapi: 依赖未接线")
 
 // writeReviewError 把审核链路上的错误映射成状态码。
 func (h *Handler) writeReviewError(w http.ResponseWriter, err error) {
@@ -65,7 +37,7 @@ func (h *Handler) writeReviewError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
 	case errors.Is(err, identity.ErrAccountBanned):
 		writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
-	case errors.Is(err, identity.ErrForbidden), errors.Is(err, errForbidden):
+	case errors.Is(err, identity.ErrForbidden):
 		// 403 不解释「缺哪个权限」——那等于把权限模型念给不该知道的人听。
 		writeError(w, http.StatusForbidden, api.Forbidden, "没有审核权限")
 	case errors.Is(err, demo.ErrNotFound):
