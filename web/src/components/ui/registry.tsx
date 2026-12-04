@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react';
 import { ArchiveShowcaseDefaultDemo } from './archive-showcase.demo';
 import {
-  ArchiveShowcaseDefaultDemo,
   ArchiveBrowserDefaultDemo,
   ArchiveBrowserEmptyDemo,
   ArchiveBrowserFailureDemo,
   ArchiveBrowserInvalidDemo,
-} from './archive-showcase.demo';
+} from './archive-browser.demo';
 import {
   ButtonDangerDemo,
   ButtonDefaultDemo,
