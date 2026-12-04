@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { ArchiveShowcase, type ArchiveFrameStats } from './archive-showcase';
 import { Button } from './button';
+import { CASSETTE_URL } from './archive/cassette-model';
 
 export function ArchiveShowcaseDefaultDemo() {
   const [rotation, setRotation] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [stats, setStats] = useState<ArchiveFrameStats>();
+  const [failed, setFailed] = useState(false);
   return (
     <div className="flex flex-col gap-2">
       <ArchiveShowcase
@@ -14,6 +16,7 @@ export function ArchiveShowcaseDefaultDemo() {
         rotation={rotation}
         zoom={zoom}
         onFrameStats={setStats}
+        modelUrl={failed ? `${import.meta.env.BASE_URL}archive/missing.glb` : CASSETTE_URL}
       />
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => setRotation(0)}>正面</Button>
@@ -21,6 +24,9 @@ export function ArchiveShowcaseDefaultDemo() {
         <Button onClick={() => setRotation(50)}>向右旋转</Button>
         <Button onClick={() => setZoom(0.7)}>缩小</Button>
         <Button onClick={() => setZoom(1.15)}>放大</Button>
+        <Button onClick={() => setFailed((value) => !value)}>
+          {failed ? '重新加载模型' : '模拟模型失败'}
+        </Button>
       </div>
       {stats && (
         <output>

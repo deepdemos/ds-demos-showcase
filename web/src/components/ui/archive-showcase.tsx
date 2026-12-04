@@ -12,6 +12,7 @@ export interface ArchiveShowcaseProps {
   rotation: number;
   zoom: number;
   onFrameStats?: (stats: ArchiveFrameStats) => void;
+  modelUrl?: string;
 }
 
 export function ArchiveShowcase({
@@ -20,11 +21,13 @@ export function ArchiveShowcase({
   rotation,
   zoom,
   onFrameStats,
+  modelUrl,
 }: ArchiveShowcaseProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readingRef = useRef<HTMLElement>(null);
   const sceneRef = useRef<ArchiveScene | null>(null);
+  const poseRef = useRef({ rotation, zoom });
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -48,16 +51,16 @@ export function ArchiveShowcase({
       setUnavailable(true);
     };
 
-    // three 走动态 import：它只在组件真正挂载时才下载，首屏不为 3D 引擎付体积。
-    // 类型用 import type 取，编译后消失，不会把模块拉回同步依赖图。
+    // three 走动态 import：只有组件真正挂载时才下载 3D 引擎，首屏不为它付体积。
     let scene: ArchiveScene | null = null;
     let cancelled = false;
     void (async () => {
       try {
         const { createArchiveScene: createScene } = await import('./archive/scene');
         if (cancelled) return;
-        scene = createScene(viewport, canvas, publishProjection, showFallback);
+        scene = createScene(viewport, canvas, publishProjection, showFallback, modelUrl);
         sceneRef.current = scene;
+        scene.setPose(poseRef.current);
         scene.start();
       } catch {
         if (!cancelled) showFallback();
@@ -69,11 +72,12 @@ export function ArchiveShowcase({
       sceneRef.current = null;
       scene?.dispose();
     };
-  }, []);
+  }, [modelUrl]);
 
   useEffect(() => {
-    sceneRef.current?.setPose({ rotation, zoom });
-  }, [rotation, zoom]);
+    poseRef.current = { rotation, zoom };
+    sceneRef.current?.setPose(poseRef.current);
+  }, [rotation, zoom, modelUrl]);
 
   useEffect(() => {
     if (!onFrameStats || unavailable) return;
