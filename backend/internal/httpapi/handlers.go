@@ -64,9 +64,10 @@ type Pinger interface {
 type Handler struct {
 	pinger   Pinger
 	pool     *pgxpool.Pool     // 需要显式事务的写路径（申诉恢复）用它
-	queries  *store.Queries    // nil 表示未配置数据库
-	identity *identity.Service // nil 表示身份域未接线
-	mailer   mailer.Mailer     // nil 表示不投递（验证码请求仍然返回 204）
+	queries  *store.Queries       // nil 表示未配置数据库
+	identity *identity.Service    // nil 表示身份域未接线
+	authz    *identity.Authorizer // nil 表示鉴权未接线（受保护端点回 503）
+	mailer   mailer.Mailer        // nil 表示不投递（验证码请求仍然返回 204）
 	demos    *demo.Service     // nil 表示作品域未接线
 	models   *model.Service    // nil 表示模型域未接线
 
@@ -76,7 +77,11 @@ type Handler struct {
 
 // New 组装处理器。queries 可以为 nil（未配置数据库），此时业务端点返回 503。
 func New(pinger Pinger, queries *store.Queries, identitySvc *identity.Service, m mailer.Mailer, demos *demo.Service) *Handler {
-	h := &Handler{pinger: pinger, queries: queries, identity: identitySvc, mailer: m, demos: demos}
+	var authz *identity.Authorizer
+	if identitySvc != nil {
+		authz = identity.NewAuthorizer(identitySvc, identity.NewStorePermissionChecker(queries))
+	}
+	h := &Handler{pinger: pinger, queries: queries, identity: identitySvc, authz: authz, mailer: m, demos: demos}
 	if demos != nil {
 		h.maxUploadBytes = demos.MaxPackageBytes()
 	}
@@ -211,4 +216,57 @@ func textPtr(t pgtype.Text) *string {
 	}
 	value := t.String
 	return &value
+}
+
+// requireActor 是「需要已登录会话」的薄适配：
+// 接线检查 → 读 cookie → 调 Authorizer.Require → 映射 401/403/503。
+func (h *Handler) requireActor(w http.ResponseWriter, r *http.Request) (identity.Actor, context.Context, context.CancelFunc, bool) {
+	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
+	if h.authz == nil {
+		cancel()
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return identity.Actor{}, ctx, cancel, false
+	}
+	actor, err := h.authz.Require(ctx, readSessionCookie(r))
+	if err != nil {
+		cancel()
+		h.writeIdentityError(w, err)
+		return identity.Actor{}, ctx, cancel, false
+	}
+	return actor, ctx, cancel, true
+}
+
+// requireActorPermission 是「需要已登录会话 + 单个权限键」的薄适配：
+// 接线检查 → 读 cookie → 调 Authorizer.RequirePermission → 映射 401/403/503。
+// forbiddenMsg 由调用点传入，保持各端点既有的中文文案。
+func (h *Handler) requireActorPermission(ctx context.Context, w http.ResponseWriter, r *http.Request, perm, forbiddenMsg string) (identity.Actor, bool) {
+	if h.authz == nil {
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return identity.Actor{}, false
+	}
+	actor, err := h.authz.RequirePermission(ctx, readSessionCookie(r), perm)
+	if err != nil {
+		switch {
+		case errors.Is(err, identity.ErrUnauthorized):
+			writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
+		case errors.Is(err, identity.ErrAccountBanned):
+			writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
+		case errors.Is(err, identity.ErrForbidden):
+			writeError(w, http.StatusForbidden, api.Forbidden, forbiddenMsg)
+		default:
+			slog.Error("authorization failed", "perm", perm, "err", err)
+			writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		}
+		return identity.Actor{}, false
+	}
+	return actor, true
+}
+
+// demoActorOf 在传输层边界把身份域 Actor 折成作品域 Actor（域之间不互相 import）。
+func demoActorOf(a identity.Actor) demo.Actor {
+	return demo.Actor{
+		AccountID: a.AccountID,
+		UserID:    a.UserID,
+		Role:      a.Role,
+	}
 }
