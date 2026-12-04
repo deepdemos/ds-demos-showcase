@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Link, useParams } from 'react-router';
-import { Button, Checkbox, Input, Textarea } from '@/components/ui';
+import { Button, Input, Textarea } from '@/components/ui';
 import { Page } from '@/components/layout/page';
 import type { PageEntry } from '@/app/routes';
 
@@ -36,37 +36,6 @@ function ProfileSettingsFixture() {
         {saved ? (
           <p className="text-sm text-green-700" role="status">
             已保存（本地示例，未写服务端）。
-          </p>
-        ) : null}
-      </form>
-    </Page>
-  );
-}
-
-function PreferencesFixture() {
-  const [email, setEmail] = useState(true);
-  const [saved, setSaved] = useState(false);
-  return (
-    <Page width="form" title="偏好设置" description={NOTE}>
-      <form
-        className="mt-6 flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setSaved(true);
-        }}
-      >
-        <Checkbox
-          label="接收审核结果邮件"
-          checked={email}
-          indeterminate={false}
-          onChange={(event) => setEmail(event.target.checked)}
-        />
-        <Button type="submit" primary>
-          保存偏好
-        </Button>
-        {saved ? (
-          <p className="text-sm text-green-700" role="status">
-            偏好已保存（本地示例）。
           </p>
         ) : null}
       </form>
@@ -228,16 +197,6 @@ export const fixturePages: readonly PageEntry[] = [
     availability: 'fixture',
   },
   {
-    id: 'fixture-settings-preferences',
-    path: '/me/settings/preferences',
-    title: '偏好设置',
-    description: NOTE,
-    group: 'me',
-    access: { kind: 'auth' },
-    width: 'form',
-    availability: 'fixture',
-  },
-  {
     id: 'fixture-admin-users',
     path: '/admin/users',
     title: '用户',
@@ -301,7 +260,6 @@ export const fixturePages: readonly PageEntry[] = [
 
 export const fixtureElements: Record<string, ReactElement> = {
   'fixture-settings-profile': <ProfileSettingsFixture />,
-  'fixture-settings-preferences': <PreferencesFixture />,
   'fixture-admin-users': <AdminUsersFixture />,
   'fixture-admin-audit': <AdminAuditFixture />,
   'fixture-admin-audit-detail': <AdminAuditDetailFixture />,
