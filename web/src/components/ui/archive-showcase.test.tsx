@@ -50,6 +50,35 @@ function readProjectedMatrix(reading: HTMLElement) {
 }
 
 describe('档案单卡组件', () => {
+  it('切换模型 URL 后保留当前旋转和缩放', async () => {
+    modelLoad.mockImplementation(async () => ({
+      group: new Group(),
+      paper: { x: 0, y: 0, z: 0.02, width: 1, height: 0.7 },
+      dispose: vi.fn(),
+    }));
+    const props = { title: '公开档案', description: '正文', rotation: 0, zoom: 1 };
+    const { container, rerender } = render(<ArchiveShowcase {...props} modelUrl="/model.glb" />);
+    const reading = container.querySelector('article')!;
+    await waitFor(() => expect(modelLoad).toHaveBeenCalledTimes(1));
+    act(() => runFrame(0));
+    const pose = { rotation: 50, zoom: 1.15 };
+    rerender(<ArchiveShowcase {...props} {...pose} modelUrl="/model.glb" />);
+    act(() => runFrame(16));
+    const projection = readProjectedMatrix(reading);
+    expect(projection).toMatch(/^matrix3d\(/);
+
+    modelLoad.mockRejectedValueOnce(new Error('HTTP 404'));
+    rerender(<ArchiveShowcase {...props} {...pose} modelUrl="/failed.glb" />);
+    await waitFor(() => expect(modelLoad).toHaveBeenCalledTimes(2));
+    act(() => runFrame(32));
+    expect(screen.getByRole('status')).toBeVisible();
+    rerender(<ArchiveShowcase {...props} {...pose} modelUrl="/model.glb" />);
+    await waitFor(() => expect(modelLoad).toHaveBeenCalledTimes(3));
+    act(() => runFrame(48));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(readProjectedMatrix(reading)).toBe(projection);
+  });
+
   it('模型加载完成后重新贴合并在卸载时释放资源', async () => {
     const loaded = {
       group: new Group(),

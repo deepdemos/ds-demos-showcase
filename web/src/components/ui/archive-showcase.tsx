@@ -27,6 +27,7 @@ export function ArchiveShowcase({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readingRef = useRef<HTMLElement>(null);
   const sceneRef = useRef<ArchiveScene | null>(null);
+  const poseRef = useRef({ rotation, zoom });
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -59,6 +60,7 @@ export function ArchiveShowcase({
         if (cancelled) return;
         scene = createScene(viewport, canvas, publishProjection, showFallback, modelUrl);
         sceneRef.current = scene;
+        scene.setPose(poseRef.current);
         scene.start();
       } catch {
         if (!cancelled) showFallback();
@@ -73,7 +75,8 @@ export function ArchiveShowcase({
   }, [modelUrl]);
 
   useEffect(() => {
-    sceneRef.current?.setPose({ rotation, zoom });
+    poseRef.current = { rotation, zoom };
+    sceneRef.current?.setPose(poseRef.current);
   }, [rotation, zoom, modelUrl]);
 
   useEffect(() => {
