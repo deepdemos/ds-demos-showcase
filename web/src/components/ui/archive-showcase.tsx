@@ -138,7 +138,7 @@ export function ArchiveShowcase({
   return (
     <div
       ref={viewportRef}
-      className={`relative h-64 min-w-0 bg-gray-100 ${unavailable ? 'overflow-auto' : 'overflow-hidden'}`}
+      className={`relative h-64 w-full min-w-0 bg-gray-100 ${unavailable ? 'overflow-auto' : 'overflow-hidden'}`}
     >
       <canvas
         ref={canvasRef}

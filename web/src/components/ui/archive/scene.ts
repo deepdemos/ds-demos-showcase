@@ -10,7 +10,12 @@ import {
 } from 'three';
 import { RenderState } from './render-state';
 import { loadCassette } from './cassette-model';
-import { approachDetailProgress, mixDetailPose, solveDetailScale } from './detail-pose';
+import {
+  approachDetailProgress,
+  mixDetailPose,
+  solveDetailOffset,
+  solveDetailScale,
+} from './detail-pose';
 import { type ArchiveProjectionFrame } from './detail-card-projection';
 import { CARD_HEIGHT, CARD_WIDTH, renderArchiveFrame } from './scene-runtime/frame-render';
 
@@ -147,12 +152,14 @@ export function createArchiveScene(
       );
     }
 
+    const paper = model?.paper;
     const detailScale = solveDetailScale(
       camera.fov,
       camera.aspect,
       camera.position.z,
-      CARD_WIDTH,
-      CARD_HEIGHT,
+      paper?.width ?? CARD_WIDTH,
+      paper?.height ?? CARD_HEIGHT,
+      paper?.z ?? 0,
     );
     const mixed = mixDetailPose(
       MathUtils.clamp(pose.zoom, 0.7, MAX_ZOOM) * fitScale,
@@ -160,6 +167,8 @@ export function createArchiveScene(
       detailScale,
       detailProgress,
     );
+    const offset = solveDetailOffset(paper?.x ?? 0, paper?.y ?? 0, mixed.scale, detailProgress);
+    card.position.set(offset.x, offset.y, 0);
     card.rotation.y = MathUtils.degToRad(mixed.rotation);
     card.scale.setScalar(mixed.scale);
     if (

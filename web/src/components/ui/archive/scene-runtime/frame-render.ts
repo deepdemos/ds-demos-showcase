@@ -47,6 +47,8 @@ export function renderArchiveFrame({
 
   state.begin();
   state.add(width, height, pixelRatio);
+  state.float(card.position.x);
+  state.float(card.position.y);
   state.float(card.rotation.y);
   state.float(card.scale.x);
   state.float(detailProgress);

@@ -5,6 +5,7 @@ import {
   DETAIL_VIEW_FILL,
   approachDetailProgress,
   mixDetailPose,
+  solveDetailOffset,
   solveDetailScale,
 } from './detail-pose';
 
@@ -16,8 +17,11 @@ function projectCorner(
   scale: number,
   x: number,
   y: number,
+  targetWidth = CARD_WIDTH,
+  targetHeight = CARD_HEIGHT,
+  paperZ = 0,
 ): { x: number; y: number } {
-  return new Vector3((x * CARD_WIDTH) / 2, (y * CARD_HEIGHT) / 2, 0)
+  return new Vector3((x * targetWidth) / 2, (y * targetHeight) / 2, paperZ)
     .multiplyScalar(scale)
     .project(camera);
 }
@@ -47,11 +51,58 @@ describe('solveDetailScale', () => {
     expect(widest).toBeCloseTo(DETAIL_VIEW_FILL, 6);
   });
 
+  it.each([0.5, 1, 16 / 9, 2.4])(
+    '纸面小于外框且有前表面深度时（aspect %s）仍铺满且不越界',
+    (aspect) => {
+      const paperWidth = 1.376;
+      const paperHeight = 1.0288;
+      for (const paperZ of [0.0115, 0.25]) {
+        const camera = new PerspectiveCamera(35, aspect, 0.1, 20);
+        camera.position.z = 4;
+        camera.updateMatrixWorld(true);
+        camera.updateProjectionMatrix();
+
+        const scale = solveDetailScale(35, aspect, 4, paperWidth, paperHeight, paperZ);
+        const corners = [
+          projectCorner(camera, scale, -1, 1, paperWidth, paperHeight, paperZ),
+          projectCorner(camera, scale, 1, 1, paperWidth, paperHeight, paperZ),
+          projectCorner(camera, scale, -1, -1, paperWidth, paperHeight, paperZ),
+          projectCorner(camera, scale, 1, -1, paperWidth, paperHeight, paperZ),
+        ];
+
+        for (const corner of corners) {
+          expect(Math.abs(corner.x)).toBeLessThanOrEqual(DETAIL_VIEW_FILL + 1e-6);
+          expect(Math.abs(corner.y)).toBeLessThanOrEqual(DETAIL_VIEW_FILL + 1e-6);
+        }
+        const widest = Math.max(
+          ...corners.map((corner) => Math.max(Math.abs(corner.x), Math.abs(corner.y))),
+        );
+        expect(widest).toBeCloseTo(DETAIL_VIEW_FILL, 6);
+      }
+    },
+  );
+
   it('尺寸或视口无效时退化为 1，不产生 Infinity', () => {
     expect(solveDetailScale(35, 0, 4, CARD_WIDTH, CARD_HEIGHT)).toBe(1);
     expect(solveDetailScale(35, 1, 0, CARD_WIDTH, CARD_HEIGHT)).toBe(1);
     expect(solveDetailScale(35, 1, 4, 0, CARD_HEIGHT)).toBe(1);
     expect(solveDetailScale(35, 1, 4, CARD_WIDTH, Number.NaN)).toBe(1);
+    expect(solveDetailScale(35, 1, 4, CARD_WIDTH, CARD_HEIGHT, Number.NaN)).toBe(1);
+  });
+});
+
+describe('solveDetailOffset', () => {
+  it('进度 0 归零，进度 1 把偏心纸面中心移回视口正中', () => {
+    expect(solveDetailOffset(0.2, -0.15, 1.8, 0)).toEqual({ x: 0, y: 0 });
+    const full = solveDetailOffset(0.2, -0.15, 1.8, 1);
+    expect(full.x).toBeCloseTo(-0.36, 10);
+    expect(full.y).toBeCloseTo(0.27, 10);
+  });
+
+  it('输入非有限数值时回退为零偏移', () => {
+    expect(solveDetailOffset(Number.NaN, 0.1, 1, 1)).toEqual({ x: 0, y: 0 });
+    expect(solveDetailOffset(0.1, Number.POSITIVE_INFINITY, 1, 1)).toEqual({ x: 0, y: 0 });
+    expect(solveDetailOffset(0.1, 0.2, Number.NaN, 1)).toEqual({ x: 0, y: 0 });
   });
 });
 

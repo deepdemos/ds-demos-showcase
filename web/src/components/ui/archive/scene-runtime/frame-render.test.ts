@@ -99,4 +99,18 @@ describe('档案单卡场景', () => {
     expect(renderArchiveFrame(frame)).toBe(true);
     expect(frame.renderer.render).toHaveBeenCalledTimes(4);
   });
+
+  it('卡片位置变化时触发重绘，不被静止帧复用跳过', () => {
+    const frame = makeFrame();
+    expect(renderArchiveFrame(frame)).toBe(true);
+    expect(renderArchiveFrame(frame)).toBe(false);
+
+    frame.card.position.x = -0.25;
+    expect(renderArchiveFrame(frame)).toBe(true);
+    expect(renderArchiveFrame(frame)).toBe(false);
+
+    frame.card.position.y = 0.18;
+    expect(renderArchiveFrame(frame)).toBe(true);
+    expect(frame.renderer.render).toHaveBeenCalledTimes(3);
+  });
 });

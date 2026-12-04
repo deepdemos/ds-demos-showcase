@@ -9,7 +9,7 @@ export function ArchiveShowcaseDefaultDemo() {
   const [stats, setStats] = useState<ArchiveFrameStats>();
   const [failed, setFailed] = useState(false);
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex w-full flex-col gap-2">
       <ArchiveShowcase
         title="档案详情示例"
         description="旋转和缩放卡片，检查阅读层是否贴合卡面。停止操作后，观察静止帧复用。"

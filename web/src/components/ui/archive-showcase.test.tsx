@@ -275,6 +275,61 @@ describe('档案单卡组件', () => {
     expect(reading.style.getPropertyValue('--archive-reading-detail')).toBe('0');
   });
 
+  it('卡匣纸面小于外框且偏心时，详情展开仍按纸面铺满并居中', async () => {
+    modelLoad.mockResolvedValue({
+      group: new Group(),
+      paper: { x: 0.2, y: -0.15, z: 0.03, width: 1.376, height: 1.0288 },
+      dispose: vi.fn(),
+    });
+    const { container } = render(
+      <ArchiveShowcase
+        title="公开档案"
+        description="摘要"
+        body="实际纸面占比测试正文"
+        rotation={25}
+        zoom={0.9}
+        modelUrl="/model.glb"
+      />,
+    );
+    const reading = container.querySelector('article')!;
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => runFrame(0));
+
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    for (let frame = 1; frame <= 90; frame++) act(() => runFrame(frame * 16));
+
+    const corners = readProjectedCorners(reading);
+    for (const corner of corners) {
+      expect(corner.x).toBeGreaterThanOrEqual(0);
+      expect(corner.x).toBeLessThanOrEqual(256);
+      expect(corner.y).toBeGreaterThanOrEqual(0);
+      expect(corner.y).toBeLessThanOrEqual(256);
+    }
+    const minX = Math.min(...corners.map((corner) => corner.x));
+    const maxX = Math.max(...corners.map((corner) => corner.x));
+    const minY = Math.min(...corners.map((corner) => corner.y));
+    const maxY = Math.max(...corners.map((corner) => corner.y));
+    expect(Math.max(maxX - minX, maxY - minY)).toBeCloseTo(256 * DETAIL_VIEW_FILL, 0);
+    expect((minX + maxX) / 2).toBeCloseTo(128, 0);
+    expect((minY + maxY) / 2).toBeCloseTo(128, 0);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    for (let frame = 91; frame <= 190; frame++) act(() => runFrame(frame * 16));
+    expect(screen.queryByRole('group', { name: '档案正文' })).toBeNull();
+    expect(screen.getByRole('button', { name: '查看详情' })).toHaveFocus();
+  });
+
+  it('弹性布局下视口容器带 w-full，不因绝对定位子元素塌缩为零宽', () => {
+    const { container } = render(
+      <ArchiveShowcase title="公开档案" description="摘要" rotation={0} zoom={1} />,
+    );
+    const viewport = container.querySelector('canvas')!.parentElement!;
+    expect(viewport.className.split(/\s+/)).toContain('w-full');
+  });
+
   it('窄容器下正面最大缩放时卡面完整且静止帧复用', async () => {
     const title = '公开档案';
     const description = '档案正文';
