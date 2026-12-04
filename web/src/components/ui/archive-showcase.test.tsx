@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DETAIL_DOM_HEIGHT, DETAIL_DOM_WIDTH } from './archive/detail-card-projection';
 import { ArchiveShowcase } from './archive-showcase';
@@ -67,6 +67,8 @@ describe('档案单卡组件', () => {
       />,
     );
     expect(screen.getByRole('status')).toBeVisible();
+    // three 与模型加载都是异步的：等场景就绪再推进帧，否则拿到的是 undefined。
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
     await act(async () => {
       await Promise.resolve();
     });
@@ -104,6 +106,7 @@ describe('档案单卡组件', () => {
     expect(loaded.dispose).toHaveBeenCalledTimes(1);
     modelLoad.mockRejectedValueOnce(new Error('HTTP 404'));
     render(<ArchiveShowcase {...props} />);
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
     await act(async () => {
       await Promise.resolve();
     });
@@ -111,12 +114,13 @@ describe('档案单卡组件', () => {
     expect(screen.getByRole('status')).toBeVisible();
     expect(screen.getByText('正文')).toBeVisible();
   });
-  it('WebGL 上下文丢失时保留档案文字并在恢复后重新贴合', () => {
+  it('WebGL 上下文丢失时保留档案文字并在恢复后重新贴合', async () => {
     const { container } = render(
       <ArchiveShowcase title="公开档案" description="仍可阅读的正文" rotation={0} zoom={1} />,
     );
     const canvas = container.querySelector('canvas')!;
     const reading = container.querySelector('article')!;
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
     act(() => runFrame(0));
     const firstProjection = readProjectedMatrix(reading);
     expect(firstProjection).toMatch(/^matrix3d\(/);
@@ -137,13 +141,14 @@ describe('档案单卡组件', () => {
     expect(draw).toHaveBeenCalledTimes(2);
   });
 
-  it('窄容器下正面最大缩放时卡面完整且静止帧复用', () => {
+  it('窄容器下正面最大缩放时卡面完整且静止帧复用', async () => {
     const title = '公开档案';
     const description = '档案正文';
     const { container, rerender } = render(
       <ArchiveShowcase title={title} description={description} rotation={0} zoom={1.15} />,
     );
     const reading = container.querySelector('article')!;
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
     for (const [index, rotation] of [0, -20, 20, -50, 50].entries()) {
       if (index > 0) {
         rerender(

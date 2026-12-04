@@ -12,8 +12,8 @@ info:
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
-    精选位管理与首页精选展示、提交人读自己的提案，
-    共 92 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    精选位管理与首页精选展示、提交人读自己的提案、账号偏好，
+    共 94 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -2303,6 +2303,7 @@ paths:
       summary: 新建收藏夹
       description: |
         建一个自定义夹。默认夹已经存在，不通过这个端点创建。
+        自定义夹的初始可见性取会话账号的 collection.public_default 偏好。
 
         上限读设置域 collection.max_per_account（默认 20，不数默认夹）；
         同用户下名称大小写不敏感唯一。超限 / 重名 / 名称为空都回 422。
@@ -2794,6 +2795,91 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/v1/me/preferences:
+    get:
+      operationId: getMyPreferences
+      tags: [身份]
+      summary: 读取我的偏好
+      description: 返回会话账号的偏好。未覆盖的键使用注册表默认值，已停用的键仍可读。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 当前偏好
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPreferences'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 账号禁用或受限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      operationId: updateMyPreferences
+      tags: [身份]
+      summary: 更新我的偏好
+      description: |
+        只更新会话账号提交的键。整批写入成功或整批拒绝。键及类型由用户级注册表决定。
+        通知保留天数不得超过当前站点值。关闭账号浏览历史只停止新增，已有记录继续保留。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPreferences'
+            example:
+              history.record: false
+              collection.public_default: true
+      responses:
+        '204':
+          description: 偏好已保存
+        '400':
+          description: 请求体不是合法的 JSON 对象
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 账号禁用或受限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 空对象、未登记或已停用的键、类型不符或通知保留天数超限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/v1/me/history:
     get:
       operationId: getMyHistory
@@ -2894,6 +2980,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 历史偏好键不可写
           content:
             application/json:
               schema:
@@ -7586,6 +7678,11 @@ components:
       properties:
         enabled:
           type: boolean
+
+    UserPreferences:
+      type: object
+      description: 键及值类型由用户级偏好注册表定义。
+      additionalProperties: true
 
     PublicProfile:
       type: object

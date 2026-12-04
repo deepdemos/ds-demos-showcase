@@ -162,26 +162,6 @@ func (q *Queries) ListAccountHistory(ctx context.Context, arg ListAccountHistory
 	return items, nil
 }
 
-const setUserHistoryEnabled = `-- name: SetUserHistoryEnabled :exec
-INSERT INTO user_preferences (account_id, key, scope, value_type, value, updated_at)
-VALUES ($1, 'history.record', 'user', 'boolean', to_jsonb($2::boolean), now())
-ON CONFLICT (account_id, key) DO UPDATE
-SET value      = EXCLUDED.value,
-    value_type = EXCLUDED.value_type,
-    updated_at = now()
-`
-
-type SetUserHistoryEnabledParams struct {
-	AccountID int64
-	Enabled   bool
-}
-
-// 写 user_preferences：value_type 与 scope 必须与 setting_keys 的注册行一致（复合外键）。
-func (q *Queries) SetUserHistoryEnabled(ctx context.Context, arg SetUserHistoryEnabledParams) error {
-	_, err := q.db.Exec(ctx, setUserHistoryEnabled, arg.AccountID, arg.Enabled)
-	return err
-}
-
 const trimAccountViewHistory = `-- name: TrimAccountViewHistory :exec
 DELETE FROM account_view_history AS outer_h
 WHERE outer_h.account_id = $1

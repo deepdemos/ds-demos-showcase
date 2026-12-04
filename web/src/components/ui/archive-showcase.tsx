@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { DETAIL_DOM_HEIGHT, DETAIL_DOM_WIDTH } from './archive/detail-card-projection';
-import { createArchiveScene, type ArchiveFrameStats } from './archive/scene';
+import type { createArchiveScene, ArchiveFrameStats } from './archive/scene';
 
 export type { ArchiveFrameStats } from './archive/scene';
+
+type ArchiveScene = ReturnType<typeof createArchiveScene>;
 
 export interface ArchiveShowcaseProps {
   title: string;
@@ -24,7 +26,7 @@ export function ArchiveShowcase({
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readingRef = useRef<HTMLElement>(null);
-  const sceneRef = useRef<ReturnType<typeof createArchiveScene> | null>(null);
+  const sceneRef = useRef<ArchiveScene | null>(null);
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -48,19 +50,25 @@ export function ArchiveShowcase({
       setUnavailable(true);
     };
 
-    let scene;
-    try {
-      scene = createArchiveScene(viewport, canvas, publishProjection, showFallback, modelUrl);
-    } catch {
-      showFallback();
-      return;
-    }
+    // three 走动态 import：只有组件真正挂载时才下载 3D 引擎，首屏不为它付体积。
+    let scene: ArchiveScene | null = null;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { createArchiveScene: createScene } = await import('./archive/scene');
+        if (cancelled) return;
+        scene = createScene(viewport, canvas, publishProjection, showFallback, modelUrl);
+        sceneRef.current = scene;
+        scene.start();
+      } catch {
+        if (!cancelled) showFallback();
+      }
+    })();
 
-    sceneRef.current = scene;
-    scene.start();
     return () => {
+      cancelled = true;
       sceneRef.current = null;
-      scene.dispose();
+      scene?.dispose();
     };
   }, [modelUrl]);
 
