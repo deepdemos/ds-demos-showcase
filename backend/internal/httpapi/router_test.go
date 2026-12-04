@@ -188,6 +188,14 @@ func (s *stub) GetMyHistory(_ http.ResponseWriter, _ *http.Request, _ api.GetMyH
 	s.hits = append(s.hits, "my-history")
 }
 
+func (s *stub) GetMyPreferences(http.ResponseWriter, *http.Request) {
+	s.hits = append(s.hits, "my-preferences")
+}
+
+func (s *stub) UpdateMyPreferences(http.ResponseWriter, *http.Request) {
+	s.hits = append(s.hits, "update-my-preferences")
+}
+
 func (s *stub) PostAuthRegister(http.ResponseWriter, *http.Request) {
 	s.hits = append(s.hits, "register")
 }

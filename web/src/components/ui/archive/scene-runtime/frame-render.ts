@@ -24,7 +24,6 @@ interface ArchiveFrame {
   renderer: Pick<WebGLRenderer, 'render'>;
   viewport: FrameViewport;
   publishProjection: (matrix: string | null) => void;
-  paper?: { x: number; y: number; z: number; width: number; height: number };
 }
 
 export function renderArchiveFrame({
@@ -35,7 +34,6 @@ export function renderArchiveFrame({
   renderer,
   viewport,
   publishProjection,
-  paper = { x: 0, y: 0, z: 0, width: CARD_WIDTH, height: CARD_HEIGHT },
 }: ArchiveFrame): boolean {
   const { width, height, pixelRatio } = viewport;
   if (width <= 0 || height <= 0) return false;
@@ -53,20 +51,17 @@ export function renderArchiveFrame({
   // 与完整档案场景相同，以 WebGL 卡面四角的屏幕投影定位 DOM 阅读层。
   const corner = new Vector3();
   const projectCorner = (x: number, y: number): ProjectedCorner2D => {
-    corner
-      .set(x + paper.x, y + paper.y, paper.z)
-      .applyMatrix4(card.matrixWorld)
-      .project(camera);
+    corner.set(x, y, 0).applyMatrix4(card.matrixWorld).project(camera);
     return { x: (corner.x * 0.5 + 0.5) * width, y: (0.5 - corner.y * 0.5) * height };
   };
   publishProjection(
     computeQuadHomographyMatrix3d(
       DETAIL_DOM_WIDTH,
       DETAIL_DOM_HEIGHT,
-      projectCorner(-paper.width / 2, paper.height / 2),
-      projectCorner(paper.width / 2, paper.height / 2),
-      projectCorner(-paper.width / 2, -paper.height / 2),
-      projectCorner(paper.width / 2, -paper.height / 2),
+      projectCorner(-CARD_WIDTH / 2, CARD_HEIGHT / 2),
+      projectCorner(CARD_WIDTH / 2, CARD_HEIGHT / 2),
+      projectCorner(-CARD_WIDTH / 2, -CARD_HEIGHT / 2),
+      projectCorner(CARD_WIDTH / 2, -CARD_HEIGHT / 2),
     ),
   );
   return true;

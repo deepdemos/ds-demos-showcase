@@ -10,8 +10,8 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
- * 精选位管理与首页精选展示、提交人读自己的提案，
- * 共 92 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 精选位管理与首页精选展示、提交人读自己的提案、账号偏好，
+ * 共 94 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -55,6 +55,7 @@ import type {
   RegisterAccepted,
   RegisterRequest,
   UnreadCount,
+  UserPreferences,
   VerifyEmailRequest,
   VerifyEmailResendRequest
 } from '../model';
@@ -890,6 +891,7 @@ export const getCreateCollectionUrl = () => {
 
 /**
  * 建一个自定义夹。默认夹已经存在，不通过这个端点创建。
+ * 自定义夹的初始可见性取会话账号的 collection.public_default 偏好。
  *
  * 上限读设置域 collection.max_per_account（默认 20，不数默认夹）；
  * 同用户下名称大小写不敏感唯一。超限 / 重名 / 名称为空都回 422。
@@ -1605,6 +1607,151 @@ export const markAllNotificationsRead = async ( options?: RequestInit): Promise<
 }
 
 
+export type getMyPreferencesResponse200 = {
+  data: UserPreferences
+  status: 200
+}
+
+export type getMyPreferencesResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type getMyPreferencesResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type getMyPreferencesResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type getMyPreferencesResponseSuccess = (getMyPreferencesResponse200) & {
+  headers: Headers;
+};
+export type getMyPreferencesResponseError = (getMyPreferencesResponse401 | getMyPreferencesResponse403 | getMyPreferencesResponse503) & {
+  headers: Headers;
+};
+
+export type getMyPreferencesResponse = (getMyPreferencesResponseSuccess | getMyPreferencesResponseError)
+
+export const getGetMyPreferencesUrl = () => {
+
+
+
+
+  return `/api/v1/me/preferences`
+}
+
+/**
+ * 返回会话账号的偏好。未覆盖的键使用注册表默认值，已停用的键仍可读。
+ * @summary 读取我的偏好
+ */
+export const getMyPreferences = async ( options?: RequestInit): Promise<getMyPreferencesResponse> => {
+
+  const res = await fetch(getGetMyPreferencesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getMyPreferencesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getMyPreferencesResponse
+}
+
+
+export type updateMyPreferencesResponse204 = {
+  data: void
+  status: 204
+}
+
+export type updateMyPreferencesResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type updateMyPreferencesResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type updateMyPreferencesResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type updateMyPreferencesResponse422 = {
+  data: Error
+  status: 422
+}
+
+export type updateMyPreferencesResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type updateMyPreferencesResponseSuccess = (updateMyPreferencesResponse204) & {
+  headers: Headers;
+};
+export type updateMyPreferencesResponseError = (updateMyPreferencesResponse400 | updateMyPreferencesResponse401 | updateMyPreferencesResponse403 | updateMyPreferencesResponse422 | updateMyPreferencesResponse503) & {
+  headers: Headers;
+};
+
+export type updateMyPreferencesResponse = (updateMyPreferencesResponseSuccess | updateMyPreferencesResponseError)
+
+export const getUpdateMyPreferencesUrl = () => {
+
+
+
+
+  return `/api/v1/me/preferences`
+}
+
+/**
+ * 只更新会话账号提交的键。整批写入成功或整批拒绝。键及类型由用户级注册表决定。
+ * 通知保留天数不得超过当前站点值。关闭账号浏览历史只停止新增，已有记录继续保留。
+ * @summary 更新我的偏好
+ */
+export const updateMyPreferences = async (userPreferences: UserPreferences, options?: RequestInit): Promise<updateMyPreferencesResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getUpdateMyPreferencesUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(userPreferences)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: updateMyPreferencesResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as updateMyPreferencesResponse
+}
+
+
 export type getMyHistoryResponse200 = {
   data: AccountHistory
   status: 200
@@ -1744,6 +1891,11 @@ export type updateMyHistorySettingsResponse401 = {
   status: 401
 }
 
+export type updateMyHistorySettingsResponse422 = {
+  data: Error
+  status: 422
+}
+
 export type updateMyHistorySettingsResponse503 = {
   data: Error
   status: 503
@@ -1752,7 +1904,7 @@ export type updateMyHistorySettingsResponse503 = {
 export type updateMyHistorySettingsResponseSuccess = (updateMyHistorySettingsResponse200) & {
   headers: Headers;
 };
-export type updateMyHistorySettingsResponseError = (updateMyHistorySettingsResponse400 | updateMyHistorySettingsResponse401 | updateMyHistorySettingsResponse503) & {
+export type updateMyHistorySettingsResponseError = (updateMyHistorySettingsResponse400 | updateMyHistorySettingsResponse401 | updateMyHistorySettingsResponse422 | updateMyHistorySettingsResponse503) & {
   headers: Headers;
 };
 

@@ -89,8 +89,14 @@ func (q *Queries) CountCustomCollections(ctx context.Context, accountID int64) (
 }
 
 const createCollection = `-- name: CreateCollection :one
-INSERT INTO collections (account_id, name, description)
-SELECT $1, $2, $3
+INSERT INTO collections (account_id, name, description, visibility)
+SELECT $1, $2, $3,
+       CASE WHEN (
+           SELECT COALESCE(p.value, k.default_value) = 'true'::jsonb
+           FROM setting_keys k
+           LEFT JOIN user_preferences p ON p.key = k.key AND p.account_id = $1
+           WHERE k.key = 'collection.public_default' AND k.scope = 'user'
+       ) THEN 'public' ELSE 'private' END
 WHERE (SELECT count(*) FROM collections AS c2
        WHERE c2.account_id = $1 AND NOT c2.is_default) < $4
 RETURNING id, name, description, is_default, visibility, created_at, updated_at

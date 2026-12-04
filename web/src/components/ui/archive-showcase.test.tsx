@@ -1,13 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DETAIL_DOM_HEIGHT, DETAIL_DOM_WIDTH } from './archive/detail-card-projection';
 import { ArchiveShowcase } from './archive-showcase';
-import { Group } from 'three';
-import type { loadCassette } from './archive/cassette-model';
 
 const draw = vi.hoisted(() => vi.fn());
-const modelLoad = vi.hoisted(() => vi.fn<typeof loadCassette>());
-vi.mock('./archive/cassette-model', () => ({ loadCassette: modelLoad }));
 
 vi.mock('three', async (importOriginal) => ({
   ...(await importOriginal<typeof import('three')>()),
@@ -23,7 +19,6 @@ let runFrame: FrameRequestCallback;
 
 beforeEach(() => {
   draw.mockClear();
-  modelLoad.mockReset();
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     runFrame = callback;
     return 1;
@@ -50,73 +45,14 @@ function readProjectedMatrix(reading: HTMLElement) {
 }
 
 describe('档案单卡组件', () => {
-  it('模型加载完成后重新贴合并在卸载时释放资源', async () => {
-    const loaded = {
-      group: new Group(),
-      paper: { x: 0, y: 0, z: 0.02, width: 1, height: 0.7 },
-      dispose: vi.fn(),
-    };
-    modelLoad.mockResolvedValue(loaded);
-    const { unmount } = render(
-      <ArchiveShowcase
-        title="公开档案"
-        description="正文"
-        rotation={0}
-        zoom={1}
-        modelUrl="/model.glb"
-      />,
-    );
-    expect(screen.getByRole('status')).toBeVisible();
-    await act(async () => {
-      await Promise.resolve();
-    });
-    act(() => runFrame(0));
-    expect(screen.queryByRole('status')).toBeNull();
-    unmount();
-    expect(loaded.dispose).toHaveBeenCalledTimes(1);
-  });
-
-  it('卸载后才完成的模型仍释放，失败请求保留正文', async () => {
-    let resolve!: (model: Awaited<ReturnType<typeof loadCassette>>) => void;
-    modelLoad.mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
-    );
-    const props = {
-      title: '公开档案',
-      description: '正文',
-      rotation: 0,
-      zoom: 1,
-      modelUrl: '/model.glb',
-    };
-    const { unmount } = render(<ArchiveShowcase {...props} />);
-    unmount();
-    const loaded = {
-      group: new Group(),
-      paper: { x: 0, y: 0, z: 0, width: 1, height: 1 },
-      dispose: vi.fn(),
-    };
-    await act(async () => {
-      resolve(loaded);
-    });
-    expect(loaded.dispose).toHaveBeenCalledTimes(1);
-    modelLoad.mockRejectedValueOnce(new Error('HTTP 404'));
-    render(<ArchiveShowcase {...props} />);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    act(() => runFrame(0));
-    expect(screen.getByRole('status')).toBeVisible();
-    expect(screen.getByText('正文')).toBeVisible();
-  });
-  it('WebGL 上下文丢失时保留档案文字并在恢复后重新贴合', () => {
+  it('WebGL 上下文丢失时保留档案文字并在恢复后重新贴合', async () => {
     const { container } = render(
       <ArchiveShowcase title="公开档案" description="仍可阅读的正文" rotation={0} zoom={1} />,
     );
     const canvas = container.querySelector('canvas')!;
     const reading = container.querySelector('article')!;
+    // 场景模块是动态 import：等它落地、拿到第一帧回调再推进时间。
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
     act(() => runFrame(0));
     const firstProjection = readProjectedMatrix(reading);
     expect(firstProjection).toMatch(/^matrix3d\(/);
@@ -137,13 +73,14 @@ describe('档案单卡组件', () => {
     expect(draw).toHaveBeenCalledTimes(2);
   });
 
-  it('窄容器下正面最大缩放时卡面完整且静止帧复用', () => {
+  it('窄容器下正面最大缩放时卡面完整且静止帧复用', async () => {
     const title = '公开档案';
     const description = '档案正文';
     const { container, rerender } = render(
       <ArchiveShowcase title={title} description={description} rotation={0} zoom={1.15} />,
     );
     const reading = container.querySelector('article')!;
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
     for (const [index, rotation] of [0, -20, 20, -50, 50].entries()) {
       if (index > 0) {
         rerender(

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ArchiveShowcaseDefaultDemo } from './archive-showcase.demo';
 import {
   ArchiveShowcaseDefaultDemo,
   ArchiveBrowserDefaultDemo,

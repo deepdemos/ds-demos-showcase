@@ -249,7 +249,7 @@ export const pages: readonly PageEntry[] = [
     id: 'search',
     path: '/search',
     title: '搜索',
-    description: '按标题或简介搜索公开作品。',
+    description: '按关键词搜索公开作品、模型与分类。',
     group: 'public',
     access: { kind: 'public' },
     width: 'wide',

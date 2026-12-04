@@ -1,6 +1,5 @@
 import {
   MathUtils,
-  AmbientLight,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -9,7 +8,6 @@ import {
   WebGLRenderer,
 } from 'three';
 import { RenderState } from './render-state';
-import { loadCassette } from './cassette-model';
 import { CARD_HEIGHT, CARD_WIDTH, renderArchiveFrame } from './scene-runtime/frame-render';
 
 export interface ArchiveScenePose {
@@ -44,7 +42,6 @@ export function createArchiveScene(
   canvas: HTMLCanvasElement,
   publishProjection: (matrix: string | null) => void,
   showFallback: () => void,
-  modelUrl?: string,
 ) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
   const scene = new Scene();
@@ -54,7 +51,6 @@ export function createArchiveScene(
   const material = new MeshBasicMaterial({ color: 0xe5e7eb });
   const card = new Mesh(geometry, material);
   scene.add(card);
-  scene.add(new AmbientLight(0xffffff, 3));
   const state = new RenderState();
   const size = { width: 0, height: 0, pixelRatio: 1 };
   let width = viewport.clientWidth;
@@ -71,29 +67,6 @@ export function createArchiveScene(
   let reused = 0;
   let contextLost = false;
   let fitScale = 1;
-  let disposed = false;
-  let model: Awaited<ReturnType<typeof loadCassette>> | undefined;
-  let modelReady = modelUrl === undefined;
-
-  if (modelUrl !== undefined) {
-    showFallback();
-    void loadCassette(modelUrl).then(
-      (loaded) => {
-        if (disposed) {
-          loaded.dispose();
-          return;
-        }
-        model = loaded;
-        material.visible = false;
-        card.add(loaded.group);
-        modelReady = true;
-        state.invalidate();
-      },
-      () => {
-        if (!disposed) showFallback();
-      },
-    );
-  }
 
   const onContextLost = (event: Event) => {
     event.preventDefault();
@@ -109,7 +82,7 @@ export function createArchiveScene(
 
   function tick() {
     handle = requestAnimationFrame(tick);
-    if (contextLost || !modelReady) return;
+    if (contextLost) return;
 
     if (width === 0 || height === 0) return;
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
@@ -134,7 +107,6 @@ export function createArchiveScene(
         renderer,
         viewport: size,
         publishProjection,
-        paper: model?.paper,
       })
     ) {
       rendered++;
@@ -154,14 +126,12 @@ export function createArchiveScene(
       return { rendered, reused };
     },
     dispose() {
-      disposed = true;
       cancelAnimationFrame(handle);
       observer.disconnect();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       geometry.dispose();
       material.dispose();
-      model?.dispose();
       renderer.dispose();
     },
   };

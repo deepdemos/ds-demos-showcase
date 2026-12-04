@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { DETAIL_DOM_HEIGHT, DETAIL_DOM_WIDTH } from './archive/detail-card-projection';
-import { createArchiveScene, type ArchiveFrameStats } from './archive/scene';
+import type { createArchiveScene, ArchiveFrameStats } from './archive/scene';
 
 export type { ArchiveFrameStats } from './archive/scene';
+
+type ArchiveScene = ReturnType<typeof createArchiveScene>;
 
 export interface ArchiveShowcaseProps {
   title: string;
@@ -10,7 +12,6 @@ export interface ArchiveShowcaseProps {
   rotation: number;
   zoom: number;
   onFrameStats?: (stats: ArchiveFrameStats) => void;
-  modelUrl?: string;
 }
 
 export function ArchiveShowcase({
@@ -19,12 +20,11 @@ export function ArchiveShowcase({
   rotation,
   zoom,
   onFrameStats,
-  modelUrl,
 }: ArchiveShowcaseProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readingRef = useRef<HTMLElement>(null);
-  const sceneRef = useRef<ReturnType<typeof createArchiveScene> | null>(null);
+  const sceneRef = useRef<ArchiveScene | null>(null);
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -48,25 +48,32 @@ export function ArchiveShowcase({
       setUnavailable(true);
     };
 
-    let scene;
-    try {
-      scene = createArchiveScene(viewport, canvas, publishProjection, showFallback, modelUrl);
-    } catch {
-      showFallback();
-      return;
-    }
+    // three 走动态 import：它只在组件真正挂载时才下载，首屏不为 3D 引擎付体积。
+    // 类型用 import type 取，编译后消失，不会把模块拉回同步依赖图。
+    let scene: ArchiveScene | null = null;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { createArchiveScene: createScene } = await import('./archive/scene');
+        if (cancelled) return;
+        scene = createScene(viewport, canvas, publishProjection, showFallback);
+        sceneRef.current = scene;
+        scene.start();
+      } catch {
+        if (!cancelled) showFallback();
+      }
+    })();
 
-    sceneRef.current = scene;
-    scene.start();
     return () => {
+      cancelled = true;
       sceneRef.current = null;
-      scene.dispose();
+      scene?.dispose();
     };
-  }, [modelUrl]);
+  }, []);
 
   useEffect(() => {
     sceneRef.current?.setPose({ rotation, zoom });
-  }, [rotation, zoom, modelUrl]);
+  }, [rotation, zoom]);
 
   useEffect(() => {
     if (!onFrameStats || unavailable) return;

@@ -31,15 +31,6 @@ SELECT COALESCE(
     200
 )::integer AS max_entries;
 
--- name: SetUserHistoryEnabled :exec
--- 写 user_preferences：value_type 与 scope 必须与 setting_keys 的注册行一致（复合外键）。
-INSERT INTO user_preferences (account_id, key, scope, value_type, value, updated_at)
-VALUES (@account_id, 'history.record', 'user', 'boolean', to_jsonb(@enabled::boolean), now())
-ON CONFLICT (account_id, key) DO UPDATE
-SET value      = EXCLUDED.value,
-    value_type = EXCLUDED.value_type,
-    updated_at = now();
-
 -- name: UpsertAccountViewHistory :exec
 -- 一件作品一行：重复浏览刷新时刻。软删 / 擦除的作品不记——它们打不开，也不该占历史。
 INSERT INTO account_view_history (account_id, demo_id, viewed_at)

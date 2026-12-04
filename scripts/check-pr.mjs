@@ -15,8 +15,9 @@ export const GENERATED_PREFIXES = [
   'backend/internal/store/', // sqlc：查询 → Go
   'web/src/api/gen/', // orval：契约 → TypeScript
 ];
-const TITLE_PATTERN = /^(feat|fix|refactor|docs|chore|test|perf|build|ci)(\([A-Za-z0-9.-]+\))?!?: \S.+/;
-const ISSUE_PATTERN = /\b(?:close[sd]?|fix(?:e[sd])?|resolv(?:e[sd])?|refs?|issue)\s*[:：]?\s*#[1-9]\d*\b/i;
+const TITLE_PATTERN = /^(feat|fix|refactor|docs|chore|test|perf|build|ci)(\([A-Za-z0-9.-]+\))?!?: \S.*/;
+// 只认明确的关联动词：裸 `issue #N` 不算；提及式（如行内代码）由正文预处理剥离。
+const ISSUE_PATTERN = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s*[:：]?\s*#[1-9]\d*\b/i;
 const DOC = 'docs/development-workflow.md';
 
 /** 全部改动都在 docs/ 下才算纯文档 PR；空列表或含越界段一律按「不是纯文档」处理（fail-closed）。 */
@@ -59,7 +60,12 @@ export function validatePullRequest(pr) {
   const paths = (Array.isArray(pr.files) ? pr.files : []).map(toPath).filter(Boolean);
   const title = typeof pr.title === 'string' ? pr.title : '';
   const rawBody = typeof pr.body === 'string' ? pr.body : '';
-  const body = rawBody.replace(/```[\s\S]*?```/g, '').replace(/^ {4}.*$/gm, '');
+  // 关联只看正文：围栏代码块、缩进代码块、行内代码与 HTML 注释里的关键字都不算。
+  const body = rawBody
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/^ {4}.*$/gm, '')
+    .replace(/(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
 
   if (!TITLE_PATTERN.test(title)) {
     errors.push('PR 标题必须是 Conventional Commits（单一类型），例如 "feat(scope): 描述"。');
@@ -90,7 +96,11 @@ export function validatePullRequest(pr) {
   return errors;
 }
 
-/** 从 changed-files 清单读取：每行可能是 "path"，也可能是 "path|additions|deletions"。 */
+/**
+ * 从 changed-files 清单读取：每行可能是 "path"，也可能是 "path|additions|deletions"。
+ * CI 的生产者是 `gh pr view --json files --jq '.files[].path'`，只给路径；
+ * symlink 与二进制同样是普通路径（git 的 A/M/R 与 `-` 行数标记不会出现在这里）。
+ */
 export function parseChangedFiles(text) {
   return String(text)
     .split('\n')
