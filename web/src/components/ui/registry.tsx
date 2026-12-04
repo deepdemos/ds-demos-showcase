@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArchiveShowcaseDefaultDemo } from './archive-showcase.demo';
+import { ArchiveShowcaseDefaultDemo, ArchiveShowcaseDetailDemo } from './archive-showcase.demo';
 import {
   ArchiveBrowserDefaultDemo,
   ArchiveBrowserEmptyDemo,
@@ -113,6 +113,14 @@ export const controls: ControlSpec[] = [
     category: 'display',
     description: '验证档案纸卡投影和静止帧复用。',
     Demo: ArchiveShowcaseDefaultDemo,
+  },
+  {
+    id: 'archive-showcase/detail',
+    component: 'ArchiveShowcase',
+    name: '档案详情阅读',
+    category: 'display',
+    description: '展开为正面取景，正文以原生 DOM 覆盖在卡面上。',
+    Demo: ArchiveShowcaseDetailDemo,
   },
   {
     id: 'button/default',

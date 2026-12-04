@@ -3,6 +3,8 @@ import {
   computeQuadHomographyMatrix3d,
   DETAIL_DOM_HEIGHT,
   DETAIL_DOM_WIDTH,
+  DETAIL_OVERLAY_SUPERSAMPLE,
+  type ArchiveProjectionFrame,
   type ProjectedCorner2D,
 } from '../detail-card-projection';
 import { type RenderState } from '../render-state';
@@ -23,7 +25,9 @@ interface ArchiveFrame {
   scene: Scene;
   renderer: Pick<WebGLRenderer, 'render'>;
   viewport: FrameViewport;
-  publishProjection: (matrix: string | null) => void;
+  publishProjection: (frame: ArchiveProjectionFrame | null) => void;
+  /** 详情镜头进度，0 为外部姿态、1 为详情取景；同时驱动阅读层内容切换。 */
+  detailProgress?: number;
   paper?: { x: number; y: number; z: number; width: number; height: number };
 }
 
@@ -35,6 +39,7 @@ export function renderArchiveFrame({
   renderer,
   viewport,
   publishProjection,
+  detailProgress = 0,
   paper = { x: 0, y: 0, z: 0, width: CARD_WIDTH, height: CARD_HEIGHT },
 }: ArchiveFrame): boolean {
   const { width, height, pixelRatio } = viewport;
@@ -44,6 +49,7 @@ export function renderArchiveFrame({
   state.add(width, height, pixelRatio);
   state.float(card.rotation.y);
   state.float(card.scale.x);
+  state.float(detailProgress);
   if (!state.end()) return false;
 
   renderer.render(scene, camera);
@@ -59,15 +65,18 @@ export function renderArchiveFrame({
       .project(camera);
     return { x: (corner.x * 0.5 + 0.5) * width, y: (0.5 - corner.y * 0.5) * height };
   };
+  const matrix3d = computeQuadHomographyMatrix3d(
+    DETAIL_DOM_WIDTH * DETAIL_OVERLAY_SUPERSAMPLE,
+    DETAIL_DOM_HEIGHT * DETAIL_OVERLAY_SUPERSAMPLE,
+    projectCorner(-paper.width / 2, paper.height / 2),
+    projectCorner(paper.width / 2, paper.height / 2),
+    projectCorner(-paper.width / 2, -paper.height / 2),
+    projectCorner(paper.width / 2, -paper.height / 2),
+  );
   publishProjection(
-    computeQuadHomographyMatrix3d(
-      DETAIL_DOM_WIDTH,
-      DETAIL_DOM_HEIGHT,
-      projectCorner(-paper.width / 2, paper.height / 2),
-      projectCorner(paper.width / 2, paper.height / 2),
-      projectCorner(-paper.width / 2, -paper.height / 2),
-      projectCorner(paper.width / 2, -paper.height / 2),
-    ),
+    matrix3d === null
+      ? null
+      : { matrix3d, renderScale: DETAIL_OVERLAY_SUPERSAMPLE, detailProgress },
   );
   return true;
 }

@@ -1,6 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DETAIL_DOM_HEIGHT, DETAIL_DOM_WIDTH } from './archive/detail-card-projection';
+import {
+  DETAIL_DOM_HEIGHT,
+  DETAIL_DOM_WIDTH,
+  DETAIL_OVERLAY_SUPERSAMPLE,
+} from './archive/detail-card-projection';
+import { DETAIL_VIEW_FILL } from './archive/detail-pose';
 import { ArchiveShowcase } from './archive-showcase';
 import { Group } from 'three';
 import type { loadCassette } from './archive/cassette-model';
@@ -47,6 +52,24 @@ afterEach(() => {
 
 function readProjectedMatrix(reading: HTMLElement) {
   return reading.style.getPropertyValue('--archive-reading-transform') || reading.style.transform;
+}
+
+function readProjectedCorners(reading: HTMLElement) {
+  const m = readProjectedMatrix(reading).slice('matrix3d('.length, -1).split(', ').map(Number);
+  const width = DETAIL_DOM_WIDTH * DETAIL_OVERLAY_SUPERSAMPLE;
+  const height = DETAIL_DOM_HEIGHT * DETAIL_OVERLAY_SUPERSAMPLE;
+  return [
+    [0, 0],
+    [width, 0],
+    [0, height],
+    [width, height],
+  ].map(([x, y]) => {
+    const denominator = m[3] * x + m[7] * y + m[15];
+    return {
+      x: (m[0] * x + m[4] * y + m[12]) / denominator,
+      y: (m[1] * x + m[5] * y + m[13]) / denominator,
+    };
+  });
 }
 
 describe('档案单卡组件', () => {
@@ -145,6 +168,7 @@ describe('档案单卡组件', () => {
     expect(screen.getByRole('status')).toBeVisible();
     expect(screen.getByText('正文')).toBeVisible();
   });
+
   it('WebGL 上下文丢失时保留档案文字并在恢复后重新贴合', async () => {
     const { container } = render(
       <ArchiveShowcase title="公开档案" description="仍可阅读的正文" rotation={0} zoom={1} />,
@@ -172,6 +196,85 @@ describe('档案单卡组件', () => {
     expect(draw).toHaveBeenCalledTimes(2);
   });
 
+  it('打开后立即返回不会卡在收起态', async () => {
+    render(
+      <ArchiveShowcase title="公开档案" description="摘要" body="详情" rotation={0} zoom={1} />,
+    );
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
+    act(() => runFrame(0));
+
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    expect(screen.queryByRole('group', { name: '档案正文' })).toBeNull();
+    expect(screen.getByRole('button', { name: '查看详情' })).toHaveFocus();
+  });
+
+  it('三维不可用时仍能展开和关闭详情', async () => {
+    modelLoad.mockRejectedValueOnce(new Error('HTTP 404'));
+    render(
+      <ArchiveShowcase
+        title="公开档案"
+        description="摘要"
+        body="退化为文档流后仍可阅读的正文"
+        rotation={0}
+        zoom={1}
+        modelUrl="/missing.glb"
+      />,
+    );
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => runFrame(0));
+    expect(screen.getByRole('status')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    expect(screen.getByRole('group', { name: '档案正文' })).toHaveTextContent(
+      '退化为文档流后仍可阅读的正文',
+    );
+    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    expect(screen.queryByRole('group', { name: '档案正文' })).toBeNull();
+    expect(screen.getByRole('button', { name: '查看详情' })).toHaveFocus();
+  });
+
+  it('详情展开后正文进入卡面，Esc 收起并归位焦点', async () => {
+    const body = '这是一段用于检查滚动与焦点归位的详情正文。'.repeat(12);
+    const { container } = render(
+      <ArchiveShowcase
+        title="公开档案"
+        description="摘要"
+        body={body}
+        author="档案员"
+        rotation={0}
+        zoom={1}
+      />,
+    );
+    const reading = container.querySelector('article')!;
+    await waitFor(() => expect(runFrame).toBeTypeOf('function'));
+    act(() => runFrame(0));
+
+    const entry = screen.getByRole('button', { name: '查看详情' });
+    fireEvent.click(entry);
+    const detailBody = screen.getByRole('group', { name: '档案正文' });
+    expect(detailBody).toHaveTextContent('这是一段用于检查滚动与焦点归位的详情正文。');
+    expect(detailBody).toHaveFocus();
+
+    for (let frame = 1; frame <= 90; frame++) act(() => runFrame(frame * 16));
+    expect(reading.style.getPropertyValue('--archive-reading-detail')).toBe('1');
+    const corners = readProjectedCorners(reading);
+    const spanX =
+      Math.max(...corners.map((corner) => corner.x)) -
+      Math.min(...corners.map((corner) => corner.x));
+    expect(spanX).toBeCloseTo(256 * DETAIL_VIEW_FILL, 0);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('group', { name: '档案正文' })).toBeInTheDocument();
+    for (let frame = 91; frame <= 190; frame++) act(() => runFrame(frame * 16));
+    expect(screen.queryByRole('group', { name: '档案正文' })).toBeNull();
+    expect(entry).toHaveFocus();
+    expect(reading.style.getPropertyValue('--archive-reading-detail')).toBe('0');
+  });
+
   it('窄容器下正面最大缩放时卡面完整且静止帧复用', async () => {
     const title = '公开档案';
     const description = '档案正文';
@@ -192,20 +295,11 @@ describe('档案单卡组件', () => {
         );
       }
       act(() => runFrame(index * 32));
-      const m = readProjectedMatrix(reading).slice('matrix3d('.length, -1).split(', ').map(Number);
-
-      for (const x of [0, DETAIL_DOM_WIDTH]) {
-        for (const y of [0, DETAIL_DOM_HEIGHT]) {
-          const denominator = m[3] * x + m[7] * y + m[15];
-          const bounds = [
-            (m[0] * x + m[4] * y + m[12]) / denominator,
-            (m[1] * x + m[5] * y + m[13]) / denominator,
-          ];
-          for (const coordinate of bounds) {
-            expect(coordinate).toBeGreaterThanOrEqual(0);
-            expect(coordinate).toBeLessThanOrEqual(256);
-          }
-        }
+      for (const corner of readProjectedCorners(reading)) {
+        expect(corner.x).toBeGreaterThanOrEqual(0);
+        expect(corner.x).toBeLessThanOrEqual(256);
+        expect(corner.y).toBeGreaterThanOrEqual(0);
+        expect(corner.y).toBeLessThanOrEqual(256);
       }
       act(() => runFrame(index * 32 + 16));
       expect(draw).toHaveBeenCalledTimes(index + 1);

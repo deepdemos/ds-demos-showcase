@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { DETAIL_DOM_HEIGHT, DETAIL_DOM_WIDTH } from './archive/detail-card-projection';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ArchiveProjectionFrame } from './archive/detail-card-projection';
 import type { createArchiveScene, ArchiveFrameStats } from './archive/scene';
+import {
+  DetailCardOverlay,
+  type DetailCardOverlayHandle,
+} from './archive-showcase/DetailCardOverlay';
 
 export type { ArchiveFrameStats } from './archive/scene';
 
@@ -11,6 +15,11 @@ export interface ArchiveShowcaseProps {
   description: string;
   rotation: number;
   zoom: number;
+  author?: string;
+  /** 详情正文；缺省时沿用摘要里的 description。 */
+  body?: string;
+  /** 仅用于 Dev Room 的详情示例；普通页面从摘要态开始。 */
+  initialOpen?: boolean;
   onFrameStats?: (stats: ArchiveFrameStats) => void;
   modelUrl?: string;
 }
@@ -20,35 +29,47 @@ export function ArchiveShowcase({
   description,
   rotation,
   zoom,
+  author,
+  body,
+  initialOpen = false,
   onFrameStats,
   modelUrl,
 }: ArchiveShowcaseProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const readingRef = useRef<HTMLElement>(null);
+  const overlayRef = useRef<DetailCardOverlayHandle>(null);
   const sceneRef = useRef<ArchiveScene | null>(null);
   const poseRef = useRef({ rotation, zoom });
+  const openRef = useRef(initialOpen);
+  const unavailableRef = useRef(false);
+  const [open, setOpen] = useState(initialOpen);
+  const [closing, setClosing] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     const viewport = viewportRef.current;
     const canvas = canvasRef.current;
-    const reading = readingRef.current;
-    if (!viewport || !canvas || !reading) return;
+    if (!viewport || !canvas) return;
 
-    const publishProjection = (matrix: string | null) => {
-      if (matrix === null) {
-        reading.style.removeProperty('--archive-reading-transform');
-        reading.style.removeProperty('--archive-reading-visibility');
+    const publishProjection = (frame: ArchiveProjectionFrame | null) => {
+      overlayRef.current?.applyProjection(frame);
+      if (frame === null) {
+        if (!unavailableRef.current) {
+          unavailableRef.current = true;
+          setUnavailable(true);
+        }
+        setClosing(false);
         return;
       }
-      reading.style.setProperty('--archive-reading-transform', matrix);
-      reading.style.setProperty('--archive-reading-visibility', 'visible');
-      setUnavailable(false);
+      if (unavailableRef.current) {
+        unavailableRef.current = false;
+        setUnavailable(false);
+      }
+      // 收起动画回到外部姿态后才卸载正文，避免内容在缩放途中跳回摘要。
+      if (!openRef.current && frame.detailProgress === 0) setClosing(false);
     };
     const showFallback = () => {
       publishProjection(null);
-      setUnavailable(true);
     };
 
     // three 走动态 import：只有组件真正挂载时才下载 3D 引擎，首屏不为它付体积。
@@ -61,6 +82,7 @@ export function ArchiveShowcase({
         scene = createScene(viewport, canvas, publishProjection, showFallback, modelUrl);
         sceneRef.current = scene;
         scene.setPose(poseRef.current);
+        scene.setDetail(openRef.current);
         scene.start();
       } catch {
         if (!cancelled) showFallback();
@@ -80,6 +102,15 @@ export function ArchiveShowcase({
   }, [rotation, zoom, modelUrl]);
 
   useEffect(() => {
+    openRef.current = open;
+    sceneRef.current?.setDetail(open);
+  }, [open, modelUrl]);
+
+  useEffect(() => {
+    if (unavailable && closing) setClosing(false);
+  }, [unavailable, closing]);
+
+  useEffect(() => {
     if (!onFrameStats || unavailable) return;
     const timer = window.setInterval(() => {
       const stats = sceneRef.current?.getStats();
@@ -87,6 +118,22 @@ export function ArchiveShowcase({
     }, 500);
     return () => window.clearInterval(timer);
   }, [onFrameStats, unavailable]);
+
+  const handleOpen = useCallback(() => {
+    openRef.current = true;
+    setClosing(false);
+    setOpen(true);
+    sceneRef.current?.setDetail(true);
+  }, []);
+
+  const handleClose = useCallback(() => {
+    openRef.current = false;
+    setOpen(false);
+    const scene = sceneRef.current;
+    scene?.setDetail(false);
+    // 尚未推进过详情帧时，收起动画没有可播的进度，直接切回摘要。
+    setClosing(!unavailableRef.current && scene !== null && scene.getDetailProgress() > 0);
+  }, []);
 
   return (
     <div
@@ -103,26 +150,17 @@ export function ArchiveShowcase({
           三维场景暂不可用，已显示档案内容。
         </p>
       )}
-      <article
-        ref={readingRef}
-        className={
-          unavailable
-            ? 'p-4 text-gray-900'
-            : 'absolute left-0 top-0 origin-top-left overflow-auto p-6 text-gray-900 [visibility:var(--archive-reading-visibility,hidden)]'
-        }
-        style={
-          unavailable
-            ? undefined
-            : {
-                width: DETAIL_DOM_WIDTH,
-                height: DETAIL_DOM_HEIGHT,
-                transform: 'var(--archive-reading-transform, none)',
-              }
-        }
-      >
-        <h3 className="text-xl font-medium">{title}</h3>
-        <p className="whitespace-pre-wrap">{description}</p>
-      </article>
+      <DetailCardOverlay
+        ref={overlayRef}
+        title={title}
+        description={description}
+        author={author}
+        body={body}
+        detailVisible={open || closing}
+        fallback={unavailable}
+        onOpen={handleOpen}
+        onClose={handleClose}
+      />
     </div>
   );
 }

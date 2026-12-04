@@ -1,6 +1,12 @@
 export const DETAIL_DOM_WIDTH = 560;
 export const DETAIL_DOM_HEIGHT = 291;
 
+/**
+ * 阅读层按 2 倍尺寸求解投影、再用 CSS 缩回卡片尺寸：矩阵在小数像素上仍有足够精度，
+ * 放大的正文不会因为矩阵量化而抖动。
+ */
+export const DETAIL_OVERLAY_SUPERSAMPLE = 2;
+
 export interface ProjectedCorner2D {
   x: number;
   y: number;
@@ -11,6 +17,16 @@ export interface DetailCardProjectionState {
   matrix3d: string;
   opacity: number;
   interactive: boolean;
+}
+
+/** 投影层每帧向下游发布的载荷。 */
+export interface ArchiveProjectionFrame {
+  /** 卡片纸面在屏幕上的单应矩阵（输入坐标已按 renderScale 放大）。 */
+  matrix3d: string;
+  /** 阅读层矩阵使用的超采样倍数，DOM 尺寸为 DETAIL_DOM_* × renderScale。 */
+  renderScale: number;
+  /** 详情镜头进度：0 为外部姿态，1 为详情取景。 */
+  detailProgress: number;
 }
 
 /**

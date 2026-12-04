@@ -10,6 +10,8 @@ import {
 } from 'three';
 import { RenderState } from './render-state';
 import { loadCassette } from './cassette-model';
+import { approachDetailProgress, mixDetailPose, solveDetailScale } from './detail-pose';
+import { type ArchiveProjectionFrame } from './detail-card-projection';
 import { CARD_HEIGHT, CARD_WIDTH, renderArchiveFrame } from './scene-runtime/frame-render';
 
 export interface ArchiveScenePose {
@@ -24,6 +26,7 @@ export interface ArchiveFrameStats {
 
 const MAX_ROTATION_DEGREES = 50;
 const MAX_ZOOM = 1.15;
+const FIRST_FRAME_MS = 16;
 
 function fitCardToViewport(camera: PerspectiveCamera): number {
   // 近侧卡角会在旋转时变大，按最外侧投影留出 4% 的边距。
@@ -39,10 +42,17 @@ function fitCardToViewport(camera: PerspectiveCamera): number {
   return Math.min(1, horizontalScale / MAX_ZOOM, verticalScale / MAX_ZOOM);
 }
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
 export function createArchiveScene(
   viewport: HTMLElement,
   canvas: HTMLCanvasElement,
-  publishProjection: (matrix: string | null) => void,
+  publishProjection: (frame: ArchiveProjectionFrame | null) => void,
   showFallback: () => void,
   modelUrl?: string,
 ) {
@@ -74,6 +84,10 @@ export function createArchiveScene(
   let disposed = false;
   let model: Awaited<ReturnType<typeof loadCassette>> | undefined;
   let modelReady = modelUrl === undefined;
+  // 详情镜头只改卡片自身的缩放与旋转，相机保持在原处，关闭后回到外部姿态。
+  let detailTarget = 0;
+  let detailProgress = 0;
+  let lastTime: number | undefined;
 
   if (modelUrl !== undefined) {
     showFallback();
@@ -107,7 +121,7 @@ export function createArchiveScene(
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
 
-  function tick() {
+  function tick(time: number) {
     handle = requestAnimationFrame(tick);
     if (contextLost || !modelReady) return;
 
@@ -121,10 +135,33 @@ export function createArchiveScene(
       camera.updateProjectionMatrix();
       fitScale = fitCardToViewport(camera);
     }
-    card.rotation.y = MathUtils.degToRad(
-      MathUtils.clamp(pose.rotation, -MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
+
+    const elapsed = lastTime === undefined ? FIRST_FRAME_MS : time - lastTime;
+    lastTime = time;
+    if (detailProgress !== detailTarget) {
+      detailProgress = approachDetailProgress(
+        detailProgress,
+        detailTarget,
+        elapsed,
+        prefersReducedMotion(),
+      );
+    }
+
+    const detailScale = solveDetailScale(
+      camera.fov,
+      camera.aspect,
+      camera.position.z,
+      CARD_WIDTH,
+      CARD_HEIGHT,
     );
-    card.scale.setScalar(MathUtils.clamp(pose.zoom, 0.7, MAX_ZOOM) * fitScale);
+    const mixed = mixDetailPose(
+      MathUtils.clamp(pose.zoom, 0.7, MAX_ZOOM) * fitScale,
+      MathUtils.clamp(pose.rotation, -MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
+      detailScale,
+      detailProgress,
+    );
+    card.rotation.y = MathUtils.degToRad(mixed.rotation);
+    card.scale.setScalar(mixed.scale);
     if (
       renderArchiveFrame({
         state,
@@ -134,6 +171,7 @@ export function createArchiveScene(
         renderer,
         viewport: size,
         publishProjection,
+        detailProgress,
         paper: model?.paper,
       })
     ) {
@@ -149,6 +187,13 @@ export function createArchiveScene(
     },
     setPose(nextPose: ArchiveScenePose) {
       pose = nextPose;
+    },
+    /** 打开时卡片缓动到接近满幅的正面取景，关闭时回到外部姿态。 */
+    setDetail(open: boolean) {
+      detailTarget = open ? 1 : 0;
+    },
+    getDetailProgress() {
+      return detailProgress;
     },
     getStats(): ArchiveFrameStats {
       return { rendered, reused };

@@ -1,0 +1,119 @@
+/* 卡面阅读层：尺寸以 DETAIL_DOM_* 为基准，投影矩阵把超采样坐标映射到纸面。 */
+.reading {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  transform: var(--archive-reading-transform, none) scale(var(--archive-render-scale, 1));
+  visibility: var(--archive-reading-visibility, hidden);
+  overflow: hidden;
+  background: #f8f6f1;
+  color: #1f2933;
+  contain: layout paint;
+  will-change: transform;
+}
+
+.fallback {
+  position: static;
+  max-width: 100%;
+  background: transparent;
+  color: #1f2933;
+}
+
+.fallback .summary {
+  height: auto;
+  padding: 0;
+}
+
+.fallback .detail {
+  position: static;
+  padding: 0;
+  background: transparent;
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  padding: 24px;
+  opacity: calc(1 - var(--archive-reading-detail, 0));
+  transition: opacity 120ms linear;
+}
+
+.summary[data-inactive='true'] {
+  pointer-events: none;
+}
+
+.detail {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 24px;
+  background: #f8f6f1;
+  opacity: var(--archive-reading-detail, 1);
+  transition: opacity 120ms linear;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.description {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.author {
+  margin: 0;
+  color: #52606d;
+  font-size: 13px;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.7;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+.body:focus-visible {
+  outline-color: #1f2933;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .summary,
+  .detail {
+    transition: none;
+  }
+}
+
+.fallback .summary[data-inactive='true'] {
+  display: none;
+}
