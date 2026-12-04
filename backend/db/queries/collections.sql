@@ -33,8 +33,14 @@ WHERE account_id = @account_id AND NOT is_default;
 -- name: CreateCollection :one
 -- 上限在 SQL 里判：应用层先数再插会在并发下多建一个。
 -- 唯一名冲突由 uq_collections_name 抛 23505，handler 映射 422。
-INSERT INTO collections (account_id, name, description)
-SELECT @account_id, @name, @description
+INSERT INTO collections (account_id, name, description, visibility)
+SELECT @account_id, @name, @description,
+       CASE WHEN (
+           SELECT COALESCE(p.value, k.default_value) = 'true'::jsonb
+           FROM setting_keys k
+           LEFT JOIN user_preferences p ON p.key = k.key AND p.account_id = @account_id
+           WHERE k.key = 'collection.public_default' AND k.scope = 'user'
+       ) THEN 'public' ELSE 'private' END
 WHERE (SELECT count(*) FROM collections AS c2
        WHERE c2.account_id = @account_id AND NOT c2.is_default) < @max_collections
 RETURNING id, name, description, is_default, visibility, created_at, updated_at;

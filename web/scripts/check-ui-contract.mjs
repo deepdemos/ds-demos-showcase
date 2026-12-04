@@ -6,6 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
+import {
+  findRestrictedArchiveDynamicImportsInSourceFile,
+  formatArchiveDynamicImportError,
+  isInsideDir,
+  toPosixPath,
+} from './ui-contract-rules.mjs';
+
 const webRoot = path.resolve(import.meta.dirname, '..');
 const srcRoot = path.join(webRoot, 'src');
 const uiRoot = path.join(srcRoot, 'components', 'ui');
@@ -13,11 +20,8 @@ const devRoomRoot = path.join(srcRoot, 'dev-room');
 const testRoot = path.join(srcRoot, 'test');
 const errors = [];
 
-const rel = (file) => path.relative(webRoot, file).split(path.sep).join('/');
-const isInside = (file, dir) => {
-  const relative = path.relative(dir, file);
-  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
-};
+const rel = (file) => toPosixPath(path.relative(webRoot, file));
+const isInside = isInsideDir;
 const parse = (file) =>
   ts.createSourceFile(
     file,
@@ -33,7 +37,8 @@ const sourceFiles = fs
   .filter((entry) => typeof entry === 'string' && /\.(ts|tsx)$/.test(entry))
   .map((entry) => path.join(srcRoot, entry));
 
-// 1) Ring UI 只允许出现在控件库内部。
+// 1) Ring UI 只允许出现在控件库内部；控件库之外也不允许动态 import('three') 或 ui/archive 内部模块
+// （静态 import 由 ESLint no-restricted-imports 负责）。
 const isRingUI = (spec) =>
   spec === '@jetbrains/ring-ui-built' ||
   spec.startsWith('@jetbrains/ring-ui-built/') ||
@@ -54,6 +59,10 @@ for (const file of sourceFiles) {
     ts.forEachChild(node, visit);
   };
   visit(sf);
+
+  for (const violation of findRestrictedArchiveDynamicImportsInSourceFile(sf, file)) {
+    errors.push(formatArchiveDynamicImportError(rel(file), violation));
+  }
 }
 
 // 2) 控件库导出必须与 registry 对应；一个控件可以注册多种样式；ID 必须唯一且支持 <控件>/<样式>。
