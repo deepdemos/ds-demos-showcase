@@ -7,6 +7,7 @@
 
 - 本仓库正在**完全重构**：后端 Go 1.27 + chi，前端 React 18.3 + Ring UI 7。旧的 Vue 3 + FastAPI 实现只保留在 `main` 历史中，不再维护。
 - `dev` 上已有基础脚手架：`backend/`（chi + `/healthz`）、`web/`（Vite 8 + React Router 7 + TanStack Query 5 + Ring UI + Tailwind CSS 4）、Dev Room（分类、分页、浅色/暗色）与 `ui-contract` 检查；尚无业务代码。
+- 默认前端暂时住在 `web/`；变种目录、身份、cookie、匹配规则与判定表见 [前端变种设计](docs/前端变种设计.md)。默认前端当前只有一个，这是过渡状态，不是永久约束。
 - 已定方向：PostgreSQL 18 + sqlc/pgx、OpenAPI 契约生成、Nginx 静态 + Go API 同域反代、OSS 预签名直传；按里程碑接入。
 - 未经讨论不要改架构、加依赖或跳过上面的接入顺序。
 
@@ -48,7 +49,7 @@
 - 每个 PR 必须关联 issue（`Closes #N` / `Fixes #N` / `Refs #N`）；CI 红或发现 bug 必须先建 issue，再修复。
 - 每个 PR 必须经过独立 review，review 结果必须用 `gh pr review` 回复在 PR 上（普通 issue comment 不算）；review 评论必须晚于最新 commit，push 后必须重新 review。有潜在问题禁止合并。不强制其他 owner approve，作者可在无阻断项后自行合并。CI `pr-guard` 会检查该 review 评论。
 - 不确定先 ask：需求、边界、技术选型、数据/安全取舍等任何不确定问题，必须先问用户/负责人，不得自行假设或替用户拍板；review 时也必须检查这一点。
-- 一个 PR 只做一类修改；**手写部分**改动超过 20 个文件会被 `pr-guard` 直接打回。生成物（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`）不计入——它们由 `contract` job 的「重新生成后 diff 为空」校验。**pr-guard 不限行数**：单文件大小由 `file-size` 管（>500 警告，>800 失败）。
+- 一个 PR 只做一类修改；**手写部分**改动超过 20 个文件会被 `pr-guard` 直接打回。生成物（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`）不计入——它们由 `contract` job 的「重新生成后 diff 为空」校验。默认前端在 `web/`，变种前端在各自的 frontends/<id>/，变种也有对应的生成目录。**pr-guard 不限行数**：单文件大小由 `file-size` 管（>500 警告，>800 失败）。
 - 单文件超过 500 行报告过耦合风险（不红）；超过 800 行 `file-size` 直接失败，必须拆分。
 
 ## 前端开发规范（硬约束）
@@ -62,32 +63,32 @@
 - **不要自己发明视觉语言**。不加动效、不加渐变/阴影/装饰性图形、不调品牌色、不做「更好看」的卡片排版。
 - **用最少的结构把功能跑通**：能用一个 `div` + Tailwind 基础 utility 说清的，不引入组件；能用文字说清的，不加图标。
 - **不预设视觉方案**。需要留位置时用中性占位（灰块 + 说明文字），并在 PR 描述里标明「此处视觉待定」。
-- **控件库照旧是唯一控件来源**（见下），但控件本身的样式保持中性——样式最终由视觉负责人统一覆盖，不要在控件里写死品牌样式。
+- **每套前端各自只有一套控件库**（见下），但控件本身的样式保持中性——样式最终由视觉负责人统一覆盖，不要在控件里写死品牌样式。
 - 页面文案照旧全中文；但**不代写营销文案**，功能性提示为准（「暂无作品」而不是「快来发现精彩吧」）。
 
 判断标准一句话：**这个改动如果被视觉负责人整体重做，功能还在吗？** 在就说明分工没错；不在就说明把视觉和功能焊在一起了。
 
 ### 控件库
 
-- 页面（含页面级组件）**不得直接使用** Ring UI 或任何第三方 UI 控件，只能从自有控件库 `web/src/components/ui` 导入。
-- 控件库是页面可用的唯一控件来源；每个控件必须有明确的 props 类型、事件回调和可访问性属性。
-- 简单自定义样式使用 Tailwind CSS 4 utilities；复杂样式可用 CSS Modules；Ring UI 只允许在控件库内使用。
-- 需要新控件时：先加入控件库并导出，再在页面使用；不允许页面内临时拼装第三方控件。
+- 页面（含页面级组件）**不得直接使用** Ring UI 或任何第三方 UI 控件，只能从当前前端自己的控件库导入：当前默认前端的控件库是 `web/src/components/ui`，变种在各自的 frontends/<id>/ 下有对应的控件库。各套前端的控件库、路由与样式**不共享**。
+- 每套前端的控件库是该套页面可用的唯一控件来源；每个控件必须有明确的 props 类型、事件回调和可访问性属性。
+- 简单自定义样式使用 Tailwind CSS 4 utilities；复杂样式可用 CSS Modules；Ring UI 只允许在该前端的控件库内使用。
+- 需要新控件时：先加入该前端的控件库并导出，再在页面使用；不允许页面内临时拼装第三方控件。
 
 ### Dev Room
 
-- 控件库中的**每一个控件都必须出现在 Dev Room**（站内 `/dev-room`，生产环境不注册该路由），并覆盖其全部公开变体/状态（含 disabled/loading/error 等）。
+- **每套前端有自己的 Dev Room**：当前默认前端在 `web/`（站内 `/dev-room`，生产环境不注册该路由），变种在各自的 frontends/<id>/ 下。该前端控件库中的**每一个控件都必须出现在自己的 Dev Room**，并覆盖其全部公开变体/状态（含 disabled/loading/error 等）。
 - 控件注册名格式为 `<控件>/<样式>`（如 `button/primary`）：同一种控件可以登记多种样式，便于扩展；注册名 kebab-case、唯一、稳定，不随文案变化。
-- 每个注册项在 `registry.tsx` 中声明 `component`（对应控件库导出）、中文 `name`、`category` 与示例；分类统一在 `controlCategories` 中维护。
+- 每个注册项在该前端的 `registry.tsx` 中声明 `component`（对应控件库导出）、中文 `name`、`category` 与示例；分类统一在 `controlCategories` 中维护。当前默认前端的对应文件是 `web/src/components/ui/registry.tsx`，变种在自己的目录下维护同构文件。
 - Dev Room 显示注册名并在 DOM 上用 `data-control-id` 暴露；用户与 agent 用它指代控件。
 - Dev Room 支持分类筛选、分页与浅色/暗色切换；所有前端文案使用中文。
-- 新增或修改控件，必须在同一个 PR 里同步更新 Dev Room 示例、注册名与分类；Dev Room 未登记 = 控件不可用。
+- 新增或修改控件，必须在同一个 PR 里同步更新**该前端**的 Dev Room 示例、注册名与分类；Dev Room 未登记 = 该控件在该前端不可用。
 - Dev Room 只用于开发和演示。
 
 ### 接线
 
 - **Dev Room 之外的交互型控件必须已接线**：点击/提交/跳转/受控状态必须连接到真实的 handler、路由或 API。判定口径是「收到一个 React 事件回调（`onXxx`）或一个导航目标（`href` / `to` / `type=submit`）」。
-- **纯展示型控件可以没有回调**，但必须在 `web/src/components/ui/registry.tsx` 的 `presentationalControls` 里显式列出（当前是 `Skeleton` / `EmptyState`）。这份名单放在 registry 而不是门禁脚本里，是为了让它和控件定义出现在同一个 diff 里、有人 review。**往名单里加一个控件 = 声明它不承载交互**，所以只在真的没有交互时才加。
+- **纯展示型控件可以没有回调**，但必须在当前默认前端的 `web/src/components/ui/registry.tsx` 的 `presentationalControls` 里显式列出（当前是 `Skeleton` / `EmptyState`）；变种在自己的对应文件里维护同样的名单。这份名单放在 registry 而不是门禁脚本里，是为了让它和控件定义出现在同一个 diff 里、有人 review。**往名单里加一个控件 = 声明它不承载交互**，所以只在真的没有交互时才加。
 - 禁止占位实现：空 `onClick`、`TODO`、仅 `console.log`、只有样式没有行为的按钮，一律不允许合入。
 - 演示用途的未接线控件只允许存在于 Dev Room。
 
@@ -101,11 +102,11 @@ CI 必须自动拦截以下情况，不依赖人工 review：
 4. 新增控件未同时提交 Dev Room 示例。
 5. 注册名缺失/格式错误/重复、分类未定义，或 Dev Room 未渲染 `data-control-id`。
 
-以上检查由 CI 的 `ui-contract` job 执行，未通过不允许合并。
+以上检查由 CI 的 `ui-contract` job 执行，未通过不允许合并。检查按每套前端分别执行：一套前端的控件库只服务自己的页面与 Dev Room，注册项、`presentationalControls` 与接线清单都不跨前端共享。
 
 ## CI 与合并门槛
 
-- 所有 PR 必须 CI 全绿才能合并；`dev` / `main` / `release` 的 required checks：`backend`、`frontend`、`ui-contract`、`file-size`、`contract`、`pr-guard`、`e2e`（`contract` 自 2026-11-01、`e2e` 自 2026-11-08 起为 required）。
+- 所有 PR 必须 CI 全绿才能合并；`dev` / `main` / `release` 的 required checks：`backend`、`frontend`、`ui-contract`、`file-size`、`contract`、`pr-guard`（`contract` 自 2026-11-01 起为 required）。**`e2e` 不是 required check**（与 CI 实物一致）：它红了不挡合并，但**要有人看**。
 - CI 失败先读 `docs/development-workflow.md`，按 issue-first 处理，不得绕过。
 - 不允许以“跳过 CI”的方式合并，包括管理员；CI 自身坏了先修 CI。
 - 新逻辑必须带测试；修 bug 先补能复现的测试。
@@ -133,7 +134,7 @@ CI 必须自动拦截以下情况，不依赖人工 review：
 - 数据库变更只加新 migration，禁止修改已合入的 migration。
 - **表结构是两段式历史**：`db/schema/*.sql` 是**冻结基线**（等价于「0000 号迁移」，永不再改），`db/migrations/NNNN_*.sql` 是基线之后的全部变化（只增不改）。**改表只有一条路：加一条迁移**，见 `db/migrations/README.md`。
 - 设计文档只写字段语义、状态机与「DDL 见 xxx.sql」的指针，**不复制建表语句**——由 `scripts/check-schema.mjs` 门禁拦截。迁移的命名与校验和由 `scripts/check-migrations.mjs` 守（改了已合入的迁移会红）。本地验真库：`npm run db:up` + `node scripts/verify-schema.mjs`。
-- 依赖：能用标准库 / 现有依赖解决的不加新依赖；新依赖需在 PR 说明理由与体积影响。Ring UI 只允许在控件库内使用。
+- 依赖：能用标准库 / 现有依赖解决的不加新依赖；新依赖需在 PR 说明理由与体积影响。Ring UI 只允许在当前前端的控件库内使用。
 - 注释只写代码无法表达的“为什么”，用中文；标识符用英文。
 
 ## 安全红线（不可协商）

@@ -32,7 +32,7 @@
 - 一个 PR 只允许一类修改：功能、重构、格式化、文档不能混在一起；review 必须确认。
 - pr-guard 只限**改动文件数**：**手写部分** ≤20 个文件；超过直接打回，按“一类一 PR”拆分。
 - **pr-guard 不限行数**。行数曾是「可 review 性」的代理，但在本仓库被生成物证明不可靠——一次契约改动会连带重生成上百行机器产物，按总量卡只会逼人砍测试。**单个文件多大由 `file-size` 管**（>500 行警告，>800 行失败），那才是「读不动」的直接判据。
-- **生成物不计入文件数**：`backend/internal/api/`（oapi-codegen）、`backend/internal/store/`（sqlc）、`web/src/api/gen/`（orval）三个目录下的文件不参与统计。它们不靠人眼 review，而是由 `contract` job「重新生成后 `git diff --exit-code`」校验，那道门禁比任何行数规则都可靠。往这份白名单加路径 = 声明该目录不再手写，需在 PR 说明里讲清；要放的是手写文件，正确做法是把它挪出去。
+- **生成物不计入文件数**：`backend/internal/api/`（oapi-codegen）、`backend/internal/store/`（sqlc）、`web/src/api/gen/`（orval）三个目录下的文件不参与统计。它们不靠人眼 review，而是由 `contract` job「重新生成后 `git diff --exit-code`」校验，那道门禁比任何行数规则都可靠。往这份白名单加路径 = 声明该目录不再手写，需在 PR 说明里讲清；要放的是手写文件，正确做法是把它挪出去。默认前端在 `web/`，变种前端在各自的 frontends/<id>/，每套前端有各自的生成目录，分别按同一规则校验。
 - **纯文档 PR 豁免规模上限**：改动全部位于 `docs/` 下时只校验标题类型与 issue 关联，不校验行数与文件数——设计文档天然上千行，按 500 行切会把一份连贯的设计切碎。混入任何非 `docs/` 文件即恢复规模校验（fail-closed）。
 - PR 描述至少包含：关联 issue、变更类型/范围、为什么、验证、风险、影响面、review 结果。
 
@@ -48,6 +48,8 @@
     node --test scripts/*.test.mjs
     pnpm --dir web test:e2e      # 浏览器用例（冒烟 + 七步闭环），要求 API + 前端已经起着，见 开发环境.md
     cd backend && go vet ./... && go test ./...
+
+默认前端在 `web/`；变种前端在各自的 frontends/<id>/，每套分别跑同一组 format / lint / typecheck / test / build / check:ui 命令。
 
 仓库工具（`scripts/` 下的门禁脚本）在**根目录**用 npm 装依赖，只有 `contract` 相关的那几个需要：
 
@@ -71,7 +73,7 @@ PostgreSQL 18 跑断言。唯一依赖是 `@electric-sql/pglite`（WASM 版 PG�
 
 ### 单文件行数
 
-file-size 扫描 git 跟踪的源码（.go .ts .tsx .js .jsx .mjs .cjs .css），排除 .d.ts 与三个生成目录（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`，名单与 `check-pr.mjs` 共用）；门禁脚本用 node --test 自检：
+file-size 扫描 git 跟踪的源码（.go .ts .tsx .js .jsx .mjs .cjs .css），排除 .d.ts 与三个生成目录（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`，名单与 `check-pr.mjs` 共用）；门禁脚本用 node --test 自检。默认前端在 `web/`，变种前端在各自的 frontends/<id>/；每套前端分别跑同一组前端门禁，file-size 对每套源码一视同仁：
 
 - 单文件 >500 行：过耦合风险警告（不红），review 必须关注，能拆则拆。
 - 单文件 >800 行：直接失败，必须拆分。
@@ -227,7 +229,7 @@ review 正文里必须有一段 `## 结论落地`：
 - [ ] 只有一类修改；无混入的无关重构/格式化。
 - [ ] 手写部分改动 ≤20 个文件（三个生成目录不计入）；行数不限，但单文件 >500 行会告警，>800 行直接失败。
 - [ ] file-size 警告文件是否被触碰；>800 行是否拆分。
-- [ ] CI 全绿：backend / frontend / ui-contract / file-size / contract / pr-guard / e2e。
+- [ ] CI 全绿：backend / frontend / ui-contract / file-size / contract / pr-guard（e2e 非 required，但红了要有人看）。
 - [ ] review 评论晚于最新 commit；push 后已重新 review。
 - [ ] 不确定的问题已 ask 并记录；没有未经确认的假设。
 - [ ] 有测试；bug 修复有复现测试；无占位/未使用代码。
@@ -240,8 +242,8 @@ review 正文里必须有一段 `## 结论落地`：
 | Job | 作用 |
 | --- | --- |
 | backend | gofmt / 分层（import 方向）/ vet / test -race / build |
-| frontend | format / lint / typecheck / test / build |
-| ui-contract | 控件库、Dev Room、注册名、接线检查 |
+| frontend | 每套前端分别跑 format / lint / typecheck / test / build |
+| ui-contract | 控件库、Dev Room、注册名、接线检查（按变种/每套前端分别跑） |
 | file-size | 单文件 >500 警告，>800 失败；脚本自检 |
 | contract | 契约（目录表引用一致）、表结构静态检查、可变常量锚点、迁移门禁、**契约兼容**、**真库校验** |
 | pr-guard | issue 关联、单一标题、手写部分 ≤20 文件（生成物不计，行数不限）、必须存在晚于最新 commit 的 review 评论 |
