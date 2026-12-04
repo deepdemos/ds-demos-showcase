@@ -66,9 +66,9 @@ describe('档案单卡组件', () => {
         modelUrl="/model.glb"
       />,
     );
-    expect(screen.getByRole('status')).toBeVisible();
-    // three 与模型加载都是异步的：等场景就绪再推进帧，否则拿到的是 undefined。
+    // three 与模型加载都是异步的：等场景真正创建后再断言回退态、再推进帧。
     await waitFor(() => expect(runFrame).toBeTypeOf('function'));
+    expect(screen.getByRole('status')).toBeVisible();
     await act(async () => {
       await Promise.resolve();
     });
@@ -94,6 +94,8 @@ describe('档案单卡组件', () => {
       modelUrl: '/model.glb',
     };
     const { unmount } = render(<ArchiveShowcase {...props} />);
+    // 场景是懒加载的：等模型请求真正发出后再卸载，才能覆盖「卸载后才完成」这条路径。
+    await waitFor(() => expect(modelLoad).toHaveBeenCalled());
     unmount();
     const loaded = {
       group: new Group(),
