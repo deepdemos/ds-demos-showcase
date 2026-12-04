@@ -54,6 +54,7 @@ export const DetailCardOverlay = forwardRef<DetailCardOverlayHandle, DetailCardO
     const rootRef = useRef<HTMLElement>(null);
     const bodyRef = useRef<HTMLDivElement>(null);
     const detailVisibleRef = useRef(detailVisible);
+    const focusPending = useRef(detailVisible);
     const openButtonId = useId();
 
     useImperativeHandle(
@@ -70,6 +71,10 @@ export const DetailCardOverlay = forwardRef<DetailCardOverlayHandle, DetailCardO
           root.style.setProperty('--archive-render-scale', String(frame.renderScale));
           root.style.setProperty('--archive-reading-visibility', 'visible');
           root.style.setProperty('--archive-reading-detail', String(frame.detailProgress));
+          if (focusPending.current && bodyRef.current) {
+            bodyRef.current.focus();
+            focusPending.current = false;
+          }
         },
       }),
       [],
@@ -80,29 +85,24 @@ export const DetailCardOverlay = forwardRef<DetailCardOverlayHandle, DetailCardO
       const wasVisible = detailVisibleRef.current;
       detailVisibleRef.current = detailVisible;
       if (detailVisible) {
-        bodyRef.current?.focus();
+        focusPending.current =
+          !fallback && !rootRef.current?.style.getPropertyValue('--archive-reading-visibility');
+        if (!focusPending.current) bodyRef.current?.focus();
       } else if (wasVisible) {
+        focusPending.current = false;
         const document = rootRef.current?.ownerDocument;
         document?.getElementById(openButtonId)?.focus();
       }
-    }, [detailVisible, openButtonId]);
-
-    useEffect(() => {
-      if (!detailVisible) return;
-      const document = rootRef.current?.ownerDocument;
-      if (!document) return;
-      const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        onClose();
-      };
-      document.addEventListener('keydown', onKeyDown);
-      return () => document.removeEventListener('keydown', onKeyDown);
-    }, [detailVisible, onClose]);
+    }, [detailVisible, fallback, openButtonId]);
 
     return (
       <article
         ref={rootRef}
+        onKeyDown={(event) => {
+          if (!detailVisible || event.key !== 'Escape' || event.defaultPrevented) return;
+          event.preventDefault();
+          onClose();
+        }}
         className={fallback ? styles.fallback : styles.reading}
         style={fallback ? undefined : { width: DETAIL_DOM_WIDTH, height: DETAIL_DOM_HEIGHT }}
       >

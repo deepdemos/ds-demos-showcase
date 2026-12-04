@@ -31,14 +31,14 @@ describe('DetailCardOverlay', () => {
   it('详情态聚焦正文，Esc 与返回都触发关闭', () => {
     const onClose = vi.fn();
     const { rerender } = render(
-      <DetailCardOverlay {...baseProps} detailVisible onClose={onClose} />,
+      <DetailCardOverlay {...baseProps} fallback detailVisible onClose={onClose} />,
     );
 
     const body = screen.getByRole('group', { name: '档案正文' });
     expect(body).toHaveTextContent('详情正文');
     expect(body).toHaveFocus();
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('group', { name: '档案正文' }), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: '返回' }));
     expect(onClose).toHaveBeenCalledTimes(2);
@@ -46,6 +46,32 @@ describe('DetailCardOverlay', () => {
     rerender(<DetailCardOverlay {...baseProps} detailVisible={false} onClose={onClose} />);
     expect(screen.queryByRole('group', { name: '档案正文' })).toBeNull();
     expect(screen.getByRole('button', { name: '查看详情' })).toHaveFocus();
+  });
+
+  it('两个详情展开时仅关闭收到 Esc 的卡片', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    render(
+      <>
+        <DetailCardOverlay {...baseProps} fallback detailVisible onClose={first} />
+        <DetailCardOverlay {...baseProps} fallback detailVisible onClose={second} />
+      </>,
+    );
+    fireEvent.keyDown(screen.getAllByRole('group')[1], { key: 'Escape' });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('初始展开的投影层首次可见时聚焦正文', () => {
+    const ref = createRef<DetailCardOverlayHandle>();
+    render(<DetailCardOverlay ref={ref} {...baseProps} detailVisible />);
+    const body = screen.getByRole('group');
+    body.blur();
+    ref.current!.applyProjection({ matrix3d: 'none', renderScale: 2, detailProgress: 1 });
+    expect(body).toHaveFocus();
+    body.blur();
+    ref.current!.applyProjection({ matrix3d: 'none', renderScale: 2, detailProgress: 1 });
+    expect(body).not.toHaveFocus();
   });
 
   it('把投影矩阵写到根节点，并在投影失效时清除', () => {

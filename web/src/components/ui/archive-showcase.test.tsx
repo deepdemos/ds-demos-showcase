@@ -267,7 +267,7 @@ describe('档案单卡组件', () => {
       Math.min(...corners.map((corner) => corner.x));
     expect(spanX).toBeCloseTo(256 * DETAIL_VIEW_FILL, 0);
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('group', { name: '档案正文' }), { key: 'Escape' });
     expect(screen.getByRole('group', { name: '档案正文' })).toBeInTheDocument();
     for (let frame = 91; frame <= 190; frame++) act(() => runFrame(frame * 16));
     expect(screen.queryByRole('group', { name: '档案正文' })).toBeNull();
@@ -316,7 +316,7 @@ describe('档案单卡组件', () => {
     expect((minX + maxX) / 2).toBeCloseTo(128, 0);
     expect((minY + maxY) / 2).toBeCloseTo(128, 0);
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('group', { name: '档案正文' }), { key: 'Escape' });
     for (let frame = 91; frame <= 190; frame++) act(() => runFrame(frame * 16));
     expect(screen.queryByRole('group', { name: '档案正文' })).toBeNull();
     expect(screen.getByRole('button', { name: '查看详情' })).toHaveFocus();
