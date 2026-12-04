@@ -49,11 +49,11 @@ func (h *Handler) curator(ctx context.Context, r *http.Request) (demo.Actor, err
 
 // AddDemoChannel 给作品追加一个渠道，或改某个渠道的可见性。
 func (h *Handler) AddDemoChannel(w http.ResponseWriter, r *http.Request, slug string) {
-	actor, err := h.curator(r.Context(), r)
-	if err != nil {
-		writeChannelError(w, r, err)
+	authActor, ok := h.requireActorPermission(r.Context(), w, r, demo.PermCurate, "没有渠道策展权限")
+	if !ok {
 		return
 	}
+	actor := demoActorOf(authActor)
 
 	// 与本仓其它写端点一致：请求体在 handler 里解，生成出来的接口不带 body 参数
 	// （见 api/oapi-codegen-server.yaml，契约仍然完整描述请求体）。
@@ -90,11 +90,11 @@ func (h *Handler) AddDemoChannel(w http.ResponseWriter, r *http.Request, slug st
 
 // RemoveDemoChannel 从某个渠道撤下，作品可以仍有别的渠道。
 func (h *Handler) RemoveDemoChannel(w http.ResponseWriter, r *http.Request, slug string, channel string) {
-	actor, err := h.curator(r.Context(), r)
-	if err != nil {
-		writeChannelError(w, r, err)
+	authActor, ok := h.requireActorPermission(r.Context(), w, r, demo.PermCurate, "没有渠道策展权限")
+	if !ok {
 		return
 	}
+	actor := demoActorOf(authActor)
 	if err := h.demos.RemoveChannel(r.Context(), actor, slug, channel); err != nil {
 		writeChannelError(w, r, err)
 		return
@@ -140,8 +140,7 @@ func langPtrOf(v *api.DemoChannelRequestLang) string {
 // 不塞进详情：详情是公开读的出口，字段面讲的是「读者看到的这一件作品」，
 // 渠道是运营视角。混在一起要么让公开字段变胖，要么要按角色裁剪同一份 schema。
 func (h *Handler) ListDemoChannels(w http.ResponseWriter, r *http.Request, slug string) {
-	if _, err := h.curator(r.Context(), r); err != nil {
-		writeChannelError(w, r, err)
+	if _, ok := h.requireActorPermission(r.Context(), w, r, demo.PermCurate, "没有渠道策展权限"); !ok {
 		return
 	}
 

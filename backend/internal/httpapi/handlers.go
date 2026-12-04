@@ -270,3 +270,18 @@ func demoActorOf(a identity.Actor) demo.Actor {
 		Role:      a.Role,
 	}
 }
+
+// hasStaffDemoReadPerm 通过 Authorizer.Check 判定是否具备审核/发布读权限，
+// 供 preview 与 revisions 的两段式「作者本人或持权限」路径复用。
+func hasStaffDemoReadPerm(ctx context.Context, authz *identity.Authorizer, sub string) bool {
+	if authz == nil || sub == "" {
+		return false
+	}
+	if ok, err := authz.Check(ctx, sub, demo.PermReview); err == nil && ok {
+		return true
+	}
+	if ok, err := authz.Check(ctx, sub, demo.PermPublish); err == nil && ok {
+		return true
+	}
+	return false
+}

@@ -46,30 +46,23 @@ func parseAdminModelStatus(raw *string) (pgtype.Text, bool) {
 // 管理端模型列表同时服务于导入、手动新建与后续治理（#597），把任意一个模型管理权限
 // 绑死都会挡住只持有另外一把键的角色。
 func (h *Handler) requireAnyPermission(ctx context.Context, r *http.Request, keys ...string) (demo.Actor, error) {
-	if h.identity == nil || h.queries == nil {
+	if h.authz == nil {
 		return demo.Actor{}, errNotWired
 	}
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
+	actor, err := h.authz.Require(ctx, readSessionCookie(r))
 	if err != nil {
 		return demo.Actor{}, err
 	}
 	for _, key := range keys {
-		ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{
-			Sub:           account.Sub,
-			PermissionKey: key,
-		})
+		ok, err := h.authz.Check(ctx, actor.Sub, key)
 		if err != nil {
 			return demo.Actor{}, err
 		}
 		if ok {
-			return demo.Actor{
-				AccountID: account.ID,
-				UserID:    account.UserID,
-				Role:      account.Role,
-			}, nil
+			return demoActorOf(actor), nil
 		}
 	}
-	return demo.Actor{}, errForbidden
+	return demo.Actor{}, identity.ErrForbidden
 }
 
 // modelSpecsMap 一次读出全部模型档案并按 model_id 建表。
@@ -104,7 +97,7 @@ func (h *Handler) ListAdminModels(w http.ResponseWriter, r *http.Request, params
 			writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
 		case errors.Is(err, identity.ErrAccountBanned):
 			writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
-		case errors.Is(err, errForbidden):
+		case errors.Is(err, identity.ErrForbidden), errors.Is(err, errForbidden):
 			writeError(w, http.StatusForbidden, api.Forbidden, "没有模型管理权限")
 		case errors.Is(err, errNotWired):
 			writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")

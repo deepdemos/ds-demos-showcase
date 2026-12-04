@@ -16,6 +16,7 @@ import (
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/model"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
@@ -71,14 +72,17 @@ type benchmarkImporter struct {
 
 // ImportBenchmarks 对应 POST /api/v1/admin/benchmarks/import。
 func (h *Handler) ImportBenchmarks(w http.ResponseWriter, r *http.Request) {
-	if h.queries == nil || h.identity == nil || h.pool == nil {
+	if h.queries == nil || h.pool == nil {
 		unavailable(w, errors.New("database not configured"))
 		return
 	}
-	actor, ok := h.benchmarkImportActor(w, r)
+	authCtx, authCancel := context.WithTimeout(r.Context(), queryTimeout)
+	authActor, ok := h.requireActorPermission(authCtx, w, r, model.PermBenchmarkImport, "没有基准导入权限")
+	authCancel()
 	if !ok {
 		return
 	}
+	actor := demoActorOf(authActor)
 
 	var body api.BenchmarkImportRequest
 	if err := decodeJSON(w, r, &body); err != nil {
