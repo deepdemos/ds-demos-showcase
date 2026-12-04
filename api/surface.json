@@ -184,6 +184,12 @@
         "optional": true
       }
     },
+    "AdminSettingsList": {
+      "items": {
+        "type": "[]SiteSettingItem",
+        "optional": false
+      }
+    },
     "AppealDecision": {
       "decision": {
         "type": "AppealDecisionDecision",
@@ -2682,6 +2688,40 @@
         "optional": false
       }
     },
+    "SiteSettingItem": {
+      "defaultValue": {
+        "type": "interface{}",
+        "optional": false
+      },
+      "description": {
+        "type": "string",
+        "optional": false
+      },
+      "id": {
+        "type": "int64",
+        "optional": true
+      },
+      "isOverridden": {
+        "type": "bool",
+        "optional": false
+      },
+      "key": {
+        "type": "string",
+        "optional": false
+      },
+      "updatedAt": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "value": {
+        "type": "interface{}",
+        "optional": false
+      },
+      "valueType": {
+        "type": "SiteSettingValueType",
+        "optional": false
+      }
+    },
     "SubmissionResult": {
       "lifecycleState": {
         "type": "LifecycleState",
@@ -3126,6 +3166,12 @@
       "approved",
       "rejected"
     ],
+    "SiteSettingValueType": [
+      "boolean",
+      "json",
+      "number",
+      "string"
+    ],
     "SubmissionResultModerationState": [
       "approved",
       "pending",
@@ -3353,6 +3399,16 @@
     "POST /api/v1/admin/reviews/{kind}/{id}": {
       "method": "ReviewEntity",
       "pathParams": 2,
+      "params": null
+    },
+    "GET /api/v1/admin/settings": {
+      "method": "ListAdminSettings",
+      "pathParams": 0,
+      "params": null
+    },
+    "PUT /api/v1/admin/settings": {
+      "method": "UpdateAdminSettings",
+      "pathParams": 0,
       "params": null
     },
     "POST /api/v1/auth/email-code": {

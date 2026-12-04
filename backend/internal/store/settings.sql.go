@@ -7,7 +7,43 @@ package store
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const getSiteSettingForUpdate = `-- name: GetSiteSettingForUpdate :one
+SELECT
+    k.key,
+    k.value_type,
+    k.is_active,
+    COALESCE(s.value, k.default_value)::jsonb AS current_value,
+    s.id AS setting_id
+FROM setting_keys k
+LEFT JOIN site_settings s ON s.key = k.key
+WHERE k.key = $1::text AND k.scope = 'site'
+`
+
+type GetSiteSettingForUpdateRow struct {
+	Key          string
+	ValueType    string
+	IsActive     bool
+	CurrentValue []byte
+	SettingID    pgtype.Int8
+}
+
+// 读取单个站点参数的注册元数据与当前生效值，供 PUT 校验类型、停用态与审计 before 快照。
+func (q *Queries) GetSiteSettingForUpdate(ctx context.Context, key string) (GetSiteSettingForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getSiteSettingForUpdate, key)
+	var i GetSiteSettingForUpdateRow
+	err := row.Scan(
+		&i.Key,
+		&i.ValueType,
+		&i.IsActive,
+		&i.CurrentValue,
+		&i.SettingID,
+	)
+	return i, err
+}
 
 const getSiteSettingNumber = `-- name: GetSiteSettingNumber :one
 SELECT COALESCE(s.value, k.default_value)::text AS raw
@@ -31,6 +67,60 @@ func (q *Queries) GetSiteSettingNumber(ctx context.Context, key string) (string,
 	var raw string
 	err := row.Scan(&raw)
 	return raw, err
+}
+
+const listActiveSiteSettings = `-- name: ListActiveSiteSettings :many
+SELECT
+    k.key,
+    k.value_type,
+    k.description,
+    COALESCE(s.value, k.default_value)::jsonb AS value,
+    k.default_value::jsonb AS default_value,
+    s.id AS setting_id,
+    s.updated_at
+FROM setting_keys k
+LEFT JOIN site_settings s ON s.key = k.key
+WHERE k.scope = 'site' AND k.is_active
+ORDER BY k.key
+`
+
+type ListActiveSiteSettingsRow struct {
+	Key          string
+	ValueType    string
+	Description  string
+	Value        []byte
+	DefaultValue []byte
+	SettingID    pgtype.Int8
+	UpdatedAt    pgtype.Timestamptz
+}
+
+// 读取全部启用中的站点参数，合并 site_settings 覆盖值与 setting_keys 默认值（SET-001 / SET-002）。
+func (q *Queries) ListActiveSiteSettings(ctx context.Context) ([]ListActiveSiteSettingsRow, error) {
+	rows, err := q.db.Query(ctx, listActiveSiteSettings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveSiteSettingsRow{}
+	for rows.Next() {
+		var i ListActiveSiteSettingsRow
+		if err := rows.Scan(
+			&i.Key,
+			&i.ValueType,
+			&i.Description,
+			&i.Value,
+			&i.DefaultValue,
+			&i.SettingID,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUserPreferences = `-- name: ListUserPreferences :many
@@ -108,4 +198,34 @@ func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPrefe
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertSiteSetting = `-- name: UpsertSiteSetting :one
+INSERT INTO site_settings (key, value_type, value, updated_by, updated_at)
+VALUES ($1, $2, $3::jsonb, $4, now())
+ON CONFLICT (key) DO UPDATE
+SET value = EXCLUDED.value,
+    updated_by = EXCLUDED.updated_by,
+    updated_at = now()
+RETURNING id
+`
+
+type UpsertSiteSettingParams struct {
+	Key       string
+	ValueType string
+	Value     []byte
+	UpdatedBy pgtype.Int8
+}
+
+// 写入单个站点参数值并返回代理主键 id（审计 entity_id 指向它，设置域设计 D8）。
+func (q *Queries) UpsertSiteSetting(ctx context.Context, arg UpsertSiteSettingParams) (int64, error) {
+	row := q.db.QueryRow(ctx, upsertSiteSetting,
+		arg.Key,
+		arg.ValueType,
+		arg.Value,
+		arg.UpdatedBy,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
