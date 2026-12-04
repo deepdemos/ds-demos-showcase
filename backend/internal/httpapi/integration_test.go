@@ -733,7 +733,7 @@ func TestIntegrationSuspendedAllowedBannedDenied(t *testing.T) {
 			}
 		}
 	}
-	if _, err := pool.Exec(ctx, "UPDATE accounts SET status='suspended' WHERE id IN (SELECT account_id FROM profiles WHERE lower(username)='it-status')"); err != nil {
+	if _, err := pool.Exec(ctx, "UPDATE accounts SET previous_status='active', status='suspended' WHERE id IN (SELECT account_id FROM profiles WHERE lower(username)='it-status')"); err != nil {
 		t.Fatalf("设置暂停失败: %v", err)
 	}
 	check(http.StatusOK, "暂停账号")
