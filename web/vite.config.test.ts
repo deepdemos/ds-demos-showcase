@@ -1,11 +1,16 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
-afterEach(() => vi.unstubAllEnvs());
+const originalBackendURL = process.env.BACKEND_URL;
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  expect(process.env.BACKEND_URL).toBe(originalBackendURL);
+});
 
 const expectedPaths = ['/api', '/preview', '/download'];
 
 test('后端代理默认指向 Go 的 8080 端口', async () => {
-  delete process.env.BACKEND_URL;
+  vi.stubEnv('BACKEND_URL', undefined);
   const { loadConfigFromFile } = await import('vite');
   const config = await loadConfigFromFile(
     { command: 'serve', mode: 'development' },
