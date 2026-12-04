@@ -2596,6 +2596,9 @@ type UpstreamModelList struct {
 	Items []UpstreamModel `json:"items"`
 }
 
+// UserPreferences 键及值类型由用户级偏好注册表定义。
+type UserPreferences map[string]interface{}
+
 // VerifyEmailRequest defines model for VerifyEmailRequest.
 type VerifyEmailRequest struct {
 	Code  string              `json:"code"`
@@ -3125,6 +3128,9 @@ type PutDemoRatingJSONRequestBody = DemoRatingInput
 
 // UpdateMyHistorySettingsJSONRequestBody defines body for UpdateMyHistorySettings for application/json ContentType.
 type UpdateMyHistorySettingsJSONRequestBody = AccountHistorySettings
+
+// UpdateMyPreferencesJSONRequestBody defines body for UpdateMyPreferences for application/json ContentType.
+type UpdateMyPreferencesJSONRequestBody = UserPreferences
 
 // SubmitProposalJSONRequestBody defines body for SubmitProposal for application/json ContentType.
 type SubmitProposalJSONRequestBody = ProposalSubmission

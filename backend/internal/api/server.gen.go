@@ -245,6 +245,12 @@ type ServerInterface interface {
 	// 开关我的账号浏览历史
 	// (PUT /api/v1/me/history/settings)
 	UpdateMyHistorySettings(w http.ResponseWriter, r *http.Request)
+	// 读取我的偏好
+	// (GET /api/v1/me/preferences)
+	GetMyPreferences(w http.ResponseWriter, r *http.Request)
+	// 更新我的偏好
+	// (PUT /api/v1/me/preferences)
+	UpdateMyPreferences(w http.ResponseWriter, r *http.Request)
 	// 我提交的一条提案
 	// (GET /api/v1/me/proposals/{id})
 	GetMyProposal(w http.ResponseWriter, r *http.Request, id int)
@@ -755,6 +761,18 @@ func (_ Unimplemented) GetMyHistory(w http.ResponseWriter, r *http.Request, para
 // 开关我的账号浏览历史
 // (PUT /api/v1/me/history/settings)
 func (_ Unimplemented) UpdateMyHistorySettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 读取我的偏好
+// (GET /api/v1/me/preferences)
+func (_ Unimplemented) GetMyPreferences(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 更新我的偏好
+// (PUT /api/v1/me/preferences)
+func (_ Unimplemented) UpdateMyPreferences(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3065,6 +3083,46 @@ func (siw *ServerInterfaceWrapper) UpdateMyHistorySettings(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// GetMyPreferences operation middleware
+func (siw *ServerInterfaceWrapper) GetMyPreferences(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyPreferences(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateMyPreferences operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMyPreferences(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateMyPreferences(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMyProposal operation middleware
 func (siw *ServerInterfaceWrapper) GetMyProposal(w http.ResponseWriter, r *http.Request) {
 
@@ -3864,6 +3922,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/v1/me/history/settings", wrapper.UpdateMyHistorySettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/me/preferences", wrapper.GetMyPreferences)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/me/preferences", wrapper.UpdateMyPreferences)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/me/proposals/{id}", wrapper.GetMyProposal)

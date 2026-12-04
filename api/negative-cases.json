@@ -1304,6 +1304,24 @@
         }
       }
     ],
+    "GET /api/v1/me/preferences": [
+      {
+        "case": "未登录返回 401，且没有按目标账号读取的路由",
+        "test": {
+          "file": "backend/internal/httpapi/preferences_integration_test.go",
+          "name": "TestIntegrationMyPreferences"
+        }
+      }
+    ],
+    "PUT /api/v1/me/preferences": [
+      {
+        "case": "拒绝未登记键、已停用键、站点键和不合法值，且不写入同批其余键",
+        "test": {
+          "file": "backend/internal/httpapi/preferences_integration_test.go",
+          "name": "TestIntegrationMyPreferences"
+        }
+      }
+    ],
     "GET /api/v1/me/history": [
       {
         "case": "未登录返回 401，不把「没有会话」当成空历史",

@@ -32,3 +32,80 @@ func (q *Queries) GetSiteSettingNumber(ctx context.Context, key string) (string,
 	err := row.Scan(&raw)
 	return raw, err
 }
+
+const listUserPreferences = `-- name: ListUserPreferences :many
+SELECT k.key, COALESCE(p.value, k.default_value)::jsonb AS value
+FROM setting_keys k
+LEFT JOIN user_preferences p ON p.key = k.key AND p.account_id = $1
+WHERE k.scope = 'user'
+`
+
+type ListUserPreferencesRow struct {
+	Key   string
+	Value []byte
+}
+
+// 停用只阻止写入，已有值和注册表默认值仍可读取。
+func (q *Queries) ListUserPreferences(ctx context.Context, accountID int64) ([]ListUserPreferencesRow, error) {
+	rows, err := q.db.Query(ctx, listUserPreferences, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserPreferencesRow{}
+	for rows.Next() {
+		var i ListUserPreferencesRow
+		if err := rows.Scan(&i.Key, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateUserPreferences = `-- name: UpdateUserPreferences :execrows
+WITH requested AS (
+    SELECT entry.key, entry.value FROM jsonb_each($2::jsonb) AS entry(key, value)
+), valid AS (
+    SELECT r.key, r.value, k.value_type
+    FROM requested r
+    JOIN setting_keys k ON k.key = r.key AND k.scope = 'user' AND k.is_active
+    WHERE CASE k.value_type
+        WHEN 'json' THEN jsonb_typeof(r.value) IN ('object', 'array')
+        ELSE jsonb_typeof(r.value) = k.value_type
+    END
+    AND CASE WHEN r.key = 'notify.retention_days' AND jsonb_typeof(r.value) = 'number'
+        THEN (r.value #>> '{}')::numeric <= (
+            SELECT (COALESCE(s.value, sk.default_value) #>> '{}')::numeric
+            FROM setting_keys sk
+            LEFT JOIN site_settings s ON s.key = sk.key
+            WHERE sk.key = 'notify.retention_days' AND sk.scope = 'site' AND sk.value_type = 'number'
+        )
+        ELSE true
+    END
+)
+INSERT INTO user_preferences (account_id, key, value_type, value)
+SELECT $1, valid.key, valid.value_type, valid.value
+FROM valid
+WHERE (SELECT count(*) FROM valid) = (SELECT count(*) FROM requested)
+ORDER BY valid.key
+ON CONFLICT (account_id, key) DO UPDATE
+SET value = EXCLUDED.value, updated_at = now()
+`
+
+type UpdateUserPreferencesParams struct {
+	AccountID   int64
+	Preferences []byte
+}
+
+// 校验与整批写入共用一条语句，且按键加锁，避免并发多键更新的锁顺序相反。
+func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPreferencesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateUserPreferences, arg.AccountID, arg.Preferences)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
