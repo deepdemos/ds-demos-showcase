@@ -66,9 +66,12 @@ function escapeRe(s) {
  * `scripts/` 下门禁自己的 `.test.mjs` 也是——「这条判据有门禁用例钉着」是最该被认的证据。
  * 早先的文件过滤只认 `.test.` / `.spec.` / `_test.go`，于是「这条能力有 e2e 钉着」
  * 反而过不了门禁——门禁本身把一类证据排除在外了。
+ *
+ * 扫描根按目录收：`web/` 一个根覆盖 `src/`、`e2e/` 与根目录（如 `vite.config.test.ts`）；
+ * 早先只列 `web/src`、`web/e2e`，放在 `web/` 根上的测试就被漏掉了。
  */
 function findTest(name) {
-  const roots = [join(ROOT, 'backend'), join(ROOT, 'web', 'src'), join(ROOT, 'web', 'e2e'), join(ROOT, 'scripts')];
+  const roots = [join(ROOT, 'backend'), join(ROOT, 'web'), join(ROOT, 'scripts')];
   const goPattern = new RegExp(`^func\\s+${escapeRe(name)}\\s*\\(`, 'm');
   const tsPattern = new RegExp(`(?:^|\\s)(?:test|it)\\s*\\(\\s*['"\`]${escapeRe(name)}['"\`]`, 'm');
   const stack = [...roots];
