@@ -9,7 +9,6 @@ import (
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 )
 
 // 首页精选位（#428 / #504）：
@@ -137,14 +136,6 @@ func (h *Handler) ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) writeFeaturedError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, identity.ErrUnauthorized):
-		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
-	case errors.Is(err, identity.ErrAccountBanned):
-		writeError(w, http.StatusForbidden, api.Forbidden, "账号已被封禁")
-	case errors.Is(err, errForbidden):
-		writeError(w, http.StatusForbidden, api.Forbidden, "没有精选管理权限")
-	case errors.Is(err, errNotWired):
-		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 	case errors.Is(err, demo.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, api.InvalidParam, messageOf(err))
 	case errors.Is(err, demo.ErrNotFound):

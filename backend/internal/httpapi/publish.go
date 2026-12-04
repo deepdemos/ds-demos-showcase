@@ -7,8 +7,6 @@ import (
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
 // 发布端点的传输层。
@@ -24,39 +22,9 @@ import (
 // 请求本身是合法的，是**作品当前不在这条路上**：没审过、已经发布过、已被移除。
 // 400 会让调用方去翻自己的请求体，而真正该做的事是刷新一下看当前状态。
 
-// publisher 是发布链路上唯一的鉴权点。
-func (h *Handler) publisher(ctx context.Context, r *http.Request) (demo.Actor, error) {
-	if h.identity == nil || h.queries == nil {
-		return demo.Actor{}, errNotWired
-	}
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
-	if err != nil {
-		return demo.Actor{}, err
-	}
-	ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{
-		Sub:           account.Sub,
-		PermissionKey: "demo.publish",
-	})
-	if err != nil {
-		return demo.Actor{}, err
-	}
-	if !ok {
-		return demo.Actor{}, errForbidden
-	}
-	return demo.Actor{
-		AccountID: account.ID,
-		UserID:    account.UserID,
-		Role:      account.Role,
-	}, nil
-}
-
-// writePublishError 把发布链路上的错误映射成状态码。
+// writePublishError 把发布链路上的领域错误映射成状态码。
 func (h *Handler) writePublishError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, identity.ErrUnauthorized):
-		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
-	case errors.Is(err, errForbidden):
-		writeError(w, http.StatusForbidden, api.Forbidden, "没有发布权限")
 	case errors.Is(err, demo.ErrNotFound):
 		writeError(w, http.StatusNotFound, api.NotFound, "作品不存在")
 	case errors.Is(err, demo.ErrNotApproved),
