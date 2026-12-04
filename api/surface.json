@@ -3575,6 +3575,16 @@
       "pathParams": 0,
       "params": null
     },
+    "GET /api/v1/me/preferences": {
+      "method": "GetMyPreferences",
+      "pathParams": 0,
+      "params": null
+    },
+    "PUT /api/v1/me/preferences": {
+      "method": "UpdateMyPreferences",
+      "pathParams": 0,
+      "params": null
+    },
     "GET /api/v1/me/proposals/{id}": {
       "method": "GetMyProposal",
       "pathParams": 1,

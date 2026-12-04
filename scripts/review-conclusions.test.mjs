@@ -101,6 +101,15 @@ test('「已修」不算收口：只有这一句就红', () => {
   assert.ok(problems.some((p) => p.includes('一条都没有')));
 });
 
+test('web/ 根目录下的测试文件也能当结论落点', () => {
+  // 回归 #628：web/vite.config.test.ts 在 web/ 根，不在 src/ 或 e2e/ 下。
+  const { ok, problems } = checkConclusions(
+    body(['- F1 后端代理默认端口 → test: 后端代理默认指向 Go 的 8080 端口'], 1),
+  );
+  assert.deepEqual(problems, []);
+  assert.equal(ok, true);
+});
+
 test('前端用例名也能认', () => {
   const { problems } = checkConclusions(body(['- F1 404 文案 → test: 404 时展示作品不存在'], 1), opts);
   assert.deepEqual(problems, []);
