@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { classifyLines, collectOversizedFiles, countTextLines, listSourceFiles } from './check-file-size.mjs';
 import {
   handwrittenFiles,
@@ -17,6 +18,32 @@ import { inspectDocument as inspectStandardObjects, inspectYamlFences, parseAuth
 import { inspectContracts } from './check-contracts.mjs';
 import { inspectSchema } from './check-schema.mjs';
 import { inspectConstants, parseAnchor, parseRunbook } from './check-constants.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PR_SCRIPT = path.join(ROOT, 'scripts', 'check-pr.mjs');
+
+/** 跑真实的 check-pr.mjs 子进程：事件与清单走 main() 实际读取的两个环境变量。 */
+function runPrGuard({ title, body, files = ['backend/main.go'], additions = 1, deletions = 1 }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-guard-'));
+  try {
+    const eventPath = path.join(dir, 'event.json');
+    const listPath = path.join(dir, 'changed-files.txt');
+    fs.writeFileSync(
+      eventPath,
+      JSON.stringify({
+        pull_request: { title, body, additions, deletions, changed_files: files.length },
+      }),
+    );
+    fs.writeFileSync(listPath, files.join('\n'));
+    return spawnSync(process.execPath, [PR_SCRIPT], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_EVENT_PATH: eventPath, CHANGED_FILES_PATH: listPath },
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 test('文件行数阈值：500/501/800/801', () => {
   assert.equal(classifyLines(500), 'ok');
@@ -239,6 +266,17 @@ test('parseChangedFiles：清单带不带行数都接受', () => {
   ]);
 });
 
+test('parseChangedFiles：gh 清单只给路径，symlink/二进制没有额外状态位', () => {
+  // 生产者是 ci.yml 的 `gh pr view --json files --jq '.files[].path'`：每行一个路径。
+  // `git diff --name-status` 对 symlink 也只给 A/M（120000 只在 --raw 里出现），
+  // 二进制只在 --numstat 里表现为 "-"；两者都不会进入这份清单。因此这里没有
+  // 可分支的 symlink/二进制格式，最接近真实输入就是普通路径行。
+  const nl = String.fromCharCode(10);
+  const paths = ['assets/logo.bin', 'scripts/legacy-link', 'docs/带 空格.md'];
+  assert.deepEqual(parseChangedFiles(paths.join(nl)), paths);
+  assert.equal(handwrittenFiles(paths).files, 3);
+});
+
 test('PR 门禁：issue 编号不能为 0', () => {
   const errors = validatePullRequest({
     title: 'feat: 描述',
@@ -302,6 +340,110 @@ test('PR 门禁：代码块里的 issue 关键字不算关联', () => {
     changed_files: 1,
   });
   assert.ok(errors.some((error) => error.includes('issue')));
+});
+
+test('PR 门禁：单字符标题描述也合法', () => {
+  assert.deepEqual(
+    validatePullRequest({
+      title: 'ci: x',
+      body: 'Closes #47',
+      additions: 1,
+      deletions: 0,
+      changed_files: 1,
+    }),
+    [],
+  );
+});
+
+test('PR 门禁：行内代码、HTML 注释、缩进代码块里的 issue 关键字不算关联', () => {
+  const bodies = [
+    '说明：`Closes #47`',
+    '说明：``Closes #47``',
+    '说明：``foo `bar` Closes #47``',
+    '<!-- Closes #47 -->',
+    '说明：\n<!--\nFixes #47\n-->',
+    '说明：\n\n    Closes #47',
+  ];
+  for (const body of bodies) {
+    const errors = validatePullRequest({
+      title: 'feat: 描述',
+      body,
+      additions: 1,
+      deletions: 0,
+      changed_files: 1,
+    });
+    assert.ok(errors.some((error) => error.includes('issue')), body);
+  }
+
+  // 两段多反引号行内代码之间的正常关联不能被误删。
+  assert.deepEqual(
+    validatePullRequest({
+      title: 'feat: 描述',
+      body: '用 ``a `b`` 替换，Closes #47，再看 ``c `d``',
+      additions: 1,
+      deletions: 0,
+      changed_files: 1,
+    }),
+    [],
+  );
+});
+
+test('PR 门禁：裸 issue #N 不再算关联', () => {
+  const errors = validatePullRequest({
+    title: 'feat: 描述',
+    body: '相关 issue #47',
+    additions: 1,
+    deletions: 0,
+    changed_files: 1,
+  });
+  assert.ok(errors.some((error) => error.includes('issue')));
+});
+
+test('PR 门禁：Closes/Fixes/Resolves/Refs 的各形态都认', () => {
+  const bodies = [
+    'Closes #1',
+    'closed #2',
+    'Fixes #3',
+    'fixed #4',
+    'Resolves #5',
+    'resolved #6',
+    'Refs #7',
+    'ref #8',
+  ];
+  for (const body of bodies) {
+    assert.deepEqual(
+      validatePullRequest({
+        title: 'feat: 描述',
+        body,
+        additions: 1,
+        deletions: 0,
+        changed_files: 1,
+      }),
+      [],
+      body,
+    );
+  }
+});
+
+test('PR 门禁 main()：成功时退出 0 并打印 ok', () => {
+  const result = runPrGuard({ title: 'feat: 描述', body: 'Closes #47' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /pr-guard ok: "feat: 描述"/);
+  assert.match(result.stdout, /issue linked/);
+});
+
+test('PR 门禁 main()：标题失败退出 1', () => {
+  const result = runPrGuard({ title: 'update stuff', body: 'Closes #47' });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /::error::PR 标题必须/);
+  assert.match(result.stderr, /pr-guard failed \(1\)/);
+});
+
+test('PR 门禁 main()：缺 issue 关联退出 1', () => {
+  const result = runPrGuard({ title: 'feat: 描述', body: '无关联' });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /::error::PR 必须关联 issue/);
+  assert.match(result.stderr, /pr-guard failed \(1\)/);
 });
 const AUTHORITY_TEXT = [
   '## 登记表',
