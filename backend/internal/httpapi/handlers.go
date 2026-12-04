@@ -229,7 +229,15 @@ func (h *Handler) requireActor(w http.ResponseWriter, r *http.Request) (identity
 	actor, err := h.authz.Require(ctx, readSessionCookie(r))
 	if err != nil {
 		cancel()
-		h.writeIdentityError(w, err)
+		switch {
+		case errors.Is(err, identity.ErrUnauthorized):
+			writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
+		case errors.Is(err, identity.ErrAccountBanned):
+			writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
+		default:
+			slog.Error("authorization failed", "err", err)
+			writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		}
 		return identity.Actor{}, ctx, cancel, false
 	}
 	return actor, ctx, cancel, true

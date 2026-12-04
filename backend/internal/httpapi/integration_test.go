@@ -742,3 +742,29 @@ func TestIntegrationSuspendedAllowedBannedDenied(t *testing.T) {
 	}
 	check(http.StatusForbidden, "封禁账号")
 }
+
+// requireActor 的 HTTP 映射不能复用登录页文案：受保护端点未登录必须是「请先登录」。
+type unauthorizedSessions struct{}
+
+func (unauthorizedSessions) Me(context.Context, string) (identity.Account, error) {
+	return identity.Account{}, identity.ErrUnauthorized
+}
+
+func TestRequireActorMapsUnauthorizedAndUnwired(t *testing.T) {
+	rec := httptest.NewRecorder()
+	h := &Handler{authz: identity.NewAuthorizer(unauthorizedSessions{}, nil)}
+	if _, _, _, ok := h.requireActor(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)); ok {
+		t.Fatal("未登录不应通过 requireActor")
+	}
+	if rec.Code != http.StatusUnauthorized || decode(t, rec.Body.Bytes())["message"] != "请先登录" {
+		t.Fatalf("未登录应 401「请先登录」，实际 %d / %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	if _, _, _, ok := newTestHandler(nil, nil, nil).requireActor(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)); ok {
+		t.Fatal("未接线不应通过 requireActor")
+	}
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("未接线应 503，实际 %d", rec.Code)
+	}
+}
