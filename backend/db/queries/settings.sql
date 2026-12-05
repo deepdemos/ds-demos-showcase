@@ -50,3 +50,40 @@ WHERE (SELECT count(*) FROM valid) = (SELECT count(*) FROM requested)
 ORDER BY valid.key
 ON CONFLICT (account_id, key) DO UPDATE
 SET value = EXCLUDED.value, updated_at = now();
+
+-- name: ListActiveSiteSettings :many
+-- 读取全部启用中的站点参数，合并 site_settings 覆盖值与 setting_keys 默认值（SET-001 / SET-002）。
+SELECT
+    k.key,
+    k.value_type,
+    k.description,
+    COALESCE(s.value, k.default_value)::jsonb AS value,
+    k.default_value::jsonb AS default_value,
+    s.id AS setting_id,
+    s.updated_at
+FROM setting_keys k
+LEFT JOIN site_settings s ON s.key = k.key
+WHERE k.scope = 'site' AND k.is_active
+ORDER BY k.key;
+
+-- name: GetSiteSettingForUpdate :one
+-- 读取单个站点参数的注册元数据与当前生效值，供 PUT 校验类型、停用态与审计 before 快照。
+SELECT
+    k.key,
+    k.value_type,
+    k.is_active,
+    COALESCE(s.value, k.default_value)::jsonb AS current_value,
+    s.id AS setting_id
+FROM setting_keys k
+LEFT JOIN site_settings s ON s.key = k.key
+WHERE k.key = @key::text AND k.scope = 'site';
+
+-- name: UpsertSiteSetting :one
+-- 写入单个站点参数值并返回代理主键 id（审计 entity_id 指向它，设置域设计 D8）。
+INSERT INTO site_settings (key, value_type, value, updated_by, updated_at)
+VALUES (@key, @value_type, @value::jsonb, @updated_by, now())
+ON CONFLICT (key) DO UPDATE
+SET value = EXCLUDED.value,
+    updated_by = EXCLUDED.updated_by,
+    updated_at = now()
+RETURNING id;
