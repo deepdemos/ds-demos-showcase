@@ -1105,11 +1105,17 @@ type Collection struct {
 	Id          int       `json:"id"`
 
 	// IsDefault 默认夹每人一个、永远私有、不可改名/删除/转公开
-	IsDefault  bool                 `json:"isDefault"`
-	ItemCount  int                  `json:"itemCount"`
-	Name       string               `json:"name"`
-	UpdatedAt  time.Time            `json:"updatedAt"`
-	Visibility CollectionVisibility `json:"visibility"`
+	IsDefault bool   `json:"isDefault"`
+	ItemCount int    `json:"itemCount"`
+	Name      string `json:"name"`
+
+	// PreviewCovers 夹里最前面几件作品的封面（按加入时间倒序，最多 3 张），给收藏夹卡片的
+	// 「一夹多页」用。只收**有封面且仍可访问**的作品；空夹为空数组。
+	//
+	// 可选字段：老服务端不返回它时，界面按 `itemCount` 画占位页，不要按夹名生成假封面。
+	PreviewCovers *[]string            `json:"previewCovers,omitempty"`
+	UpdatedAt     time.Time            `json:"updatedAt"`
+	Visibility    CollectionVisibility `json:"visibility"`
 }
 
 // CollectionVisibility defines model for Collection.Visibility.
@@ -1306,6 +1312,16 @@ type DemoDetail struct {
 	// Description 墓碑态为 null
 	Description *string `json:"description"`
 
+	// DescriptionExcerpt 简介的开头，最多 120 个字（按字符截，不会截出半个字），**不加省略号**——
+	// 省略号由界面按「有没有被截断」自己补。没写简介与墓碑态为 null。
+	//
+	// 列表带着它，是为了让「简介命中」的搜索结果能露出命中的上下文，不必逐卡再发请求。
+	// 只有列表型的卡片端点填它：`DemoDetail` 继承了这个字段但不填，恒为 null，
+	// 详情页读的是完整的 `description`。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示简介。
+	DescriptionExcerpt *string `json:"descriptionExcerpt"`
+
 	// DownloadCount 下载数。一次成功写出的下载 +1；被 404 挡下或传输中断不计。
 	DownloadCount int64 `json:"downloadCount"`
 
@@ -1371,6 +1387,14 @@ type DemoDetail struct {
 	// 生命周期说的是**这条作品对外是哪种档位**。一件 `published` 的作品在
 	// 复审期间审核态是 `pending`，而对外内容仍在服务——那是版本分离的设计。
 	ModerationState DemoDetailModerationState `json:"moderationState"`
+
+	// No 档案编号，取 `demos.id`：投稿那一刻定下，之后改题名、改 slug 都不变，
+	// 耳签上的 `NO.033` 写的就是它。**只用于展示，不是访问入口**——入口仍是 `slug`。
+	// `DemoDetail` 同样带它（墓碑态也给：编号是身份，不是内容），详情页的耳签与编号水印读的是这一列。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示编号，不要拿列表下标顶替
+	// （下标会随筛选与翻页跳号，比没有编号更糟）。
+	No *int64 `json:"no,omitempty"`
 
 	// PublishedAt 第一次对外发布的时间，取该作品全部对外可见渠道里最早的一次
 	// `demo_channels.published_at`。
@@ -1497,6 +1521,12 @@ type DemoRevisionSource string
 
 // DemoSummary defines model for DemoSummary.
 type DemoSummary struct {
+	// Author 作品作者，口径同 `DemoDetail.author`：作者注销后 `username` 与 `displayName`
+	// 都是空串，界面回退显示「匿名作者」。
+	//
+	// 可选字段：老服务端不返回它时，卡片信息行不显示作者。
+	Author *DemoAuthor `json:"author,omitempty"`
+
 	// Classifications 这件作品的分类，按维度排好序（genre → technique → subject）。
 	// 空数组表示没打分类，不表示加载失败。
 	//
@@ -1505,6 +1535,21 @@ type DemoSummary struct {
 	Classifications []ClassificationRef `json:"classifications"`
 	CoverUrl        *string             `json:"coverUrl"`
 	CreatedAt       time.Time           `json:"createdAt"`
+
+	// DemoType 作品类型，口径同 `DemoDetail.demoType`（访客看对外版本；墓碑态为空串）。
+	//
+	// 可选字段：老服务端不返回它时为 undefined，界面按「未知类型」处理，不要按封面猜。
+	DemoType *string `json:"demoType,omitempty"`
+
+	// DescriptionExcerpt 简介的开头，最多 120 个字（按字符截，不会截出半个字），**不加省略号**——
+	// 省略号由界面按「有没有被截断」自己补。没写简介与墓碑态为 null。
+	//
+	// 列表带着它，是为了让「简介命中」的搜索结果能露出命中的上下文，不必逐卡再发请求。
+	// 只有列表型的卡片端点填它：`DemoDetail` 继承了这个字段但不填，恒为 null，
+	// 详情页读的是完整的 `description`。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示简介。
+	DescriptionExcerpt *string `json:"descriptionExcerpt"`
 
 	// LifecycleState 作品生命周期状态。与标准对象 §ST-2 的可见性档位对应：
 	// `draft` / `pending` / `rejected` 对外不可见；`published` 正常可见；
@@ -1517,10 +1562,29 @@ type DemoSummary struct {
 	// 没有搜索词时恒为 `title`。只匹配简介或分类时，列表上显示的标题里
 	// 看不到关键词，界面必须标出来——否则用户会以为「搜出来的东西不相关」。
 	MatchedIn DemoSummaryMatchedIn `json:"matchedIn"`
-	Slug      string               `json:"slug"`
+
+	// No 档案编号，取 `demos.id`：投稿那一刻定下，之后改题名、改 slug 都不变，
+	// 耳签上的 `NO.033` 写的就是它。**只用于展示，不是访问入口**——入口仍是 `slug`。
+	// `DemoDetail` 同样带它（墓碑态也给：编号是身份，不是内容），详情页的耳签与编号水印读的是这一列。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示编号，不要拿列表下标顶替
+	// （下标会随筛选与翻页跳号，比没有编号更糟）。
+	No *int64 `json:"no,omitempty"`
+
+	// Rating 评分汇总（`average` / `count`），口径同 `DemoDetail.rating`。列表里不带 `mine`：
+	// 「我打了几分」只在详情里回显，列表不为每张卡多查一次当前用户的票。
+	//
+	// 可选字段：老服务端不返回它时，卡片不显示评分。
+	Rating *DemoRating `json:"rating,omitempty"`
+	Slug   string      `json:"slug"`
 
 	// Title 墓碑态为 null
 	Title *string `json:"title"`
+
+	// ViewCount 浏览数，去重口径同 `DemoDetail.viewCount`。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示。
+	ViewCount *int64 `json:"viewCount,omitempty"`
 }
 
 // DemoSummaryMatchedIn 这条结果是因为**标题**、**简介**还是**分类文本**命中搜索词。

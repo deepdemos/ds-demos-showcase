@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -70,53 +69,29 @@ func (h *Handler) ListRelatedDemos(w http.ResponseWriter, r *http.Request, slug 
 		}
 	}
 
-	// 分类标签要按 demo_id 取，而榜单那套列集里没有 id。
-	// 逐条补 id 并把 (row, id) 成对保存——用两个切片按下标对齐，
-	// 一旦中间有一条失败就会整体错位，那种 bug 只在「某件作品刚好被删」时才出现。
-	type linked struct {
-		row store.ListRelatedDemosRow
-		id  int64
-	}
-	linkedRows := make([]linked, 0, len(kept))
 	ids := make([]int64, 0, len(kept))
 	for _, row := range kept {
-		id, err := h.demoIDBySlug(ctx, row.Slug)
-		if err != nil {
-			slog.Warn("相关作品取 id 失败", "slug", row.Slug, "err", err)
-			continue
-		}
-		linkedRows = append(linkedRows, linked{row: row, id: id})
-		ids = append(ids, id)
+		ids = append(ids, row.ID)
 	}
 	classes := h.classificationsByIDs(ctx, ids)
 
-	items := make([]api.DemoSummary, 0, len(linkedRows))
-	for _, item := range linkedRows {
-		items = append(items, api.DemoSummary{
-			Slug:            item.row.Slug,
-			Title:           strPtrOrNil(item.row.Title),
-			MatchedIn:       api.DemoSummaryMatchedInTitle,
-			CoverUrl:        textPtr(item.row.CoverUrl),
-			CreatedAt:       item.row.CreatedAt.Time,
-			LifecycleState:  api.LifecycleStatePublished,
-			Classifications: classes[item.id],
-		})
+	items := make([]api.DemoSummary, 0, len(kept))
+	for _, row := range kept {
+		items = append(items, summaryCard(
+			row.Slug,
+			strPtrOrNil(row.Title),
+			textPtr(row.CoverUrl),
+			row.CreatedAt.Time,
+			row.ID,
+			row.AuthorUsername,
+			row.AuthorDisplayName,
+			row.DemoType,
+			row.RatingAvg, row.RatingCount, row.ViewCount,
+			row.Description,
+			api.DemoSummaryMatchedInTitle,
+			classes[row.ID],
+		))
 	}
 
 	writeJSON(w, http.StatusOK, api.RelatedList{Items: items})
-}
-
-// demoIDBySlug 只用来给卡片补分类标签。
-//
-// 单列为一次查询是因为 ListRelatedDemos 的列集是「榜单卡片」那一套（slug / 标题 /
-// 封面 / 时间 / 分数），没有 id。把 id 加进那个查询会给一个只读端点多加一列
-// 仅供内部使用的数据；而在结果集只有 6 条的情况下多查一次是廉价的。
-func (h *Handler) demoIDBySlug(ctx context.Context, slug string) (int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
-	defer cancel()
-	row, err := h.queries.DemoIDForRelated(ctx, slug)
-	if err != nil {
-		return 0, err
-	}
-	return row.ID, nil
 }

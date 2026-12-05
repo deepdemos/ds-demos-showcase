@@ -200,25 +200,6 @@ func (h *Handler) GetDemo(w http.ResponseWriter, r *http.Request, slug string) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
-// ---- 纯函数：从数据行到响应体。抽出来是为了能单测，不用起数据库。----
-
-func summaryOf(row store.ListPublishedDemosRow, classes []api.ClassificationRef) api.DemoSummary {
-	// 列表查询本身就带了 lifecycle_state = 'published' 的过滤，
-	// 所以取出来的行一定是 published——不需要再从结果里读这个字段。
-	return api.DemoSummary{
-		Slug:           row.Slug,
-		Title:          textPtr(row.Title),
-		CoverUrl:       textPtr(row.CoverUrl),
-		CreatedAt:      row.CreatedAt.Time,
-		LifecycleState: api.LifecycleStatePublished,
-		// 只在有搜索词时有意义；没搜索词时 SQL 给的也是 title（见 demos.sql 的注释）。
-		MatchedIn: api.DemoSummaryMatchedIn(row.MatchedIn),
-		// 空数组而不是 nil：契约里这是 required 字段，null 会让前端多一条分支，
-		// 而「没打分类」与「加载失败」在界面上本来就该长得不一样。
-		Classifications: classes,
-	}
-}
-
 // canReadDemoAsStaff 使用服务端从当前角色展开的会话权限。审核和发布各有独立的写权限。
 func canReadDemoAsStaff(account identity.Account) bool {
 	return slices.Contains(account.Permissions, "demo.review") || slices.Contains(account.Permissions, "demo.publish")
@@ -379,12 +360,16 @@ func detailOf(row store.GetDemoBySlugRow, viewerIsAuthor, viewerIsStaff bool) (a
 		moderationState = api.DemoDetailModerationState(row.ModerationState)
 	}
 
+	// 档案编号 = demos.id，与列表卡片同一个口径（见 summaryCard）。墓碑态照样给：
+	// 编号是这件作品的身份，不是内容——详情页的耳签与编号水印读的是它。
+	no := row.ID
 	detail := api.DemoDetail{
 		Slug:            row.Slug,
 		CreatedAt:       row.CreatedAt.Time,
 		UpdatedAt:       row.UpdatedAt.Time,
 		LifecycleState:  state,
 		ModerationState: moderationState,
+		No:              &no,
 		Author: api.DemoAuthor{
 			Username:    row.AuthorUsername,
 			DisplayName: row.AuthorDisplayName,
