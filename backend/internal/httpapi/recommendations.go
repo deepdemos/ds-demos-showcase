@@ -85,15 +85,20 @@ func (h *Handler) ListRecommendations(w http.ResponseWriter, r *http.Request, pa
 
 	items := make([]api.DemoSummary, 0, len(kept))
 	for _, row := range kept {
-		items = append(items, api.DemoSummary{
-			Slug:            row.Slug,
-			Title:           strPtrOrNil(row.Title),
-			MatchedIn:       api.DemoSummaryMatchedInTitle,
-			CoverUrl:        textPtr(row.CoverUrl),
-			CreatedAt:       row.CreatedAt.Time,
-			LifecycleState:  api.LifecycleStatePublished,
-			Classifications: classes[row.ID],
-		})
+		items = append(items, summaryCard(
+			row.Slug,
+			strPtrOrNil(row.Title),
+			textPtr(row.CoverUrl),
+			row.CreatedAt.Time,
+			row.ID,
+			row.AuthorUsername,
+			row.AuthorDisplayName,
+			row.DemoType,
+			row.RatingAvg, row.RatingCount, row.ViewCount,
+			row.Description,
+			api.DemoSummaryMatchedInTitle,
+			classes[row.ID],
+		))
 	}
 
 	writeJSON(w, http.StatusOK, api.RecommendationList{Items: items})

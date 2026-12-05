@@ -102,6 +102,34 @@ JOIN demos d ON d.id = ci.demo_id
 WHERE ci.collection_id = @collection_id
 ORDER BY ci.added_at DESC, d.id DESC;
 
+-- name: ListCollectionPreviewCovers :many
+-- 一批夹的预览封面（收藏夹卡片的「一夹多页」，契约 Collection.previewCovers）。
+--
+-- 收 `ids` 是数组：列表页一页夹一次取全，绝不在 Go 里对每个夹各查一遍（N+1）。
+-- 排序与截断的口径：
+--   按 `added_at DESC, id DESC` 取每夹前 3 张——与 ListCollectionItems 的条目顺序
+--   完全一致，「最前面几件」用的是同一个「加入时间倒序」；
+--   只收有封面（cover_url IS NOT NULL）且仍可访问的作品——可访问的判据就是
+--   ListCollectionItems 里 accessible 那一条：JOIN demo_public_demos 视图，
+--   不在这里复述「approved + published + 未删 + listed 渠道」四条件（单一出处）。
+-- row_number() 窗口先把每夹的候选按顺序编号，外层只留前 3——
+-- 不写窗口函数的话，一页 20 夹 × 每夹 500 条会把全部条目都拉回 Go 再截。
+SELECT ranked.collection_id,
+       ranked.cover_url
+FROM (
+    SELECT ci.collection_id,
+           d.cover_url,
+           row_number() OVER (PARTITION BY ci.collection_id
+                              ORDER BY ci.added_at DESC, d.id DESC)::bigint AS rn
+    FROM collection_items ci
+    JOIN demos d ON d.id = ci.demo_id
+    JOIN demo_public_demos p ON p.demo_id = d.id
+    WHERE ci.collection_id = ANY (@ids::bigint[])
+      AND d.cover_url IS NOT NULL
+) ranked
+WHERE ranked.rn <= 3
+ORDER BY ranked.collection_id, ranked.rn;
+
 -- name: CollectionStatusForSlug :many
 -- 详情页按钮状态：这件作品在默认夹吗？在哪些自定义夹？
 SELECT c.id, c.is_default

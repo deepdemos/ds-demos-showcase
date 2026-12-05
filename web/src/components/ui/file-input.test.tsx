@@ -44,13 +44,30 @@ describe('FileInput', () => {
     expect(String(onReject.mock.calls[0]?.[0])).toContain('超过上限');
   });
 
-  test('选中后显示文件名与大小', () => {
-    const { container, rerender } = render(<FileInput onFileChange={() => {}} />);
+  test('选中后显示文件名与大小，并支持移除', () => {
+    const onFileChange = vi.fn();
+    const { container, rerender } = render(<FileInput onFileChange={onFileChange} />);
     rerender(
-      <FileInput onFileChange={() => {}} file={new File(['abc'], 'demo.zip')} label="作品包" />,
+      <FileInput onFileChange={onFileChange} file={new File(['abc'], 'demo.zip')} label="作品包" />,
     );
     expect(screen.getByText(/demo\.zip/)).toBeInTheDocument();
-    expect(container).toBeTruthy();
+    expect(screen.getByText(/3 字节/)).toBeInTheDocument();
+    // 原生 input[type=file] 仍然挂在 DOM 里，便于程序化重新选文件。
+    expect(nativeInput(container)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '移除' }));
+    expect(onFileChange).toHaveBeenCalledWith(null);
+  });
+
+  test('支持拖放选择文件', () => {
+    const onFileChange = vi.fn();
+    const { container } = render(<FileInput onFileChange={onFileChange} label="拖放作品包" />);
+    const dropzone = container.querySelector('label');
+    if (!dropzone) throw new Error('没有渲染 dropzone');
+
+    const file = new File(['hello'], 'drop.zip');
+    fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
+    expect(onFileChange).toHaveBeenCalledWith(file);
   });
 
   test('错误文案通过 role=alert 暴露给读屏软件', () => {
