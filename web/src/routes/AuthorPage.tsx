@@ -1,8 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { EmptyState, ErrorState, Pagination, Skeleton } from '@/components/ui';
-import { Page } from '@/components/layout/page';
+import { ArchiveSheet } from '@/components/archive-sheet';
+import { Page, PageSection } from '@/components/layout/page';
 import { getUserProfile, listUserDemos } from '@/api';
+import { DemoCard } from '@/features/demo/demo-card';
+import shared from './public-pages.module.css';
+import styles from './AuthorPage.module.css';
 
 /**
  * 作者主页（#425）：/u/:username。
@@ -90,7 +94,7 @@ export function AuthorPage() {
           title="没有这个作者"
           description="用户名不存在，或者这个账号已经不可见。"
           action={
-            <Link className="text-sm underline" to="/demos">
+            <Link className={shared.textLink} to="/demos">
               去作品库
             </Link>
           }
@@ -103,38 +107,31 @@ export function AuthorPage() {
   const total = demos.data?.total ?? author.demoCount;
 
   return (
-    <Page
-      title={author.displayName || author.username}
-      description={
-        '加入于 ' +
-        new Date(author.joinedAt).toLocaleDateString('zh-CN') +
-        ' · 公开作品 ' +
-        total +
-        ' 件'
-      }
-    >
-      <div className="mt-4 flex items-center gap-3">
-        {author.avatarUrl ? (
-          <img
-            src={author.avatarUrl}
-            alt=""
-            className="h-16 w-16 flex-none rounded-full object-cover"
-          />
-        ) : (
-          <div aria-hidden="true" className="h-16 w-16 flex-none rounded-full bg-gray-100" />
-        )}
-        <p className="text-sm text-gray-500">@{author.username}</p>
-      </div>
-
-      {author.bio ? (
-        <p className="mt-4 max-w-3xl whitespace-pre-line text-sm leading-6 text-gray-700">
-          {author.bio}
+    <Page title={author.displayName || author.username}>
+      {/* 釉面徽章别在纸的右上沿（设计文档 §5「作者页·档案纸」），
+          不进通用页头的 actions 槽：那会让它悬在离姓名几百px的行末。 */}
+      <ArchiveSheet
+        ear="作者档案"
+        className="mt-6"
+        bodyClassName={styles.authorBody}
+        pin={
+          author.avatarUrl ? (
+            <img src={author.avatarUrl} alt="" className={styles.authorBadge} />
+          ) : (
+            <span aria-hidden="true" className={styles.authorBadgeEmpty}>
+              {Array.from((author.displayName || author.username).trim())[0]?.toUpperCase() ?? '作'}
+            </span>
+          )
+        }
+      >
+        <p className={styles.authorHandle + ' m-0'}>@{author.username}</p>
+        <p className={styles.authorMeta + ' m-0 mt-1'}>
+          加入于 {new Date(author.joinedAt).toLocaleDateString('zh-CN')} · 公开作品 {total} 件
         </p>
-      ) : null}
+        {author.bio ? <p className={styles.authorBio + ' m-0 mt-2'}>{author.bio}</p> : null}
+      </ArchiveSheet>
 
-      <section className="mt-8 space-y-3">
-        <h2 className="text-lg font-medium text-gray-900">公开作品</h2>
-
+      <PageSection title="公开作品">
         {demos.isError ? (
           <ErrorState
             title="作品列表加载失败"
@@ -152,33 +149,19 @@ export function AuthorPage() {
 
         {demos.data && demos.data.items.length > 0 ? (
           <>
-            <ul className="m-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
+            {/* 窄版心（768px）：网格最多 2 列，不写 lg 档 */}
+            <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-7 p-0 sm:grid-cols-2 sm:gap-x-6">
               {demos.data.items.map((demo) => (
                 <li key={demo.slug}>
-                  <Link
-                    to={'/demos/' + demo.slug}
-                    className="flex h-full flex-col rounded-xl border border-gray-200 bg-white p-4 text-inherit no-underline hover:border-gray-300"
-                  >
-                    <div className="mb-3 flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-gray-100 text-xs text-gray-400">
-                      {demo.coverUrl ? (
-                        <img src={demo.coverUrl} alt="" className="h-full w-full object-cover" />
-                      ) : (
-                        '无封面'
-                      )}
-                    </div>
-                    <h3 className="line-clamp-2 min-h-12 text-base font-medium text-gray-900">
-                      {demo.title ?? '（无标题）'}
-                    </h3>
-                    <p className="mt-auto pt-3 text-xs text-gray-500">
-                      {new Date(demo.createdAt).toLocaleDateString('zh-CN')}
-                    </p>
-                  </Link>
+                  <DemoCard demo={{ ...demo, matchedIn: 'title' }} />
                 </li>
               ))}
             </ul>
 
             <div className="mt-4 flex items-center justify-between">
-              <span className="text-sm text-gray-500">共 {total} 个作品</span>
+              <span className={shared.mono + ' whitespace-nowrap text-sm text-[var(--ink-4)]'}>
+                共 {total} 个作品
+              </span>
               <Pagination
                 page={demos.data.page}
                 pageCount={Math.max(1, Math.ceil(demos.data.total / demos.data.pageSize))}
@@ -188,7 +171,7 @@ export function AuthorPage() {
             </div>
           </>
         ) : null}
-      </section>
+      </PageSection>
     </Page>
   );
 }

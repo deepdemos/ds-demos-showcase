@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { NotFoundPage } from './NotFoundPage';
@@ -25,5 +25,14 @@ describe('NotFoundPage', () => {
 
     expect(screen.getByRole('heading', { name: '404' })).toBeInTheDocument();
     expect(screen.getByText(/地址写错了/)).toBeInTheDocument();
+  });
+
+  test('是一张「查无此件」附页，NO.404 印在耳签的旁注上', () => {
+    renderPage();
+
+    const sheet = screen.getByRole('region', { name: '查无此件 NO.404' });
+    expect(within(sheet).getByText('要找的那一页不在这间档案室里。')).toBeInTheDocument();
+    // 两条出路都在纸上，不用滚出附页去找
+    expect(within(sheet).getByRole('link', { name: '回作品库' })).toBeInTheDocument();
   });
 });

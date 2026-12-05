@@ -1,0 +1,75 @@
+/* ==========================================================================
+   作者页 · 「作者档案」附页上的釉面徽章与纸身内部
+   附页配方是全站共用的 ArchiveSheet（folder.css 的 .pp-filed）。
+   设计文档 §5「作者页·档案纸」：釉面徽章别在纸的右上沿上
+   （原型 07-pages-public.css:344-355：right 26px，纸的上沿在题签区下，
+   徽章 56px 高一半在纸沿上、一半在纸里）。
+   ========================================================================== */
+
+/* 徽章别在 section（附页）的坐标系里：纸的上沿在 33px，56px 高的徽章上沿 = 33 - 28 = 5px，
+   正好半在纸沿上、半在纸里 */
+.authorBadge {
+  position: absolute;
+  right: 26px;
+  top: 5px;
+  z-index: 2;
+  width: 56px;
+  height: 56px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: var(--shadow-pin);
+}
+
+.authorBadgeEmpty {
+  position: absolute;
+  right: 26px;
+  top: 5px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  border-radius: 50%;
+  background: linear-gradient(155deg, var(--cream-1) 0%, var(--cream-3) 100%);
+  box-shadow: var(--shadow-pin);
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--ink-2);
+  user-select: none;
+}
+
+/* 纸身右侧给徽章让位（原型 .filed--author .filed__body 的 padding-right:104px） */
+.authorBody {
+  padding-right: 104px;
+}
+
+/* 窄屏：横向让不起 104px，改成让出上方——徽章下方再开始排字 */
+@media (max-width: 560px) {
+  .authorBody {
+    padding: 46px var(--sp-4) var(--sp-4);
+  }
+}
+
+.authorHandle {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--ink-4);
+}
+
+.authorMeta {
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+
+.authorBio {
+  max-width: 60ch;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--ink-2);
+  white-space: pre-line;
+}

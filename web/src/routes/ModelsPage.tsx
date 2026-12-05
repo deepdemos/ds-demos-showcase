@@ -10,8 +10,10 @@ import {
   Select,
   Skeleton,
 } from '@/components/ui';
+import { ArchiveSheet } from '@/components/archive-sheet';
 import { Page } from '@/components/layout/page';
 import { listModels, type Model } from '@/api';
+import styles from './models-benchmarks.module.css';
 
 const PAGE_SIZE = 50;
 
@@ -120,11 +122,11 @@ export function ModelsPage() {
   return (
     <Page title="模型目录" description="站内登记的模型档案：厂商、状态与引用它的作品。按名字排序。">
       <form
-        className="mt-6 flex max-w-3xl flex-wrap items-end gap-2"
+        className={styles.panel + ' ' + styles.toolbar + ' mt-6 items-end'}
         onSubmit={submit}
         role="search"
       >
-        <div className="flex w-36 flex-col gap-1 text-sm">
+        <div className="flex w-36 flex-col gap-1 text-sm text-[var(--ink-2)]">
           状态
           <Select
             value={status}
@@ -133,8 +135,7 @@ export function ModelsPage() {
             ariaLabel="状态"
           />
         </div>
-        <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
-          关键词
+        <div className="min-w-[16rem] flex-1">
           <Input
             fullWidth
             type="search"
@@ -144,7 +145,7 @@ export function ModelsPage() {
             maxLength={100}
             aria-label="搜索模型"
           />
-        </label>
+        </div>
         <Button type="submit" primary>
           搜索
         </Button>
@@ -155,80 +156,76 @@ export function ModelsPage() {
         ) : null}
       </form>
 
-      {query.isPending ? (
-        <div className="mt-6">
-          <Skeleton lines={6} lineHeight="h-12" />
-        </div>
-      ) : null}
+      <ArchiveSheet
+        ear={q ? '搜索结果' : '模型目录'}
+        aside={query.data ? `${filtered.length} 个模型` : undefined}
+        className="mt-6"
+        bodyClassName={visible.length > 0 ? styles.sheetFlush : undefined}
+      >
+        {query.isPending ? <Skeleton lines={6} lineHeight="h-12" /> : null}
 
-      {query.isError ? (
-        <div className="mt-6">
+        {query.isError ? (
           <ErrorState
             title="模型目录加载失败"
             description={query.error instanceof Error ? query.error.message : '请稍后重试。'}
             onRetry={() => void query.refetch()}
             retrying={query.isFetching}
           />
-        </div>
-      ) : null}
+        ) : null}
 
-      {query.data && filtered.length === 0 ? (
-        <div className="mt-6">
+        {query.data && filtered.length === 0 ? (
           <EmptyState title={emptyTitle} description={emptyDescription} />
-        </div>
-      ) : null}
+        ) : null}
 
-      {visible.length > 0 ? (
-        <>
-          <ul className="mt-6 list-none divide-y divide-gray-200 border-y border-gray-200 p-0">
-            {visible.map((model) => (
-              <li
-                key={model.slug}
-                className="flex flex-wrap items-center justify-between gap-2 py-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      className="font-medium text-gray-900 underline-offset-2 hover:underline"
-                      to={'/models/' + model.slug}
-                    >
-                      {model.name}
-                    </Link>
-                    <span className="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-600">
-                      {STATUS_LABELS[model.status]}
-                    </span>
+        {visible.length > 0 ? (
+          <>
+            <ul className="m-0 list-none p-0">
+              {visible.map((model) => (
+                <li key={model.slug} className={styles.modelRow}>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link className={styles.modelName} to={'/models/' + model.slug}>
+                        {model.name}
+                      </Link>
+                      <span className="rounded-full border border-[var(--cream-edge)] bg-[var(--cream-1)] px-2 py-0.5 text-xs text-[var(--ink-3)]">
+                        {STATUS_LABELS[model.status]}
+                      </span>
+                    </div>
+                    <p className={styles.modelMeta + ' m-0 mt-0.5'}>
+                      {(model.vendor || '厂商未标注') + ' · ' + model.slug}
+                    </p>
                   </div>
-                  <p className="m-0 mt-0.5 text-xs text-gray-500">
-                    {model.vendor || '厂商未标注'} · {model.slug}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  {model.status === 'deprecated' && model.mergedIntoSlug !== '' ? (
-                    <Link className="text-sm underline" to={'/models/' + model.mergedIntoSlug}>
-                      已并入 {model.mergedIntoSlug}
+                  <div className="flex flex-wrap items-center gap-3">
+                    {model.status === 'deprecated' && model.mergedIntoSlug !== '' ? (
+                      <Link className={styles.textLink} to={'/models/' + model.mergedIntoSlug}>
+                        已并入 {model.mergedIntoSlug}
+                      </Link>
+                    ) : null}
+                    <Link
+                      className={styles.textLink}
+                      to={'/demos?model=' + encodeURIComponent(model.slug)}
+                    >
+                      相关作品
                     </Link>
-                  ) : null}
-                  <Link
-                    className="text-sm underline"
-                    to={'/demos?model=' + encodeURIComponent(model.slug)}
-                  >
-                    相关作品
-                  </Link>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-sm text-gray-500">共 {filtered.length} 个模型</span>
-            <Pagination
-              page={current}
-              pageCount={pageCount}
-              onPageChange={goToPage}
-              disabled={query.isFetching}
-            />
-          </div>
-        </>
-      ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {/* 分页器自带上下 16px 留白，放进纸页的脚注里只要一行的高度 */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line-2)] px-5 py-2 [&>nav]:py-0">
+              <span className={styles.mono + ' ' + styles.muted + ' text-sm'}>
+                共 {filtered.length} 个模型
+              </span>
+              <Pagination
+                page={current}
+                pageCount={pageCount}
+                onPageChange={goToPage}
+                disabled={query.isFetching}
+              />
+            </div>
+          </>
+        ) : null}
+      </ArchiveSheet>
     </Page>
   );
 }
