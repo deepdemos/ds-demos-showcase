@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { Button, Skeleton, Textarea } from '@/components/ui';
 import { getDemoAppeal, submitDemoAppeal } from '@/api';
 import { useAuth } from '@/features/auth/AuthContext';
+import styles from '@/routes/detail-pages.module.css';
 
 /**
  * removed 墓碑的申诉入口（#463）。
@@ -49,9 +50,9 @@ export function AppealBox({ slug }: { slug: string }) {
   });
 
   return (
-    <section className="mt-4 space-y-2 text-sm" aria-label="作品申诉">
-      <p>
-        <Link className="underline" to="/community-guidelines">
+    <section className={'mt-4 space-y-2 ' + styles.appealBox} aria-label="作品申诉">
+      <p className="m-0">
+        <Link className={styles.textLink} to="/community-guidelines">
           查看社区规范
         </Link>
       </p>
@@ -59,10 +60,10 @@ export function AppealBox({ slug }: { slug: string }) {
       {isLoading ? <Skeleton lines={1} /> : null}
 
       {!isLoading && me === null ? (
-        <p className="text-gray-500">
+        <p className="m-0 text-sm text-[var(--ink-3)]">
           登录后可以提交申诉。
           <Link
-            className="ml-2 underline"
+            className={'ml-2 ' + styles.textLink}
             to={'/login?return_to=' + encodeURIComponent('/demos/' + slug)}
           >
             去登录
@@ -73,7 +74,7 @@ export function AppealBox({ slug }: { slug: string }) {
       {me !== null && state.isPending ? <Skeleton lines={1} /> : null}
 
       {me !== null && state.isError ? (
-        <p role="alert" className="text-red-600">
+        <p role="alert" className={'m-0 ' + styles.fieldError}>
           申诉状态加载失败。
           <Button type="button" className="ml-2" onClick={() => void state.refetch()}>
             重试
@@ -82,7 +83,7 @@ export function AppealBox({ slug }: { slug: string }) {
       ) : null}
 
       {error ? (
-        <p role="alert" className="text-red-600">
+        <p role="alert" className={'m-0 ' + styles.fieldError}>
           {error}
         </p>
       ) : null}
@@ -90,31 +91,35 @@ export function AppealBox({ slug }: { slug: string }) {
       {me !== null && state.data ? (
         <>
           {state.data.appeal ? (
-            <div className="rounded border border-gray-200 p-3">
+            <div className={styles.appealState}>
               {state.data.appeal.status === 'pending' ? (
-                <p>
+                <p className="m-0">
                   申诉处理中（提交于{' '}
                   {new Date(state.data.appeal.createdAt).toLocaleString('zh-CN', { hour12: false })}
                   ）
                 </p>
               ) : null}
-              {state.data.appeal.status === 'approved' ? <p>申诉已通过，作品已恢复。</p> : null}
+              {state.data.appeal.status === 'approved' ? (
+                <p className="m-0">申诉已通过，作品已恢复。</p>
+              ) : null}
               {state.data.appeal.status === 'rejected' ? (
-                <p>
+                <p className="m-0">
                   申诉被驳回。
                   {state.data.appeal.decisionReason
                     ? '说明：' + state.data.appeal.decisionReason
                     : '管理员未填写说明。'}
                 </p>
               ) : null}
-              <p className="mt-1 text-xs text-gray-500">申诉说明：{state.data.appeal.reason}</p>
+              <p className="m-0 mt-1 text-xs text-[var(--ink-4)]">
+                申诉说明：{state.data.appeal.reason}
+              </p>
             </div>
           ) : null}
 
           {state.data.canSubmit ? (
             <div className="space-y-2">
               <label className="block">
-                <span className="text-gray-500">申诉说明（1–2000 字）</span>
+                <span className="text-[var(--ink-3)]">申诉说明（1–2000 字）</span>
                 <Textarea
                   className="mt-1"
                   rows={3}

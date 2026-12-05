@@ -1,16 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { ArchiveSheet } from '@/components/archive-sheet';
 import { listRelatedDemos } from '@/api';
+import { useOpenDemo } from './use-open-demo';
+import styles from '@/routes/detail-pages.module.css';
 
 /**
  * 相关作品（内容信号：共用分类 / 共用模型 / 同一作者）。
  *
  * 三个刻意的选择：
- * - **读不到或为空就整块不渲染**。相关作品是锦上添花，它不该在详情页上留一个
- *   「加载失败」或「暂无相关作品」的空框——读者对一个空框的注意力成本高于收益。
- * - **不显示「因为共用 3D建模」**。信号是排序依据，不是审核结论；把理由写出来
- *   会让读者以为我们在给作品归类背书。
- * - **不按流量排**。共同浏览要等浏览数据攒够，而分类与模型是投稿时就写下的。
+ * - **读不到或为空就整块不渲染**。
+ * - **不显示「因为共用 3D建模」**。
+ * - **不按流量排**。
  */
 export function RelatedSection({ slug }: { slug: string }) {
   const query = useQuery({
@@ -20,7 +21,6 @@ export function RelatedSection({ slug }: { slug: string }) {
       if (response.status !== 200) throw new Error(`相关作品加载失败（HTTP ${response.status}）`);
       return response.data;
     },
-    // 相关作品与「当前页面是谁」绑定：同一个 slug 反复进出不必重算。
     staleTime: 5 * 60 * 1000,
     retry: false,
   });
@@ -29,27 +29,60 @@ export function RelatedSection({ slug }: { slug: string }) {
   if (query.isError || items.length === 0) return null;
 
   return (
-    <section className="mt-8" aria-labelledby="related-heading">
-      <h2 id="related-heading" className="text-lg font-semibold">
-        相关作品
-      </h2>
-      <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+    <ArchiveSheet id="related-heading" ear="相关作品" aside={`${items.length} 件`}>
+      <ul className={'m-0 ' + styles.relatedList}>
         {items.map((item) => (
-          <li key={item.slug}>
-            <Link
-              to={`/demos/${item.slug}`}
-              className="block rounded-lg border border-gray-200 p-3 hover:border-gray-400"
-            >
-              <span className="font-medium text-gray-900">{item.title ?? item.slug}</span>
-              {item.classifications?.length ? (
-                <span className="mt-1 block text-xs text-gray-500">
-                  {item.classifications.map((c) => c.label).join(' · ')}
-                </span>
-              ) : null}
-            </Link>
-          </li>
+          <RelatedRow
+            key={item.slug}
+            slug={item.slug}
+            title={item.title ?? item.slug}
+            classifications={item.classifications ?? []}
+            coverUrl={item.coverUrl}
+          />
         ))}
       </ul>
-    </section>
+    </ArchiveSheet>
+  );
+}
+
+/** 相关作品的一行：点进去同样先备好详情再做过场，只是行不是夹体，不参与共享元素。 */
+function RelatedRow({
+  slug,
+  title,
+  classifications,
+  coverUrl,
+}: {
+  slug: string;
+  title: string;
+  classifications: { label: string }[];
+  coverUrl?: string | null;
+}) {
+  const open = useOpenDemo(slug, '/demos/' + slug);
+  return (
+    <li>
+      <Link
+        to={'/demos/' + slug}
+        viewTransition
+        className={styles.relatedItem}
+        onClick={open.onClick}
+        onPointerEnter={open.onPointerEnter}
+        onFocus={open.onFocus}
+        aria-busy={open.pending || undefined}
+      >
+        {coverUrl ? (
+          <span className={styles.thumbSm}>
+            <img src={coverUrl} alt="" />
+          </span>
+        ) : null}
+        <span className="min-w-0 flex-1">
+          <span className={'block truncate ' + styles.relatedTitle}>{title}</span>
+          {classifications.length ? (
+            <span className={'mt-0.5 block truncate ' + styles.relatedMeta}>
+              {classifications.map((c) => c.label).join(' · ')}
+            </span>
+          ) : null}
+        </span>
+      </Link>
+    </li>
   );
 }

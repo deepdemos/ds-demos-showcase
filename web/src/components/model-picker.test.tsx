@@ -327,4 +327,20 @@ describe('ModelPicker', () => {
     expect(screen.getAllByRole('button', { name: '移除 deepseek-chat' })).toHaveLength(1);
     expect(screen.queryByText(/不在可选目录中/)).toBeNull();
   });
+
+  test('已选模型展示摘要条并支持单项移除与一键清空', async () => {
+    catalog.items = [
+      { slug: 'deepseek-chat', name: 'DeepSeek Chat', vendor: 'DeepSeek' },
+      { slug: 'deepseek-coder', name: 'DeepSeek Coder', vendor: 'DeepSeek' },
+    ];
+    const onChange = vi.fn();
+    renderPicker({ value: ['deepseek-chat', 'deepseek-coder'], onChange });
+
+    expect(await screen.findByText('已选 2')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '移除模型 DeepSeek Chat（DeepSeek）' }));
+    expect(onChange).toHaveBeenCalledWith(['deepseek-coder']);
+
+    fireEvent.click(screen.getByRole('button', { name: '清空已选模型' }));
+    expect(onChange).toHaveBeenLastCalledWith([]);
+  });
 });
