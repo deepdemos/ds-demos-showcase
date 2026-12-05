@@ -1,4 +1,4 @@
-import { modelProvider, type ModelProvider } from './model-provider.ts';
+import { modelProvider, type ModelProvider } from './model-provider';
 
 export interface ModelVoteInput {
   id?: string;

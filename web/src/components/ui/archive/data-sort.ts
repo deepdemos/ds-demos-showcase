@@ -1,5 +1,5 @@
-import { modelProvider, modelProvidersOf, type ModelProvider } from './model-provider.ts';
-import type { ArchiveModelSortTarget, ArchiveRecord } from './data-types.ts';
+import { modelProvider, modelProvidersOf, type ModelProvider } from './model-provider';
+import type { ArchiveModelSortTarget, ArchiveRecord } from './data-types';
 
 function normalizeModelKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '');

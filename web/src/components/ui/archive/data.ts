@@ -1,5 +1,5 @@
-import { createArchiveStore, defaultArchiveDataset } from './data-store.ts';
-import type { ArchiveRecord } from './data-types.ts';
+import { createArchiveStore, defaultArchiveDataset } from './data-store';
+import type { ArchiveRecord } from './data-types';
 
 export type {
   ArchiveCardStats,
@@ -13,14 +13,14 @@ export type {
   ArchiveRecord,
   ArchiveRecordInput,
   ArchiveStore,
-} from './data-types.ts';
-export { normalizeArchiveDataset } from './data-normalize.ts';
-export { createArchiveStore, resolveRecordPrompt } from './data-store.ts';
+} from './data-types';
+export { normalizeArchiveDataset } from './data-normalize';
+export { createArchiveStore, resolveRecordPrompt } from './data-store';
 export {
   formatArchiveCardStats,
   resolveArchiveCardStats,
   type ArchiveCardStatsDisplay,
-} from './data-stats.ts';
+} from './data-stats';
 
 // The repository ships an empty store. Data is supplied by the host at runtime.
 export const defaultArchiveStore = createArchiveStore(defaultArchiveDataset, {

@@ -1,4 +1,4 @@
-import type { ArchiveCardStats } from './data-types.ts';
+import type { ArchiveCardStats } from './data-types';
 
 export interface ArchiveCardStatsDisplay {
   sample: string;

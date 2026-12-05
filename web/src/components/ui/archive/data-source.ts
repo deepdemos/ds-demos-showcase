@@ -4,13 +4,13 @@ import {
   type ArchiveDataAdapter,
   type ArchiveDatasetInput,
   type ArchiveRecordInput,
-} from './data.ts';
+} from './data';
 import {
   normalizeModelVotes,
   type ModelVoteBootstrapSource,
   type ModelVotePayload,
-} from './model-votes-data.ts';
-import { isAllowedDataUrl } from './url.ts';
+} from './model-votes-data';
+import { isAllowedDataUrl } from './url';
 
 export type ArchiveDataPayload = ArchiveDatasetInput | ArchiveRecordInput[];
 

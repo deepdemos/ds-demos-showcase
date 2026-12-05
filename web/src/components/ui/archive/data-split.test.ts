@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createArchiveStore, normalizeArchiveDataset, resolveRecordPrompt } from './data.ts';
+import { createArchiveStore, normalizeArchiveDataset, resolveRecordPrompt } from './data';
 
 describe('archive data split', () => {
   it('preserves duplicate ID normalization and stable ID eligibility', () => {

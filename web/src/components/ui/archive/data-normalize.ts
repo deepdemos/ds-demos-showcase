@@ -1,11 +1,11 @@
-import { sanitizeCoverUrl, sanitizeHttpUrl } from './url.ts';
+import { sanitizeCoverUrl, sanitizeHttpUrl } from './url';
 import type {
   ArchiveCardStats,
   ArchiveCoverResolver,
   ArchiveDatasetInput,
   ArchiveRecord,
   ArchiveRecordInput,
-} from './data-types.ts';
+} from './data-types';
 
 export const ALL_CATEGORY_LABEL = '全部作品';
 const DEFAULT_CATEGORY = '默认分类';

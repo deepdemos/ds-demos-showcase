@@ -1,5 +1,5 @@
-import type { ModelProvider } from './model-provider.ts';
-import type { ModelVotePayload } from './model-votes-data.ts';
+import type { ModelProvider } from './model-provider';
+import type { ModelVotePayload } from './model-votes-data';
 
 export interface ArchiveModelSortTarget {
   id: string;

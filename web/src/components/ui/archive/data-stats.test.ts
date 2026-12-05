@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatArchiveCardStats, resolveArchiveCardStats } from './data-stats.ts';
+import { formatArchiveCardStats, resolveArchiveCardStats } from './data-stats';
 
 describe('archive card stats', () => {
   it('uses explicit unknown labels when stats are absent', () => {

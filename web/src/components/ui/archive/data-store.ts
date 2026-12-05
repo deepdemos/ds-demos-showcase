@@ -1,17 +1,17 @@
 import content from './content/archives.json' with { type: 'json' };
-import { sanitizeCoverUrl } from './url.ts';
+import { sanitizeCoverUrl } from './url';
 import {
   ALL_CATEGORY_LABEL,
   cleanText,
   normalizeArchiveDataset,
   normalizeRecord,
-} from './data-normalize.ts';
+} from './data-normalize';
 import {
   buildModelSortMatcher,
   buildSortedLanePlan,
   modelMatchTier,
   type SortScoredItem,
-} from './data-sort.ts';
+} from './data-sort';
 import type {
   ArchiveCoverResolver,
   ArchiveDataChangeEvent,
@@ -22,7 +22,7 @@ import type {
   ArchiveRecord,
   ArchiveRecordInput,
   ArchiveStore,
-} from './data-types.ts';
+} from './data-types';
 
 export const defaultArchiveDataset: ArchiveDatasetInput = {
   columns: [...content.columns],
