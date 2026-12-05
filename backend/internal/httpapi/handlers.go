@@ -44,8 +44,11 @@ const (
 	maxSearchLen = 100
 	// maxFilterValues 与契约里四个筛选参数的 maxItems 保持一致。
 	maxFilterValues = 50
-	defaultPageSize = 50
-	maxPageSize     = 200
+	// descriptionExcerptMax 与契约里 DemoSummary.descriptionExcerpt 的 maxLength 保持一致：
+	// 按字符（rune）数而不是字节数——「120 个字」在中文语境里就是 120 个字，不是 120 个字节。
+	descriptionExcerptMax = 120
+	defaultPageSize       = 50
+	maxPageSize           = 200
 )
 
 // likeEscaper 把 LIKE 的通配符转成字面量。用户搜 `100%` 时想找的是带百分号的
@@ -211,4 +214,37 @@ func textPtr(t pgtype.Text) *string {
 	}
 	value := t.String
 	return &value
+}
+
+// excerptOf 把简介摊成列表条目的 descriptionExcerpt（契约 DemoSummary.descriptionExcerpt）。
+//
+// 没写简介返回 nil——列本身为 NULL，或只有空白字符（空串、换行、全角空格都算没写）。
+// 契约里「没写简介」就是 null，界面据此不渲染简介那一行，而不是渲染一个空块。
+// 截断交给 truncateRunes；省略号也不在这里加（契约写明由界面自己补）。
+func excerptOf(t pgtype.Text) *string {
+	if !t.Valid || strings.TrimSpace(t.String) == "" {
+		return nil
+	}
+	excerpt := truncateRunes(t.String, descriptionExcerptMax)
+	return &excerpt
+}
+
+// truncateRunes 把字符串截到最多 limit 个字符（rune），不在多字节字符中间下刀。
+//
+// 用 `for i := range s`（rune 起始偏移）而不是 `[]rune(s)`：不命中截断的常态
+// （简介本来就短）不需要一次全量拷贝；`s[:i]` 切的永远是 rune 边界，
+// 半个汉字在 Go 的字符串里本来就不存在，切出来的子串仍是合法 UTF-8。
+func truncateRunes(s string, limit int) string {
+	if len(s) <= limit {
+		// 字节数都不超 limit，字符数必然不超（每个 rune 至少占 1 字节）。
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count == limit {
+			return s[:i]
+		}
+		count++
+	}
+	return s
 }

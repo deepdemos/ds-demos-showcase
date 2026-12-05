@@ -1,0 +1,391 @@
+/* ==========================================================================
+   标本文件夹作品卡（作品库 / 首页 / 探索 / 搜索 / 作者页）
+   结构：一体式 SVG 背板（.fmat + 三笔轮廓 + 耳签）→ 封面纸页 → 半透明磨砂 PP 前袋
+   ========================================================================== */
+.pp-folder-card {
+  --pocket: 24.5%;
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink-1);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pp-folder-card__body {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 372 / 280;
+  container-type: inline-size;
+}
+
+.pp-folder-card__shape-wrap {
+  position: absolute;
+  inset: 0;
+  display: block;
+  /* 卡平放在桌面上：贴地的那一层最实，散开的那一层很短 */
+  filter: drop-shadow(0 1px 1px rgba(84, 66, 40, 0.14))
+    drop-shadow(0 8px 14px rgba(84, 66, 40, 0.12));
+  transition: filter var(--dur-enter) var(--ease-out);
+}
+
+.pp-folder-card__shape {
+  position: absolute;
+  inset: 0;
+}
+
+/* 右上辅助标注（如「简介命中」）：贴在耳签同一行，不压封面 */
+.pp-folder-card__top-meta {
+  position: absolute;
+  right: 3.6%;
+  top: calc((var(--tab-h, 28px) - 22px) / 2);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  max-width: calc(96% - var(--tab-w, 120px) - 10px);
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid rgba(138, 98, 26, 0.24);
+  border-radius: var(--r-pill);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* 封面纸页：下沿轻探进磨砂前袋 14px，夹口边缘透出柔和色调而不与标题重叠 */
+.pp-folder-card__art {
+  position: absolute;
+  left: 3.2%;
+  right: 3.2%;
+  top: calc(var(--tab-h, 28px) + 11px);
+  bottom: calc(var(--pocket) - 14px);
+  z-index: 1;
+  display: block;
+  overflow: hidden;
+  border-radius: clamp(9px, 2.8%, 13px);
+  background-color: var(--cream-1);
+  /* 纸边一道暖灰细线：浅色封面靠它从米白的夹体上站出来，纯白的圈是看不见的 */
+  box-shadow:
+    0 0 0 1px var(--paper-line),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 1px 3px rgba(60, 46, 26, 0.16);
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform var(--dur-enter) var(--ease-spring),
+    box-shadow var(--dur-enter) var(--ease-out);
+}
+
+.pp-folder-card__art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.001);
+  transition: transform var(--dur-move) var(--ease-out);
+}
+
+/* 素封面：没有封面图时排一张档案封面——编号、题名首字、一道分类色带，像图书馆的索书卡。
+   色带排在编号下面：纸的下沿探在前袋里，放在底部会被磨砂袋盖住。
+   此前这里是空白加一个 24px 小图标，读者会以为页面坏了 */
+.pp-folder-card__plaincover {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  width: 100%;
+  height: 100%;
+  padding: 9% 8% 7%;
+  background-color: var(--paper);
+  background-image: var(--paper-grain);
+  color: var(--ink-3);
+}
+
+.pp-folder-card__plaincover-no {
+  order: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  color: var(--ink-4);
+}
+
+.pp-folder-card__plaincover-band {
+  order: 1;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--band, var(--pp-depth));
+}
+
+.pp-folder-card__plaincover-glyph {
+  order: 2;
+  align-self: center;
+  justify-self: center;
+  font-family: var(--font-serif);
+  font-size: clamp(40px, 24cqi, 88px);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--ink-2);
+  opacity: 0.42;
+}
+
+/* 磨砂 PP 前袋：上段透出封面底色与构图，中下段收实托住题名与元信息 */
+.pp-folder-card__pocket {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  height: var(--pocket);
+  min-height: 60px;
+  padding: 7px 5.6% 6px;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(253, 250, 243, 0.8) 0%,
+    rgba(244, 238, 223, 0.94) 28%,
+    rgba(235, 226, 206, 0.99) 100%
+  );
+  -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.18);
+  backdrop-filter: blur(var(--frost-blur)) saturate(1.18);
+  /* 袋口一道 2px 受光切边：薄片有了厚度，不只是半透明；其下是压在纸上的短阴影 */
+  box-shadow:
+    inset 0 2px 0 rgba(255, 253, 247, 0.9),
+    0 -1px 0 rgba(255, 253, 247, 0.72),
+    0 -4px 8px -3px rgba(84, 66, 40, 0.14);
+}
+
+/* PP 彩虹折射：真 PP 袋有微弱虹彩。单独一层、只做 screen 混合；只给平放的 2D 卡用，不进首页 3D 叠堆。
+   折射层比前袋大一圈，绕着袋心转动时四边不露底；虹彩中心仍落在前袋的右上（原 72% 10%）。
+   角度由 --irid 给（use-sheen 按指针在卡上的横向位置写），只转 transform，不重绘渐变 */
+.pp-folder-card__pocket::after {
+  content: '';
+  position: absolute;
+  inset: -60%;
+  background: conic-gradient(
+    from 210deg at 60% 31.8%,
+    rgba(255, 196, 170, 0),
+    rgba(255, 220, 180, 0.6) 16%,
+    rgba(196, 232, 218, 0.6) 36%,
+    rgba(200, 208, 240, 0.6) 56%,
+    rgba(255, 220, 180, 0.6) 76%,
+    rgba(255, 196, 170, 0)
+  );
+  mix-blend-mode: screen;
+  opacity: 0.11;
+  pointer-events: none;
+  transform: rotate(var(--irid, 0deg));
+  transition:
+    transform var(--dur-move) var(--ease-out),
+    opacity var(--dur-base) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .pp-folder-card:hover .pp-folder-card__pocket::after {
+    opacity: 0.16;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-folder-card__pocket::after {
+    transform: none;
+  }
+}
+
+.pp-folder-card__title {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-serif);
+  font-size: clamp(14px, 5.2cqi, 20px);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--ink-1);
+  text-shadow: 0 1px 0 rgba(255, 253, 247, 0.7);
+}
+
+/* 第二行：作者、类型、评分。整行一起省略，不在中间截断 */
+.pp-folder-card__meta {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  margin: 5px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+.pp-folder-card__sep {
+  color: var(--ink-4);
+}
+
+.pp-folder-card__callout {
+  position: absolute;
+  right: 5.4%;
+  bottom: calc(var(--pocket) + 9px);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--paper-line);
+  border-radius: var(--r-pill);
+  background: rgba(255, 253, 247, 0.96);
+  box-shadow: 0 1px 3px rgba(60, 46, 26, 0.12);
+  font-size: var(--fs-caption);
+  line-height: 1.35;
+  color: var(--ink-2);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+
+@container (max-width: 280px) {
+  .pp-folder-card {
+    --pocket: 28%;
+  }
+
+  .pp-folder-card__pocket {
+    padding: 5px 5.6%;
+  }
+}
+
+/* M-01 抽出：悬停 / 键盘聚焦时纸从袋里探出，袋口的阴影随之变长——两层由此分开。
+   前袋与夹体不动 */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .pp-folder-card:hover .pp-folder-card__shape-wrap,
+  .pp-folder-card:focus-visible .pp-folder-card__shape-wrap {
+    filter: drop-shadow(0 2px 2px rgba(84, 66, 40, 0.16))
+      drop-shadow(0 16px 24px rgba(84, 66, 40, 0.18));
+  }
+
+  .pp-folder-card:hover .pp-folder-card__art,
+  .pp-folder-card:focus-visible .pp-folder-card__art {
+    transform: translate3d(0, -10px, 0);
+    box-shadow:
+      0 0 0 1px var(--paper-line-strong),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5),
+      0 6px 14px rgba(60, 46, 26, 0.2);
+  }
+
+  .pp-folder-card:hover .pp-folder-card__art img,
+  .pp-folder-card:focus-visible .pp-folder-card__art img {
+    transform: scale(1.03);
+  }
+
+  .pp-folder-card:hover .pp-folder-card__pocket,
+  .pp-folder-card:focus-visible .pp-folder-card__pocket {
+    box-shadow:
+      inset 0 2px 0 rgba(255, 253, 247, 0.94),
+      0 -1px 0 rgba(255, 253, 247, 0.78),
+      0 -7px 14px -4px rgba(84, 66, 40, 0.24);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pp-folder-card {
+    animation: pp-card-settle var(--dur-enter) var(--ease-enter) both;
+  }
+
+  li:nth-child(2) > .pp-folder-card {
+    animation-delay: 25ms;
+  }
+  li:nth-child(3) > .pp-folder-card {
+    animation-delay: 50ms;
+  }
+  li:nth-child(4) > .pp-folder-card {
+    animation-delay: 75ms;
+  }
+  li:nth-child(5) > .pp-folder-card {
+    animation-delay: 100ms;
+  }
+  li:nth-child(6) > .pp-folder-card {
+    animation-delay: 125ms;
+  }
+  li:nth-child(7) > .pp-folder-card {
+    animation-delay: 150ms;
+  }
+  li:nth-child(8) > .pp-folder-card {
+    animation-delay: 175ms;
+  }
+}
+
+@keyframes pp-card-settle {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.pp-folder-card__pocket {
+  transition: box-shadow var(--dur-enter) var(--ease-out);
+}
+
+.pp-folder-card:hover .pp-folder-card__callout,
+.pp-folder-card:focus-visible .pp-folder-card__callout {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* 触屏没有悬停：「查看作品」纸签常驻，给出看得见的可点信号 */
+@media (hover: none) {
+  .pp-folder-card .pp-folder-card__callout {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.pp-folder-card:focus-visible {
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+
+.pp-folder-card:active .pp-folder-card__art {
+  transform: translate3d(0, -2px, 0);
+}
+
+/* M-05 夹住：书签从上方落下夹住，说明「这一件现在归你了」。
+   只在 fill 变成实心的那一下播——列表重渲染不会重启已匹配的动画；
+   prefers-reduced-motion 下由 base.css 的全局规则落到末帧 */
+.pp-bookmark {
+  transform-origin: 50% 0;
+}
+
+.pp-bookmark[fill='currentColor'] {
+  animation: pp-clip var(--dur-move) var(--ease-spring) both;
+}
+
+@keyframes pp-clip {
+  from {
+    transform: translateY(-45%) scaleY(0.7);
+    opacity: 0;
+  }
+}
