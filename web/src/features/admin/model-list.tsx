@@ -10,7 +10,10 @@ import {
   MODEL_STATUS_LABEL,
   PROFILE_COMPLETENESS_LABEL,
   profileCompleteness,
+  type ProfileCompleteness,
 } from '@/features/models/profile-completeness';
+import wsStyles from '@/routes/workspace-pages.module.css';
+import adminStyles from '@/routes/admin-pages.module.css';
 import { ModelConfirmation } from './model-confirmation';
 import { ModelDelistPanel, ModelRestoreButton } from './model-delist';
 import { ModelMergePanel, ModelUnmergeButton } from './model-merge';
@@ -18,6 +21,30 @@ import { ModelMergePanel, ModelUnmergeButton } from './model-merge';
 export const ADMIN_MODEL_PAGE_SIZE = 20;
 
 export type AdminModelStatusFilter = '' | Model['status'];
+
+/** 标签 → 徽章色调，按「下一步谁来动」定色；两张纯查表，不写字段比较。 */
+type BadgeTone = 'success' | 'warn' | 'danger' | 'info' | 'neutral';
+
+const STATUS_TONE: Record<Model['status'], BadgeTone> = {
+  active: 'info',
+  candidate: 'warn',
+  unverified: 'info',
+  deprecated: 'neutral',
+};
+
+const COMPLETENESS_TONE: Record<ProfileCompleteness, BadgeTone> = {
+  complete: 'success',
+  partial: 'warn',
+  missing: 'warn',
+};
+
+const BADGE_CLASS: Record<BadgeTone, string> = {
+  success: `${wsStyles.badge} ${wsStyles.badgeSuccess}`,
+  warn: `${wsStyles.badge} ${wsStyles.badgeWarn}`,
+  danger: `${wsStyles.badge} ${wsStyles.badgeDanger}`,
+  info: `${wsStyles.badge} ${wsStyles.badgeInfo}`,
+  neutral: `${wsStyles.badge} ${wsStyles.badgeNeutral}`,
+};
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
@@ -106,22 +133,26 @@ export function ModelList({
   const showList = !showPending && !query.isError && visible.length > 0;
 
   return (
-    <section className="rounded-xl border border-gray-200 p-4">
+    <section className={wsStyles.panel}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-medium text-gray-900">模型列表</h2>
-          <p className="mt-0.5 text-xs text-gray-600">
+          <h2 className="text-sm font-medium text-[var(--ink-1)]">模型列表</h2>
+          <p className="mt-0.5 text-xs text-[var(--ink-4)]">
             全部状态的站内模型，含厂商、状态、档案完整度与已下架标记。
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <label htmlFor="admin-model-status" className="text-sm text-gray-600">
+          <label
+            htmlFor="admin-model-status"
+            className="shrink-0 whitespace-nowrap text-sm text-[var(--ink-2)]"
+          >
             状态
           </label>
           <Select
             id="admin-model-status"
             value={status}
             options={STATUS_OPTIONS}
+            fullWidth={false}
             onChange={(value) => onStatusChange(value as AdminModelStatusFilter)}
           />
         </div>
@@ -176,7 +207,8 @@ export function ModelList({
 
       {showList ? (
         <>
-          <ul className="mt-4 list-none divide-y divide-gray-200 border-y border-gray-200 p-0">
+          {/* 负外边距把行列表贴到面板边：行内 16px 内距与面板留白对齐，保持队列密度。 */}
+          <ul className={`${wsStyles.rowList} mt-4 -mx-4`}>
             {visible.map((row) => {
               const { model, specs } = row;
               const completeness = profileCompleteness(specs);
@@ -196,21 +228,18 @@ export function ModelList({
               const delistOpen = delistable && delistSlug === model.slug;
               const restorable = canGovern && delisted;
               return (
-                <li
-                  key={model.slug}
-                  className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
-                >
+                <li key={model.slug} className={`${wsStyles.row} flex-wrap justify-between`}>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
-                        className="font-medium text-gray-900 underline-offset-2 hover:underline"
+                        className={`${wsStyles.rowTitle} hover:underline`}
                         to={'/models/' + model.slug}
                       >
                         {model.name}
                       </Link>
-                      <span className="text-xs text-gray-500">{model.slug}</span>
+                      <span className={`${wsStyles.mono} ${wsStyles.muted}`}>{model.slug}</span>
                     </div>
-                    <p className="m-0 mt-0.5 text-xs text-gray-500">
+                    <p className={`${adminStyles.modelRowMeta} mt-0.5`}>
                       {model.vendor || '厂商未标注'}
                       {model.status === 'deprecated' && model.mergedIntoSlug ? (
                         <>
@@ -223,15 +252,24 @@ export function ModelList({
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded border border-gray-300 px-2 py-0.5 text-gray-700">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      data-tone={STATUS_TONE[model.status]}
+                      className={BADGE_CLASS[STATUS_TONE[model.status]]}
+                    >
                       {MODEL_STATUS_LABEL[model.status]}
                     </span>
-                    <span className="rounded border border-gray-300 px-2 py-0.5 text-gray-700">
+                    <span
+                      data-tone={COMPLETENESS_TONE[completeness]}
+                      className={BADGE_CLASS[COMPLETENESS_TONE[completeness]]}
+                    >
                       {PROFILE_COMPLETENESS_LABEL[completeness]}
                     </span>
                     {delisted ? (
-                      <span className="rounded border border-gray-400 px-2 py-0.5 text-gray-800">
+                      <span
+                        data-tone="neutral"
+                        className={`${wsStyles.badge} ${wsStyles.badgeNeutral}`}
+                      >
                         已下架
                       </span>
                     ) : null}
@@ -316,7 +354,7 @@ export function ModelList({
             })}
           </ul>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-xs text-gray-500">共 {items.length} 个模型</span>
+            <span className="text-xs text-[var(--ink-4)]">共 {items.length} 个模型</span>
             <Pagination
               page={current}
               pageCount={pageCount}
