@@ -1,0 +1,211 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--line-2, rgba(60, 50, 36, 0.18));
+  /* 圆角是语义：圆角矩形 = 普通操作，胶囊只给主操作（.primary / .pill）与标签 */
+  border-radius: var(--r-md, 12px);
+  background: var(--paper, #fffdf9);
+  color: var(--ink-1, #1c1a17);
+  font-family: var(
+    --font-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI Variable Text',
+    'Segoe UI',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    sans-serif
+  );
+  font-size: var(--fs-body, 14px);
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  cursor: pointer;
+  box-shadow:
+    0 1px 2px rgba(62, 50, 34, 0.05),
+    0 6px 16px -10px rgba(62, 50, 34, 0.14);
+  transition:
+    background-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    transform var(--dur-base, 220ms) var(--ease-spring, cubic-bezier(0.2, 0, 0, 1)),
+    box-shadow var(--dur-base, 220ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.button:hover:not(:disabled, .disabled, .loading) {
+  background: var(--cream-1, #f9f4ea);
+  border-color: var(--line-3, rgba(60, 50, 36, 0.3));
+}
+
+.button:active:not(:disabled, .disabled, .loading) {
+  transform: scale(0.975);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--signal, #1f8a83);
+  outline-offset: 2px;
+}
+
+/* 墨黑胶囊承载主操作 */
+.primary {
+  border-radius: var(--r-pill, 999px);
+  background: var(--pill-ink, #1b1a18);
+  border-color: var(--pill-ink, #1b1a18);
+  color: var(--ink-inverse, #fbf8f2);
+  box-shadow:
+    0 1px 2px rgba(27, 26, 24, 0.2),
+    0 10px 22px -12px rgba(27, 26, 24, 0.5);
+}
+
+.primary:hover:not(:disabled, .disabled, .loading) {
+  background: #2f2c28;
+  border-color: #2f2c28;
+  color: var(--ink-inverse, #fbf8f2);
+}
+
+.danger {
+  background: var(--paper, #fffdf9);
+  border-color: rgba(178, 56, 42, 0.42);
+  color: var(--danger, #b2382a);
+  box-shadow: none;
+}
+
+.danger:hover:not(:disabled, .disabled, .loading) {
+  background: var(--danger-soft, #fbebe8);
+  border-color: var(--danger, #b2382a);
+  color: var(--danger, #b2382a);
+}
+
+.primary.danger {
+  background: var(--danger, #b2382a);
+  border-color: var(--danger, #b2382a);
+  color: var(--ink-inverse, #fbf8f2);
+}
+
+.primary.danger:hover:not(:disabled, .disabled, .loading) {
+  background: #9a2f23;
+  border-color: #9a2f23;
+  color: var(--ink-inverse, #fbf8f2);
+}
+
+/* 选中 = 米灰底 + 左侧青绿短线，不描边。焦点环是离边 2px 的青绿描边（:focus-visible），
+   两者形状不同，可以同时出现：环说「键盘在这里」，短线说「这一项被选中」 */
+.active {
+  background: var(--cream-2, #f4ecdf);
+  border-color: var(--cream-edge, rgba(150, 128, 92, 0.32));
+  box-shadow: inset 3px 0 0 var(--signal, #1f8a83);
+  color: var(--ink-1, #1c1a17);
+  font-weight: 600;
+}
+
+.active:hover:not(:disabled, .disabled, .loading) {
+  background: var(--cream-3, #eae0cc);
+  border-color: var(--cream-edge, rgba(150, 128, 92, 0.32));
+}
+
+/* 放进胶囊容器（顶栏）的按钮：圆角跟随容器，而不是操作的 --r-md */
+.pill {
+  border-radius: var(--r-pill, 999px);
+}
+
+.ghost {
+  background: var(--surface-veil, rgba(255, 254, 250, 0.82));
+  border-color: var(--line-2, rgba(60, 50, 36, 0.18));
+}
+
+.ghost:hover:not(:disabled, .disabled, .loading) {
+  background: var(--surface, #ffffff);
+  border-color: var(--line-3, rgba(60, 50, 36, 0.3));
+}
+
+.inline {
+  height: auto;
+  padding: 3px 6px;
+  border-color: transparent;
+  border-radius: var(--r-sm, 8px);
+  background: transparent;
+  color: var(--ink-2, #3b3733);
+  box-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line-3, rgba(60, 50, 36, 0.3));
+}
+
+.inline:hover:not(:disabled, .disabled, .loading) {
+  background: var(--cream-1, #f9f4ea);
+  border-color: transparent;
+  color: var(--ink-1, #1c1a17);
+  text-decoration-color: var(--ink-1, #1c1a17);
+}
+
+.sm {
+  height: 30px;
+  padding: 0 11px;
+  font-size: var(--fs-small, 13px);
+}
+
+.lg {
+  height: 44px;
+  padding: 0 22px;
+  font-size: 15px;
+}
+
+.block {
+  width: 100%;
+}
+
+/* 禁用只有一种长相：米灰底 + 次级墨字，不靠透明度——输入框、评分、文件按钮同一套。
+   加载中的按钮同时带着 disabled，靠转圈与禁用区分 */
+.button:disabled,
+.disabled,
+.button:disabled.active,
+.disabled.active {
+  background: var(--cream-2, #f4ecdf);
+  border-color: var(--line-1, rgba(60, 50, 36, 0.1));
+  color: var(--ink-4, #6d665c);
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}
+
+.loading,
+.button:disabled.loading {
+  cursor: progress;
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  opacity: 0.75;
+  animation: button-spin 0.7s linear infinite;
+}
+
+@keyframes button-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+
+  .spinner {
+    animation: none;
+  }
+}

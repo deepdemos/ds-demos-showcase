@@ -1,0 +1,180 @@
+.root {
+  position: relative;
+  display: inline-block;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 176px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2, rgba(60, 50, 36, 0.18));
+  border-radius: var(--r-md, 12px);
+  background: var(--paper, #fffdf9);
+  color: var(--ink-1, #1c1a17);
+  font-family: var(
+    --font-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI Variable Text',
+    'Segoe UI',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    sans-serif
+  );
+  font-size: var(--fs-small, 13px);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.trigger:hover,
+.trigger[aria-expanded='true'] {
+  background: var(--cream-1, #f9f4ea);
+  border-color: var(--line-3, rgba(60, 50, 36, 0.3));
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--signal, #1f8a83);
+  outline-offset: 2px;
+}
+
+/* 放进胶囊容器（顶栏）的触发器：圆角跟随容器 */
+.triggerPill {
+  border-radius: var(--r-pill, 999px);
+}
+
+.triggerLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--ink-3, #5a544c);
+  transition: transform var(--dur-base, 220ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.trigger[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 196px;
+  padding: 6px;
+  border: 1px solid var(--paper-line, rgba(150, 128, 92, 0.3));
+  border-radius: var(--r-lg, 16px);
+  background: var(--paper, #fffdf9);
+  box-shadow: var(
+    --shadow-pop,
+    0 2px 6px rgba(40, 32, 20, 0.06),
+    0 28px 64px -22px rgba(40, 32, 20, 0.32)
+  );
+  color: var(--ink-1, #1c1a17);
+}
+
+.alignRight {
+  right: 0;
+}
+
+.alignLeft {
+  left: 0;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-2, #3b3733);
+  font-family: var(
+    --font-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI Variable Text',
+    'Segoe UI',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    sans-serif
+  );
+  font-size: var(--fs-body, 14px);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.item:hover,
+.item:focus-visible {
+  background: var(--cream-1, #f9f4ea);
+  color: var(--ink-1, #1c1a17);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--signal, #1f8a83);
+  outline-offset: -2px;
+}
+
+.itemDanger {
+  color: var(--danger, #b2382a);
+}
+
+.itemDanger:hover,
+.itemDanger:focus-visible {
+  background: var(--danger-soft, #fbebe8);
+  color: var(--danger, #b2382a);
+}
+
+.sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line-1, rgba(60, 50, 36, 0.1));
+}
+
+.badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill, 999px);
+  background: var(--signal-ink, #177f78);
+  color: #ffffff;
+  font-family: var(
+    --font-mono,
+    'JetBrains Mono',
+    'Cascadia Mono',
+    'SF Mono',
+    Consolas,
+    ui-monospace,
+    monospace
+  );
+  font-size: var(--fs-micro, 12px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}

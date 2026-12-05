@@ -1,0 +1,6 @@
+/* 图标随文字排布：不撑高行、不被压扁，基线对齐到字的中线附近 */
+.icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.18em;
+}
