@@ -3,7 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
-const ROOTS = ['src/routes', 'src/features', 'src/components'];
+// app/ 里的系统页（403 / 500 兜底）也是产品页面：曾经漏在门禁外，带着 dark: 变体上线过
+const ROOTS = ['src/app', 'src/routes', 'src/features', 'src/components'];
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

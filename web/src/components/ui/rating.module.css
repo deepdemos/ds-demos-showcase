@@ -1,0 +1,93 @@
+.root {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.label {
+  font-size: var(--fs-small, 13px);
+  color: var(--ink-3, #5a544c);
+}
+
+.stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border: 1px solid var(--line-1, rgba(60, 50, 36, 0.1));
+  border-radius: var(--r-pill, 999px);
+  background: var(--pp-hi, #fdfaf3);
+}
+
+.star {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-5, #8f887d);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    transform var(--dur-base, 220ms) var(--ease-spring, cubic-bezier(0.2, 0, 0, 1)),
+    background-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.star:focus-visible {
+  outline: 2px solid var(--signal, #1f8a83);
+  outline-offset: 2px;
+}
+
+.star:not(:disabled):hover {
+  background: var(--cream-2, #f4ecdf);
+  color: var(--rating-strong, #b87314);
+  transform: scale(1.1);
+}
+
+.filled {
+  color: var(--rating, #c9811a);
+}
+
+/* 只读 / 禁用：禁用类落在每颗星自己身上，星星退成次级墨，不靠透明度（与其余控件的禁用同一套） */
+.star.disabled {
+  cursor: not-allowed;
+  color: var(--ink-5, #8f887d);
+}
+
+.star.disabled.filled {
+  color: var(--ink-4, #6d665c);
+}
+
+.icon {
+  width: 19px;
+  height: 19px;
+}
+
+.valueText {
+  font-family: var(
+    --font-mono,
+    'JetBrains Mono',
+    'Cascadia Mono',
+    Consolas,
+    ui-monospace,
+    monospace
+  );
+  font-size: var(--fs-small, 13px);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3, #5a544c);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .star {
+    transition: none;
+  }
+
+  .star:not(:disabled):hover {
+    transform: none;
+  }
+}

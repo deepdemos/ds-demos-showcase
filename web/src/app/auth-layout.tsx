@@ -1,4 +1,6 @@
 import { Link, Outlet } from 'react-router';
+import { DeskBackdrop } from '@/components/desk-backdrop';
+import { Icon } from '@/components/ui';
 import { RouteTitle } from './RouteTitle';
 
 /**
@@ -9,29 +11,45 @@ import { RouteTitle } from './RouteTitle';
  */
 export function AUTH() {
   return (
-    <div className="flex min-h-screen flex-col bg-gray-50 text-gray-900">
+    <div className="pp-shell flex min-h-screen flex-col">
       <RouteTitle />
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex min-h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 py-2 sm:px-6 lg:px-8">
-          <Link
-            to="/"
-            className="whitespace-nowrap text-base font-semibold text-gray-900 no-underline"
-          >
-            DeepDemos 展示
-          </Link>
-          <Link className="text-sm text-gray-600 underline" to="/demos">
-            回作品库
-          </Link>
+      <DeskBackdrop variant="auth" />
+      <header className="pp-topbar-wrap">
+        <div className="pp-topbar">
+          <div className="pp-topbar__group">
+            <div className="pp-pill">
+              <Link to="/" className="pp-brand">
+                <span className="pp-brand__mark" aria-hidden="true">
+                  <Icon name="logo" size={15} />
+                </span>
+                <span>DeepDemos 展示</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="pp-topbar__group">
+            <Link className="pp-pill pp-pill--link" to="/demos">
+              回作品库
+            </Link>
+          </div>
         </div>
       </header>
-      <main id="main" className="flex-1">
-        <Outlet />
+      <main id="main" className="pp-auth-stage relative z-[1] flex-1">
+        <div className="pp-auth-card-frame mx-auto w-full max-w-[440px] px-4 py-8">
+          <div className="pp-auth-card-ear pp-ear pp-ear--start" aria-hidden="true">
+            <span className="pp-mono text-[12px] tracking-[0.08em]">PASS</span>
+            <span className="opacity-45">·</span>
+            <span>档案室通行签</span>
+          </div>
+          <div className="pp-auth-card-surface">
+            <Outlet />
+          </div>
+        </div>
       </main>
-      <footer className="border-t border-gray-200 bg-white">
-        <div className="mx-auto w-full max-w-6xl px-4 py-3 text-xs text-gray-500 sm:px-6 lg:px-8">
-          <Link className="underline" to="/community-guidelines">
-            社区规范
-          </Link>
+      <footer className="pp-site-footer">
+        <div className="pp-site-footer__inner">
+          <span className="mr-auto text-[var(--ink-4)]">DeepDemos 展示</span>
+          <Link to="/community-guidelines">社区规范</Link>
         </div>
       </footer>
     </div>

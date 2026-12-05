@@ -39,6 +39,19 @@ export function SelectErrorDemo() {
   );
 }
 
+export function SelectCompactDemo() {
+  const [value, setValue] = useState('web');
+  return (
+    <Select
+      value={value}
+      options={TYPES}
+      onChange={setValue}
+      ariaLabel="作品类型（紧凑）"
+      fullWidth={false}
+    />
+  );
+}
+
 export function SelectDisabledDemo() {
   return <Select value="web" options={TYPES} onChange={() => {}} ariaLabel="作品类型" disabled />;
 }

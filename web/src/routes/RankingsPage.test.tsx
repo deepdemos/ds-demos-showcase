@@ -7,7 +7,13 @@ import { RankingsPage } from './RankingsPage';
 
 vi.mock('@/api', () => ({ listRankings: vi.fn() }));
 
-function entry(slug: string, rank: number, value: number, title = slug) {
+function entry(
+  slug: string,
+  rank: number,
+  value: number,
+  title = slug,
+  classifications: Array<{ dimension: string; slug: string; label: string }> = [],
+) {
   return {
     rank,
     value,
@@ -18,7 +24,7 @@ function entry(slug: string, rank: number, value: number, title = slug) {
       createdAt: '2026-11-01T00:00:00Z',
       lifecycleState: 'published',
       matchedIn: 'title',
-      classifications: [],
+      classifications,
     },
   };
 }
@@ -168,4 +174,50 @@ test('加载失败时给出原因与重试入口', async () => {
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
 
   await waitFor(() => expect(screen.getByText('4.00 分')).toBeTruthy());
+});
+
+/**
+ * 前三名是素列表里唯一的一处强调（展示字体名次 + 青绿短线）。
+ * 强调范围由 data-rank 标记钉住：条数不足三名时，有几条标几条。
+ */
+test('前三名带 data-rank=top 标记', async () => {
+  vi.mocked(listRankings).mockResolvedValue({
+    status: 200,
+    data: boardBody('avg', 'all', [
+      entry('a', 1, 4),
+      entry('b', 2, 3),
+      entry('c', 3, 2),
+      entry('d', 4, 1),
+    ]),
+  } as never);
+
+  const { container } = renderAt('/rankings');
+
+  await waitFor(() => expect(screen.getByText('4.00 分')).toBeTruthy());
+  const marked = container.querySelectorAll('[data-rank="top"]').length;
+  expect(marked).toBe(Math.min(3, 4));
+});
+
+test('前三名领奖台耳签统一写榜首/榜眼/探花，不混用作品分类名', async () => {
+  vi.mocked(listRankings).mockResolvedValue({
+    status: 200,
+    data: boardBody('avg', 'all', [
+      {
+        ...entry('a', 1, 5, '一号作品'),
+        demo: {
+          ...entry('a', 1, 5, '一号作品').demo,
+          classifications: [{ dimension: 'genre', slug: 'game', label: '小游戏' }],
+        },
+      },
+      entry('b', 2, 4.9, '二号作品'),
+      entry('c', 3, 4.8, '三号作品'),
+    ]),
+  } as never);
+
+  renderAt('/rankings');
+
+  await waitFor(() => expect(screen.getByText('一号作品')).toBeTruthy());
+  expect(screen.getByText('榜首')).toBeTruthy();
+  expect(screen.getByText('榜眼')).toBeTruthy();
+  expect(screen.getByText('探花')).toBeTruthy();
 });

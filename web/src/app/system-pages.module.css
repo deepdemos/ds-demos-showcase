@@ -1,0 +1,70 @@
+/* ==========================================================================
+   系统页（403 / 404 / 500 / 未接入）的附页正文。
+   这些页面可能在没有数据、甚至没有页面外壳的时候渲染，所以除了 ArchiveSheet 的配方
+   与令牌之外不依赖任何页面级样式。
+   ========================================================================== */
+
+.body {
+  margin: 0;
+  font-size: var(--fs-read);
+  line-height: var(--lh-body);
+  color: var(--ink-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0 0;
+}
+
+.textLink {
+  font-size: var(--fs-body);
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.textLink:hover {
+  color: var(--ink-1);
+  text-decoration-color: currentColor;
+}
+
+/* 原始错误是给来报问题的人看的：等宽、允许任意处折行，再长的堆栈也不会撑破纸页 */
+.detail {
+  margin: var(--sp-3) 0 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in oklab, var(--danger) 28%, transparent);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}
+
+/* 纸上的大号编号水印：状态码本身就是这件「查无此件」的档案编号 */
+.markHost {
+  position: relative;
+  overflow: hidden;
+}
+
+.mark {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--font-serif);
+  font-size: clamp(120px, 18vw, 240px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--ink-1);
+  opacity: 0.04;
+  pointer-events: none;
+  user-select: none;
+}

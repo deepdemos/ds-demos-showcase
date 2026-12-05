@@ -1,0 +1,187 @@
+/* ==========================================================================
+   详情页 16:9 磨砂 PP 运行台外框
+   视窗内层严格维持 16:9，外框按耳签高度 + 薄米白边自然包裹，不再压成正方形
+   ========================================================================== */
+.pp-stage-frame {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  padding: calc(var(--tab-h, 34px) + 10px) 10px 10px;
+}
+
+.pp-stage-frame__shape-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(72, 60, 42, 0.08))
+    drop-shadow(0 12px 24px rgba(72, 60, 42, 0.12));
+}
+
+.pp-stage-frame__shape {
+  position: absolute;
+  inset: 0;
+}
+
+.pp-stage-frame__bar {
+  position: absolute;
+  right: 12px;
+  top: 0;
+  z-index: 6;
+  height: var(--tab-h, 34px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pp-stage-frame__viewport {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: clamp(8px, 1.4%, 13px);
+  background: #141312;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.52),
+    0 1px 3px rgba(60, 48, 30, 0.16);
+}
+
+.pp-stage-frame__viewport:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+.pp-stage-frame__viewport iframe {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.pp-stage-frame__cover {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: #141312;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.pp-stage-frame__cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pp-stage-frame__cover.is-done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   M-02 翻开：作品卡 → 运行台外框的共享元素过场（命名见 shared-transition.ts）
+   名字只给被点的那张卡与运行台外框，同一时刻全站唯一；其余卡片不带名字、零开销。
+   ========================================================================== */
+
+/* 整层（页面其余部分）短淡入淡出，让夹体的放大成为主角 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-enter);
+  animation-timing-function: var(--ease-out);
+}
+
+::view-transition-group(demo-folder) {
+  animation-duration: var(--dur-flip);
+  animation-timing-function: var(--ease-spring);
+}
+
+/* 两张快照都按 cover 裁切、左上角对齐：夹体与外框宽高比不同，耳签都贴在左上角，
+   对齐左上后卡片的前袋让位给外框的视窗，耳签那一行始终对着 */
+::view-transition-old(demo-folder),
+::view-transition-new(demo-folder) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+  animation: var(--dur-flip) var(--ease-out) both;
+}
+
+/* 旧快照在途中一直实着，像卡被放大了；到后段才与新快照交叉淡化。
+   浏览器默认全程同时淡入淡出——两张快照不一样（卡片 / 外框），半透明叠着会看成两个框 */
+::view-transition-old(demo-folder) {
+  animation-name: vt-folder-out;
+}
+
+::view-transition-new(demo-folder) {
+  animation-name: vt-folder-in;
+}
+
+@keyframes vt-folder-out {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  85%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-folder-in {
+  0%,
+  45% {
+    opacity: 0;
+  }
+  85%,
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 新页面上没有对应的卡（比如退回首页）：旧快照直接淡出，不在新页面上悬着一个框 */
+::view-transition-old(demo-folder):only-child {
+  animation: vt-folder-solo var(--dur-base) var(--ease-in) both;
+}
+
+@keyframes vt-folder-solo {
+  to {
+    opacity: 0;
+  }
+}
+
+/* 被点的那张卡：快照取它静止的样子——探出的纸与「查看作品」纸签都不进快照，
+   否则会跟着形变飞进详情页。两处都关掉过渡：快照是点击后下一帧截的 */
+.pp-folder-card[data-vt-shared]:not([data-pending]) .pp-folder-card__art {
+  transform: none;
+  transition: none;
+}
+
+.pp-folder-card[data-vt-shared]:not([data-pending]) .pp-folder-card__callout {
+  opacity: 0;
+  transition: none;
+}
+
+/* 等详情就绪的那一小会儿：纸停在探出的位置、纸签改口，告诉读者点击已经收到 */
+.pp-folder-card[data-pending] .pp-folder-card__art {
+  transform: translate3d(0, -10px, 0);
+}
+
+.pp-folder-card[data-pending] .pp-folder-card__callout {
+  opacity: 1;
+  transform: none;
+}
+
+/* 减少动态效果：过场退化为瞬时切换（use-open-demo 此时根本不走这条路，这里兜底） */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-image-pair(*) {
+    animation: none !important;
+  }
+}
