@@ -72,11 +72,16 @@ type Preview struct {
 	queries  *store.Queries
 	files    storage.Store
 	identity *identity.Service
+	authz    *identity.Authorizer
 }
 
 // NewPreview 组装预览处理器。files 为 nil 表示存储未接线，所有预览返回 404。
 func NewPreview(queries *store.Queries, files storage.Store, identitySvc *identity.Service) *Preview {
-	return &Preview{queries: queries, files: files, identity: identitySvc}
+	var authz *identity.Authorizer
+	if identitySvc != nil {
+		authz = identity.NewAuthorizer(identitySvc, identity.NewStorePermissionChecker(queries))
+	}
+	return &Preview{queries: queries, files: files, identity: identitySvc, authz: authz}
 }
 
 // ServeHTTP 处理 `/preview/{slug}/{rest...}`。
@@ -323,19 +328,19 @@ func (p *Preview) resolveKey(ctx context.Context, slug string, rev int, rel stri
 }
 
 // mayPreviewDraft 在会话验证成功后按作者或审核读取权限放行。
+// 保持两段式：先判作者归属，不匹配再走 Authorizer.Check。
 func (p *Preview) mayPreviewDraft(ctx context.Context, r *http.Request, authorSub string) bool {
-	if p.identity == nil {
+	if p.authz == nil {
 		return false
 	}
-	sid := readSessionCookie(r)
-	if sid == "" {
-		return false
-	}
-	me, err := p.identity.Me(ctx, sid)
+	actor, err := p.authz.Require(ctx, readSessionCookie(r))
 	if err != nil {
 		return false
 	}
-	return (authorSub != "" && me.Sub == authorSub) || canReadDemoAsStaff(me)
+	if authorSub != "" && actor.Sub == authorSub {
+		return true
+	}
+	return hasStaffDemoReadPerm(ctx, p.authz, actor.Sub)
 }
 
 // splitPreviewPath 拆出「版本号 / 相对路径 / 是否版本化」。

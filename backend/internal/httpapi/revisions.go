@@ -22,23 +22,23 @@ import (
 
 // ListDemoRevisions 处理 `GET /api/v1/demos/{slug}/revisions`。
 func (h *Handler) ListDemoRevisions(w http.ResponseWriter, r *http.Request, slug string) {
-	if h.identity == nil || h.queries == nil || h.demos == nil {
+	if h.queries == nil || h.demos == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂不可用")
 		return
 	}
-	account, err := h.identity.Me(r.Context(), readSessionCookie(r))
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
+	actor, ctx, cancel, ok := h.requireActor(w, r)
+	if !ok {
 		return
 	}
+	defer cancel()
 
-	if !h.maySeeRevisions(r.Context(), slug, account) {
+	if !h.maySeeRevisions(ctx, slug, actor) {
 		// 与编辑同口径：不承认 slug 存在。审核员看得到别人的，作者看得到自己的。
 		writeError(w, http.StatusNotFound, api.NotFound, "作品不存在")
 		return
 	}
 
-	revisions, err := h.demos.ListRevisions(r.Context(), slug)
+	revisions, err := h.demos.ListRevisions(ctx, slug)
 	if err != nil {
 		h.writeDemoError(w, err)
 		return
@@ -65,17 +65,17 @@ func (h *Handler) ListDemoRevisions(w http.ResponseWriter, r *http.Request, slug
 
 // RestoreDemoRevision 处理 `POST /api/v1/demos/{slug}/revisions/{revNo}/restore`。
 func (h *Handler) RestoreDemoRevision(w http.ResponseWriter, r *http.Request, slug string, revNo int) {
-	if h.identity == nil || h.demos == nil {
+	if h.demos == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂不可用")
 		return
 	}
-	account, err := h.identity.Me(r.Context(), readSessionCookie(r))
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
+	actor, ctx, cancel, ok := h.requireActor(w, r)
+	if !ok {
 		return
 	}
+	defer cancel()
 
-	res, err := h.demos.Restore(r.Context(), slug, revNo, account.UserID)
+	res, err := h.demos.Restore(ctx, slug, revNo, actor.UserID)
 	if err != nil {
 		h.writeDemoError(w, err)
 		return
@@ -90,12 +90,16 @@ func (h *Handler) RestoreDemoRevision(w http.ResponseWriter, r *http.Request, sl
 }
 
 // maySeeRevisions 先确认作品存在，再按作者或审核读取权限放行。
-func (h *Handler) maySeeRevisions(ctx context.Context, slug string, account identity.Account) bool {
+// 保持两段式与「先查归属」的时序，权限段改由 Authorizer.Check 执行。
+func (h *Handler) maySeeRevisions(ctx context.Context, slug string, actor identity.Actor) bool {
 	row, err := h.queries.GetDemoBySlug(ctx, slug)
 	if err != nil {
 		return false
 	}
-	return (row.AuthorSub != "" && row.AuthorSub == account.Sub) || canReadDemoAsStaff(account)
+	if row.AuthorSub != "" && row.AuthorSub == actor.Sub {
+		return true
+	}
+	return hasStaffDemoReadPerm(ctx, h.authz, actor.Sub)
 }
 
 // errRevisionNoInvalid 是路径参数解析失败时的哨兵，不进领域包。
