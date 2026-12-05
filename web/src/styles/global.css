@@ -1,24 +1,17 @@
-@layer theme, utilities;
+@layer theme, base, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 
 @custom-variant dark (&:where(.ring-ui-theme-dark, .ring-ui-theme-dark *));
 
-html,
-body,
-#root {
-  min-height: 100%;
-}
-
-body {
-  margin: 0;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
-}
-
-* {
-  box-sizing: border-box;
-}
+@import './fonts.css';
+@import './tokens.css';
+@import './base.css';
+@import './shell.css';
+@import './desk-backdrop.css';
+@import './desk-themes.css';
+@import './page-motion.css';
+@import './folder.css';
+@import './folder-card.css';
+@import './folder-stage.css';
+@import './home-stack.css';

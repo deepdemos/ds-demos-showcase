@@ -1,0 +1,121 @@
+/* ==========================================================================
+   磨砂 PP 档案室 · 分页专属桌面纹理与边栏图案（8 套路由主题）
+   ========================================================================== */
+
+/* 不同主题的微调网格纹理（榜单暖金斜纹、基准双层坐标格、工坊蓝图点格、模型靛蓝点阵、认证双频点阵） */
+.pp-desk-backdrop[data-theme='rankings'] .pp-desk__grid {
+  background-image:
+    repeating-linear-gradient(-45deg, rgba(201, 129, 26, 0.032) 0 1px, transparent 1px 44px),
+    radial-gradient(circle, rgba(164, 122, 54, 0.14) 1px, transparent 1px);
+  background-size:
+    44px 44px,
+    72px 72px;
+}
+
+.pp-desk-backdrop[data-theme='benchmarks'] .pp-desk__grid {
+  background-image:
+    linear-gradient(to right, rgba(31, 138, 131, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(31, 138, 131, 0.055) 1px, transparent 1px),
+    linear-gradient(to right, rgba(128, 110, 80, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(128, 110, 80, 0.04) 1px, transparent 1px);
+  background-size:
+    48px 48px,
+    48px 48px,
+    192px 192px,
+    192px 192px;
+}
+
+.pp-desk-backdrop[data-theme='studio'] .pp-desk__grid {
+  background-image:
+    radial-gradient(circle, rgba(209, 64, 42, 0.12) 1px, transparent 1px),
+    linear-gradient(to right, rgba(128, 110, 80, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(128, 110, 80, 0.055) 1px, transparent 1px);
+  background-size:
+    56px 56px,
+    224px 224px,
+    224px 224px;
+}
+
+.pp-desk-backdrop[data-theme='models'] .pp-desk__grid {
+  background-image:
+    radial-gradient(circle, rgba(88, 114, 152, 0.18) 1.1px, transparent 1.1px),
+    linear-gradient(to right, rgba(88, 114, 152, 0.045) 1px, transparent 1px);
+  background-size:
+    52px 52px,
+    260px 260px;
+}
+
+.pp-desk-backdrop[data-theme='workspace'] .pp-desk__grid {
+  background-image:
+    radial-gradient(circle, rgba(31, 138, 131, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(128, 110, 80, 0.045) 1px, transparent 1px);
+  background-size:
+    72px 72px,
+    100% 36px;
+}
+
+.pp-desk-backdrop[data-theme='auth'] .pp-desk__grid {
+  background-image:
+    radial-gradient(circle, rgba(31, 138, 131, 0.14) 1px, transparent 1px),
+    radial-gradient(circle, rgba(128, 110, 80, 0.1) 1px, transparent 1px);
+  background-size:
+    64px 64px,
+    32px 32px;
+  background-position:
+    0 0,
+    16px 16px;
+}
+
+/* 左侧中段的主题专属档案线条件（拓扑图 / 雷达网 / 三孔活页 / 回形针 / 领奖台等） */
+.pp-desk__left-motif {
+  position: absolute;
+  top: 52%;
+  left: 52px;
+  width: 64px;
+  color: color-mix(in oklab, var(--desk-band, var(--ink-4)) 46%, rgba(120, 100, 72, 0.54));
+  opacity: 0.48;
+  transform: translateY(-50%);
+}
+
+.pp-desk-backdrop[data-focused='true'] .pp-desk__left-motif {
+  left: 68px;
+  opacity: 0.62;
+}
+
+.pp-desk__motif-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 榜单 / 基准页右下角片的迷你柱状刻度装饰 */
+.pp-desk__slip-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  height: 36px;
+  margin-top: 2px;
+}
+
+.pp-desk__slip-bars i {
+  display: block;
+  flex: 1;
+  border-radius: 3px 3px 1px 1px;
+  background: color-mix(in oklab, var(--desk-band, var(--signal)) 28%, rgba(128, 110, 80, 0.18));
+}
+
+.pp-desk__slip-bars i:nth-child(1) {
+  height: 52%;
+}
+
+.pp-desk__slip-bars i:nth-child(2) {
+  height: 100%;
+}
+
+.pp-desk__slip-bars i:nth-child(3) {
+  height: 76%;
+}
+
+.pp-desk__slip-bars i:nth-child(4) {
+  height: 38%;
+}

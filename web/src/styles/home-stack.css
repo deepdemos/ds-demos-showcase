@@ -1,0 +1,469 @@
+/* ==========================================================================
+   首页 3D 磨砂 PP 档案叠堆 & 探索页「本周一件」打开夹子
+   几何变量由 stack-geometry.ts 写入 --g-*，此处不写死机位数字。
+   ========================================================================== */
+
+.folder-stack {
+  position: relative;
+  width: var(--g-box-w, 336px);
+  height: var(--g-box-h, 246px);
+  transform-style: preserve-3d;
+  transform: translate3d(0, var(--g-ty, 20px), 0)
+    rotateX(calc(var(--g-rx, 15deg) + var(--tilt-x, 0deg)))
+    rotateY(calc(var(--g-ry, -7deg) + var(--tilt-y, 0deg))) rotateZ(var(--g-rz, 0.5deg))
+    scale(var(--g-scale, 1.1));
+  will-change: transform;
+}
+
+/* 队列里的一只：位置 = 队首 + 位次 × 步长 */
+.stack-folder {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-style: preserve-3d;
+  z-index: calc(40 - var(--slot, 0));
+  transform: translate3d(
+      calc(var(--g-fx, 96px) + var(--slot, 0) * var(--g-qx, -26px)),
+      calc(var(--g-fy, -8px) + var(--slot, 0) * var(--g-qy, -17px) + var(--g-pull-y, 0px)),
+      calc(var(--g-fz, 92px) + var(--slot, 0) * var(--g-qz, -28px) + var(--g-pull-z, 0px))
+    )
+    rotateY(calc(var(--g-fry, 3deg) + var(--slot, 0) * var(--g-qry, -1.1deg)))
+    rotateZ(calc(var(--g-frz, -0.3deg) + var(--slot, 0) * var(--g-qrz, 0.7deg)))
+    scale(calc(1 - var(--slot, 0) * var(--g-ds, 0.004)));
+  /* 位移时长取自 --dur-move：换夹的节奏（HomeArchiveHero 的 TIMING）从同一个令牌读，两处不会走散 */
+  transition:
+    transform var(--dur-move) var(--ease-spring) 40ms,
+    opacity var(--dur-base) var(--ease-out);
+  pointer-events: none;
+}
+
+.stack-folder[data-rel='active'] {
+  --g-pull-y: var(--g-pull-dy, 6px);
+  --g-pull-z: var(--g-pull-dz, 82px);
+  z-index: 60;
+}
+
+.stack-folder.is-leaving {
+  z-index: 80;
+  opacity: 0;
+  transform: translate3d(
+      calc(var(--g-fx, 96px) + var(--g-leave-x, 10px)),
+      calc(var(--g-fy, -8px) + var(--g-pull-dy, 6px) + var(--g-leave-y, -120px)),
+      calc(var(--g-fz, 92px) + var(--g-pull-dz, 82px) + var(--g-leave-z, 40px))
+    )
+    rotateY(var(--g-fry, 3deg)) rotateZ(1.4deg);
+  transition:
+    transform var(--dur-enter) var(--ease-in),
+    opacity var(--dur-base) var(--ease-in);
+}
+
+.stack-folder.is-returning {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+.stack-folder.is-arriving .folder-papers,
+.stack-folder.is-arriving .flap-content {
+  opacity: 0;
+  transition: none;
+}
+
+.stack-folder[data-rel='behind'] .folder-papers,
+.stack-folder[data-rel='behind'] .flap-content {
+  opacity: 0;
+}
+
+/* ---------- 背板：连耳签一体 ---------- */
+.folder-back {
+  --tab-max: var(--g-tab-max, 112px);
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(0px - var(--g-tab-h, 30px));
+  bottom: 0;
+  background: linear-gradient(155deg, var(--pp-hi) 0%, var(--pp-face) 58%, var(--pp-lo) 100%);
+  transform: translateZ(-4px);
+  filter: drop-shadow(0 1px 1px rgba(72, 60, 42, 0.05))
+    drop-shadow(0 14px 22px rgba(72, 60, 42, 0.12));
+}
+
+.folder-back::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--g-tab-h, 30px);
+  height: 14px;
+  z-index: 2;
+  background: linear-gradient(180deg, rgba(120, 102, 74, 0.09), rgba(120, 102, 74, 0));
+  pointer-events: none;
+}
+
+/* 后方三只按位次柔和加深，交代叠放纵深 */
+.folder-back::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: rgba(104, 88, 64, calc(var(--slot, 0) * 0.05));
+  pointer-events: none;
+  transition: background-color var(--dur-move) var(--ease-spring) 40ms;
+}
+
+.folder-tab {
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+.stack-folder[data-rel='active'] .folder-tab {
+  color: var(--ink-2);
+}
+
+.stack-folder[data-rel='behind'] .folder-tab {
+  opacity: 0;
+}
+
+/* ---------- 夹内卡片：右侧一栏，耳签下方留空 ---------- */
+.folder-papers {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+  transition: opacity var(--dur-enter) var(--ease-out);
+}
+
+.paper-sheet {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--paper);
+  border: 1px solid var(--paper-line);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    var(--shadow-paper);
+}
+
+.paper-float {
+  left: var(--g-card-x0, 120px);
+  right: calc(100% - var(--g-card-x1, 302px));
+  top: var(--g-card-y0, 36px);
+  bottom: calc(100% - var(--g-card-y1, 220px));
+  transform: translate3d(
+      var(--g-card-cx, 0px),
+      var(--g-card-cy, 0px),
+      var(--float-z, var(--g-card-cz, 5px))
+    )
+    var(--float-extra,);
+  transition: transform var(--dur-open) var(--ease-out);
+}
+
+.stack-folder.is-open .paper-float {
+  transform: translate3d(
+      var(--g-card-ox, 4px),
+      var(--g-card-oy, -108px),
+      var(--float-zo, var(--g-card-oz, 10px))
+    )
+    var(--float-extra,);
+}
+
+/* 卡面两层：底模糊（透出前盖）+ 顶清晰（仅露在前盖上沿之外） */
+.paper-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.paper-art--blur {
+  filter: blur(var(--frost-blur)) saturate(1.28) brightness(1.06) contrast(0.95);
+  transform: scale(1.04);
+}
+
+.paper-crisp {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), rgba(0, 0, 0, 0) 100%);
+  transform: translate3d(0, -101%, 0);
+  transition: transform var(--dur-open) var(--ease-out);
+}
+
+.paper-crisp > .paper-art {
+  transform: translate3d(0, 101%, 0);
+  transition: transform var(--dur-open) var(--ease-out);
+}
+
+.stack-folder.is-open .paper-crisp {
+  transform: translate3d(0, calc(-100% + var(--g-crisp, 26%)), 0);
+}
+
+.stack-folder.is-open .paper-crisp > .paper-art {
+  transform: translate3d(0, calc(100% - var(--g-crisp, 26%)), 0);
+}
+
+.paper-blank {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 14px;
+  background:
+    linear-gradient(to right, rgba(146, 128, 98, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(146, 128, 98, 0.06) 1px, transparent 1px),
+    linear-gradient(160deg, #ffffff 0%, #f8f5ee 100%);
+  background-size:
+    20px 20px,
+    20px 20px,
+    100% 100%;
+}
+
+.paper-blank__mark {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-4);
+}
+
+/* 釉面徽章：别在卡片右上角，跟着卡片升起 */
+.folder-pin {
+  --float-z: calc(var(--g-card-cz, 5px) + 7px);
+  --float-zo: calc(var(--g-card-oz, 10px) + 7px);
+  position: absolute;
+  left: calc(var(--g-card-x1, 302px) - 15px);
+  top: calc(var(--g-card-y0, 36px) - 13px);
+  right: auto;
+  bottom: auto;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0) 44%),
+    linear-gradient(140deg, var(--pin1, #4e9e96) 0%, var(--pin2, #215f5b) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.96);
+  box-shadow: var(--shadow-pin);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: #ffffff;
+}
+
+/* 回形针 */
+.folder-clip {
+  position: absolute;
+  left: calc(var(--tab-w, var(--g-tab-w, 108px)) + 9px);
+  top: -18px;
+  width: 14px;
+  height: 34px;
+  transform: translateZ(2px);
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(45, 36, 22, 0.18));
+}
+
+.stack-folder[data-rel='active'] .folder-clip {
+  opacity: 1;
+}
+
+.stack-folder.is-open .folder-clip {
+  opacity: 0;
+  transform: translate3d(0, -9px, 2px);
+}
+
+/* ---------- 轻薄半透明磨砂 PP 前盖 ---------- */
+@property --streak {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: -16%;
+}
+
+.folder-flap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 88%;
+  overflow: hidden;
+  border-radius: 14px 18px 18px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: linear-gradient(
+    160deg,
+    rgba(254, 253, 249, 0.44) 0%,
+    var(--frost-tint) 48%,
+    rgba(236, 229, 214, 0.56) 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(164, 150, 126, 0.24),
+    inset 0 2px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -12px 20px rgba(188, 174, 150, 0.12),
+    var(--shadow-flap);
+  transform-origin: 50% 100%;
+  transform: translateZ(var(--g-flap-z, 10px)) rotateX(var(--g-flap-closed, -4deg));
+  transition:
+    transform var(--dur-open) var(--ease-out),
+    --streak calc(var(--dur-open) + var(--dur-fast)) var(--ease-out);
+}
+
+.folder-flap::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    120% 80% at 18% 4%,
+    rgba(255, 255, 255, 0.54) 0%,
+    rgba(255, 255, 255, 0) 58%
+  );
+  pointer-events: none;
+}
+
+.folder-flap::after {
+  content: '';
+  position: absolute;
+  inset: -45% -20%;
+  background: linear-gradient(
+    118deg,
+    transparent 33%,
+    rgba(255, 255, 255, 0.46) 46%,
+    rgba(255, 255, 255, 0.08) 54%,
+    transparent 65%
+  );
+  transform: translateX(calc(var(--streak) + var(--tilt-nx, 0) * 14px));
+  pointer-events: none;
+}
+
+.flap-grain {
+  position: absolute;
+  inset: 0;
+  background-image: var(--grain);
+  background-size: 140px 140px;
+  opacity: 0.055;
+  pointer-events: none;
+}
+
+.stack-folder.is-open .folder-flap {
+  --streak: 14%;
+  transform: translateZ(var(--g-flap-zo, 14px)) rotateX(var(--g-flap-open, -19deg));
+}
+
+.flap-content {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  background: linear-gradient(
+    180deg,
+    rgba(248, 244, 236, 0) 0%,
+    rgba(248, 244, 236, 0.42) 48%,
+    rgba(241, 235, 222, 0.68) 100%
+  );
+  transition: opacity var(--dur-enter) var(--ease-out);
+}
+
+.flap-kicker {
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.flap-title {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flap-sub {
+  font-size: var(--fs-caption);
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flap-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.flap-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(146, 128, 98, 0.26);
+  background: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* 舞台底面投影 */
+.stack-floor-shadow {
+  position: absolute;
+  left: 26%;
+  bottom: 9%;
+  width: 64%;
+  height: 18%;
+  border-radius: 50%;
+  /* 投影落向左下：首页的台灯在右上方，影子朝背光一侧拖 */
+  transform: rotate(-4deg) translate(-10px, 6px);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(104, 90, 68, 0.14) 0%,
+    rgba(128, 112, 86, 0.06) 46%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  pointer-events: none;
+}
+
+.stack-floor-shadow::before {
+  content: '';
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  top: 34%;
+  height: 34%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(96, 80, 56, 0.24) 0%,
+    rgba(96, 80, 56, 0.09) 52%,
+    rgba(255, 255, 255, 0) 74%
+  );
+  filter: blur(7px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folder-stack,
+  .stack-folder,
+  .paper-float,
+  .paper-crisp,
+  .paper-crisp > .paper-art,
+  .folder-flap,
+  .folder-clip {
+    transition: none !important;
+  }
+}
