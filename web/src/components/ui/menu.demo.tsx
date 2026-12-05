@@ -18,3 +18,24 @@ export function MenuDefaultDemo() {
     </div>
   );
 }
+
+/** 顶栏胶囊容器里的菜单：触发器的圆角跟随容器。 */
+export function MenuPillDemo() {
+  const [last, setLast] = useState('还没有选择');
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <span className="inline-flex min-h-[46px] items-center rounded-[var(--r-pill)] border border-[rgba(201,190,170,0.5)] bg-[var(--surface-veil)] px-1.5">
+        <Menu
+          ariaLabel="示例菜单"
+          label="档案员"
+          pill
+          items={[
+            { id: 'mine', label: '我的作品', onSelect: () => setLast('我的作品') },
+            { id: 'logout', label: '登出', danger: true, onSelect: () => setLast('登出') },
+          ]}
+        />
+      </span>
+      <span className="text-xs text-gray-500">{last}</span>
+    </div>
+  );
+}
