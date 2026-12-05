@@ -1,5 +1,6 @@
 import { AdminAppealsPage } from '@/routes/AdminAppealsPage';
 import { AdminFeaturedPage } from '@/routes/AdminFeaturedPage';
+import { AdminSettingsPage } from '@/routes/AdminSettingsPage';
 import { BenchmarkDetailPage } from '@/routes/BenchmarkDetailPage';
 import { BenchmarkLeaderboardsPage } from '@/routes/BenchmarkLeaderboardsPage';
 import { BenchmarkOverviewPage } from '@/routes/BenchmarkOverviewPage';
@@ -82,5 +83,7 @@ export const routeElements: RouteElementMap = {
   'admin-appeals': <AdminAppealsPage />,
   'admin-models': <AdminModelsPage />,
   'admin-featured': <AdminFeaturedPage />,
+  'admin-settings': <AdminSettingsPage />,
+  'admin-setting-detail': <AdminSettingsPage />,
   'not-found': <NotFoundPage />,
 } satisfies RouteElementMap;
