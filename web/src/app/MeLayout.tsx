@@ -43,8 +43,8 @@ export function MeLayout() {
   return (
     <div>
       {me ? (
-        <div className="border-b border-gray-200 bg-white">
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="border-b border-[var(--line-1)] bg-[var(--surface-veil)]">
+          <div className="mx-auto w-full max-w-6xl px-4 py-1 sm:px-6 lg:px-8">
             <NavList ariaLabel="个人中心导航" items={meNav(me)} onNavigate={scrollTop} />
           </div>
         </div>

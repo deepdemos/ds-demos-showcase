@@ -1,5 +1,7 @@
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router';
+import { ArchiveSheet } from '@/components/archive-sheet';
 import { Button } from '@/components/ui';
+import styles from './system-pages.module.css';
 
 /**
  * 路由级兜底页。
@@ -14,15 +16,15 @@ import { Button } from '@/components/ui';
  *
  * 「页面出错了」这句话对用户没有信息量，对来报问题的人也没有。真正有用的是
  * `HTTP 500`、`boom` 这类原文：用户截图发过来，看一眼就知道是接口挂了还是前端崩了。
- * 这正是异常页该做的事，不是普通页面该干的事。
+ * 这正是异常页该做的事，不是普通页面该做的事。
  */
-function describeError(error: unknown): string {
+function describeError(error: unknown): { text: string; code: string | null } {
   if (isRouteErrorResponse(error)) {
-    return `${error.status} ${error.statusText}`.trim();
+    return { text: `${error.status} ${error.statusText}`.trim(), code: String(error.status) };
   }
-  if (error instanceof Error) return error.message;
-  if (typeof error === 'string') return error;
-  return '';
+  if (error instanceof Error) return { text: error.message, code: null };
+  if (typeof error === 'string') return { text: error, code: null };
+  return { text: '', code: null };
 }
 
 export function RouteError() {
@@ -30,29 +32,37 @@ export function RouteError() {
   const detail = describeError(error);
 
   return (
-    <section className="mx-auto w-full max-w-md px-4 py-16">
-      <h1 className="text-2xl font-semibold">页面出错了</h1>
-      <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-        这一步没有走通。可以先重新加载试一次；一直不行的话，回首页再进来。
-      </p>
-
-      {detail && (
-        <p
-          className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 font-mono text-xs break-all text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-          role="alert"
-        >
-          {detail}
+    <section className="mx-auto w-full max-w-[var(--w-form)] px-4 py-8 sm:px-6 lg:px-8">
+      <ArchiveSheet
+        ear="页面出错了"
+        aside={detail.code ?? undefined}
+        bodyClassName={styles.markHost}
+      >
+        {/* 状态码印在纸上当水印；前端自己抛的错没有状态码，就不冒充一个 */}
+        {detail.code ? (
+          <span className={styles.mark} aria-hidden="true">
+            {detail.code}
+          </span>
+        ) : null}
+        <p className={styles.body}>
+          这一步没有走通。可以先重新加载试一次；一直不行的话，回首页再进来。
         </p>
-      )}
 
-      <div className="mt-6 flex items-center gap-3">
-        <Button type="button" primary onClick={() => window.location.reload()}>
-          重新加载
-        </Button>
-        <Link to="/" className="text-sm text-blue-600 dark:text-blue-400">
-          回首页
-        </Link>
-      </div>
+        {detail.text ? (
+          <p role="alert" className={styles.detail}>
+            {detail.text}
+          </p>
+        ) : null}
+
+        <div className={styles.actions}>
+          <Button type="button" primary onClick={() => window.location.reload()}>
+            重新加载
+          </Button>
+          <Link to="/" className={styles.textLink}>
+            回首页
+          </Link>
+        </div>
+      </ArchiveSheet>
     </section>
   );
 }
