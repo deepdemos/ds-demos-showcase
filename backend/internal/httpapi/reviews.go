@@ -30,6 +30,10 @@ import (
 // 领域层不需要知道「依赖没接线」。
 var errNotWired = errors.New("httpapi: 依赖未接线")
 
+// errForbidden 是传输层别名，指向身份域的 ErrForbidden；
+// 供同包（含合入的 admin settings）用 errors.Is 判定，避免再定义第二套权限错误。
+var errForbidden = identity.ErrForbidden
+
 // writeReviewError 把审核链路上的错误映射成状态码。
 func (h *Handler) writeReviewError(w http.ResponseWriter, err error) {
 	switch {

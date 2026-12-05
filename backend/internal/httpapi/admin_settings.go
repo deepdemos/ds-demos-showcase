@@ -188,7 +188,7 @@ func (h *Handler) writeAdminSettingsError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
 	case errors.Is(err, identity.ErrAccountBanned):
 		writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
-	case errors.Is(err, identity.ErrForbidden):
+	case errors.Is(err, errForbidden):
 		writeError(w, http.StatusForbidden, api.Forbidden, "没有站点参数修改权限")
 	case errors.Is(err, errNotWired):
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
