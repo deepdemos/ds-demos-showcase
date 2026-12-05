@@ -119,4 +119,5 @@ test('页脚的「去登录」保留原来的落脚点', () => {
     'href',
     '/login?return_to=%2Fsubmit',
   );
+  expect(screen.getByText(/该账号此前登录的所有设备都会退出/)).toBeTruthy();
 });

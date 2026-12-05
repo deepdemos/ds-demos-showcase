@@ -123,18 +123,23 @@ func (h *Handler) ListRankings(w http.ResponseWriter, r *http.Request, params ap
 		items = append(items, api.RankingEntry{
 			Rank:  offset + i + 1,
 			Value: row.Value,
-			Demo: api.DemoSummary{
-				Slug: row.Slug,
+			Demo: summaryCard(
+				row.Slug,
 				// 榜单不查墓碑（视图只出已上架），所以标题一定非空；
 				// 契约里 title 可空是因为墓碑，这里用指针包一层保持形状一致。
-				Title: strPtrOrNil(row.Title),
+				strPtrOrNil(row.Title),
+				textPtr(row.CoverUrl),
+				row.CreatedAt.Time,
+				row.ID,
+				row.AuthorUsername,
+				row.AuthorDisplayName,
+				row.DemoType,
+				row.RatingAvg, row.RatingCount, row.ViewCount,
+				row.Description,
 				// 榜单没有搜索词，所以 matchedIn 恒为 title（契约里也是这么写的）。
-				MatchedIn:       api.DemoSummaryMatchedInTitle,
-				CoverUrl:        textPtr(row.CoverUrl),
-				CreatedAt:       row.CreatedAt.Time,
-				LifecycleState:  api.LifecycleStatePublished,
-				Classifications: classes[row.ID],
-			},
+				api.DemoSummaryMatchedInTitle,
+				classes[row.ID],
+			),
 		})
 	}
 

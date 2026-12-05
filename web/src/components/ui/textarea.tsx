@@ -1,42 +1,94 @@
-import { useId, type TextareaHTMLAttributes } from 'react';
+import { forwardRef, useId, useState, type ChangeEvent, type TextareaHTMLAttributes } from 'react';
+import styles from './textarea.module.css';
 
 /**
- * 多行文本输入。
+ * 多行文本输入（纸白实底 + 暖灰细边 + 青绿焦点环 + 等宽字数计数）。
  *
- * Ring UI 没有 textarea（只有 input / tags-input），所以这里按 AGENTS 里「简单自定义样式
- * 用 Tailwind utilities」自己写一个，把三处页面里各抄一遍的类名收成一处。
- *
- * 错误态不靠调用方传 className 拼：`error` 同时负责**视觉**（红边框）与**语义**
- * （`aria-invalid` + `aria-describedby` 指向错误文本）。只变颜色的话，读屏用户
- * 听不出哪一栏填错了。
+ * 错误态不靠调用方传 className 拼：`error` 同时负责**视觉**（朱砂边框）与**语义**
+ * （`aria-invalid` + `aria-describedby` 指向错误文本）。
  */
 export type TextareaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'rows'> & {
   /** 错误提示。给了就进错误态，并把提示挂到 `aria-describedby` 上。 */
   error?: string;
   /** 行数，默认 4。 */
   rows?: number;
+  /** 是否显示等宽字数计数；传入 `maxLength` 时默认开启。 */
+  showCount?: boolean;
 };
 
-export function Textarea({ error, rows = 4, className = '', ...rest }: TextareaProps) {
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
+  {
+    error,
+    rows = 4,
+    showCount,
+    className = '',
+    value,
+    defaultValue,
+    maxLength,
+    onChange,
+    'aria-describedby': ariaDescribedBy,
+    ...rest
+  },
+  ref,
+) {
   const errorId = useId();
-  const border = error
-    ? 'border-red-500 dark:border-red-500'
-    : 'border-gray-300 dark:border-gray-700';
+  const isControlled = value !== undefined;
+  const [uncontrolledLen, setUncontrolledLen] = useState(() =>
+    typeof defaultValue === 'string'
+      ? defaultValue.length
+      : typeof defaultValue === 'number'
+        ? String(defaultValue).length
+        : 0,
+  );
+
+  const currentLength = isControlled ? String(value).length : uncontrolledLen;
+  const shouldShowCount = showCount ?? maxLength !== undefined;
+  const limitReached = maxLength !== undefined && currentLength >= maxLength;
+
+  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    if (!isControlled) setUncontrolledLen(event.target.value.length);
+    onChange?.(event);
+  };
+
+  const describedBy =
+    [ariaDescribedBy, error ? errorId : undefined].filter(Boolean).join(' ') || undefined;
 
   return (
-    <span className="flex w-full flex-col gap-1">
+    <span className={styles.root}>
       <textarea
         {...rest}
+        ref={ref}
         rows={rows}
+        value={value}
+        defaultValue={defaultValue}
+        maxLength={maxLength}
+        onChange={handleChange}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-gray-800 dark:bg-gray-900 dark:text-gray-100 ${border} ${className}`}
+        aria-describedby={describedBy}
+        data-invalid={error ? 'true' : undefined}
+        className={[styles.textarea, className].filter(Boolean).join(' ')}
       />
-      {error ? (
-        <span id={errorId} role="alert" className="text-xs text-red-600 dark:text-red-400">
-          {error}
+      {error || shouldShowCount ? (
+        <span className={styles.footer}>
+          {error ? (
+            <span id={errorId} role="alert" className={styles.error}>
+              {error}
+            </span>
+          ) : null}
+          {shouldShowCount ? (
+            <span
+              aria-hidden="true"
+              className={[styles.count, limitReached ? styles.countReached : undefined]
+                .filter(Boolean)
+                .join(' ')}
+              data-count={
+                maxLength !== undefined ? `${currentLength} / ${maxLength}` : String(currentLength)
+              }
+              data-testid="textarea-count"
+            />
+          ) : null}
         </span>
       ) : null}
     </span>
   );
-}
+});

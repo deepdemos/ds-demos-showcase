@@ -5,6 +5,19 @@ import { Button, EmptyState, ErrorState, Input, Skeleton } from '@/components/ui
 import { Page } from '@/components/layout/page';
 import { createCollection, listCollections } from '@/api';
 import { useAuth } from '@/features/auth/AuthContext';
+import { FolderShell } from '@/features/demo/folder-shape';
+import styles from './workspace-pages.module.css';
+import meStyles from './workspace-me.module.css';
+
+const FAN_SLOTS: Record<number, readonly ('fan1' | 'fan2' | 'fan3')[]> = {
+  0: [],
+  1: ['fan2'],
+  2: ['fan1', 'fan3'],
+  3: ['fan1', 'fan2', 'fan3'],
+};
+
+/** 没有封面可铺时，内页按位置取一种低饱和纸底纹：只是装饰，不拿色相编任何含义。 */
+const FAN_TONES = ['fanTone0', 'fanTone1', 'fanTone2'] as const;
 
 /**
  * 我的收藏夹（#438 / COL-003、COL-004、COL-009）。
@@ -61,7 +74,7 @@ export function CollectionsPage() {
       description="默认收藏夹始终私有；自定义夹可以选择公开，公开后访客可读（但不能写）。"
     >
       <form
-        className="mt-4 flex flex-wrap items-end gap-2"
+        className={`${meStyles.createBar} mt-5`}
         onSubmit={(event) => {
           event.preventDefault();
           const trimmed = name.trim();
@@ -72,24 +85,26 @@ export function CollectionsPage() {
           create.mutate(trimmed);
         }}
       >
-        <label className="min-w-48 flex-1 text-sm">
-          <span className="text-gray-500">新建收藏夹</span>
-          <Input
-            fullWidth
-            className="mt-1"
-            value={name}
-            maxLength={50}
-            placeholder="例如：灵感收藏"
-            onChange={(event) => setName(event.target.value)}
-          />
+        <label htmlFor="new-collection-name" className="sr-only">
+          新建收藏夹
         </label>
+        <Input
+          id="new-collection-name"
+          fullWidth
+          className={meStyles.createInputWrap}
+          inputClassName={meStyles.createInput}
+          value={name}
+          maxLength={50}
+          placeholder="例如：灵感收藏"
+          onChange={(event) => setName(event.target.value)}
+        />
         <Button type="submit" primary disabled={create.isPending || name.trim() === ''}>
           新建
         </Button>
       </form>
 
       {error ? (
-        <p role="alert" className="mt-2 text-sm text-red-600">
+        <p role="alert" className={`${styles.fieldError} mt-2`}>
           {error}
         </p>
       ) : null}
@@ -118,35 +133,88 @@ export function CollectionsPage() {
       ) : null}
 
       {items.length > 0 ? (
-        <ul className="mt-6 list-none space-y-3 p-0">
-          {[defaultCollection, ...custom].filter(Boolean).map((collection) =>
-            collection ? (
+        <ul className={`${meStyles.folderGrid} mt-7`}>
+          {(defaultCollection ? [defaultCollection, ...custom] : custom).map((collection) => {
+            const ordinal = collection.isDefault ? null : custom.indexOf(collection) + 1;
+            const empty = collection.itemCount === 0;
+            const isPublic = collection.visibility === 'public';
+            const sheetCount = Math.min(3, collection.itemCount);
+            const covers = collection.previewCovers ?? [];
+            const fanSlots = FAN_SLOTS[sheetCount] ?? [];
+            const tabCode = collection.isDefault
+              ? `默认夹 · ${collection.itemCount} 件`
+              : `夹 · ${String(ordinal).padStart(2, '0')} · ${collection.itemCount} 件`;
+            const desc = collection.description || (empty ? '夹里还没有作品' : '未填写说明');
+
+            return (
               <li key={collection.id}>
                 <Link
                   to={'/me/collections/' + collection.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 p-4 text-inherit no-underline hover:border-gray-300"
+                  className={meStyles.collectionCard}
+                  aria-label={`打开收藏夹：${collection.name}（${collection.itemCount} 件）`}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-gray-900">
-                      {collection.name}
-                      {collection.isDefault ? (
-                        <span className="ml-2 text-xs text-gray-500">默认</span>
-                      ) : null}
-                    </p>
-                    {collection.description ? (
-                      <p className="mt-1 truncate text-sm text-gray-500">
-                        {collection.description}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-none items-center gap-3 text-xs text-gray-500">
-                    <span>{collection.visibility === 'public' ? '公开' : '私密'}</span>
-                    <span>{collection.itemCount} 件</span>
-                  </div>
+                  <span className={meStyles.collectionStage}>
+                    {/* 背扇内页：0 件不画，1-3 件按件数展开，悬停时从夹口散开抬起（M-09）。
+                        有真封面就铺封面——夹里是什么，一眼从纸面透出来；没有封面才退回纸底纹 */}
+                    <span className={meStyles.collectionFans} aria-hidden="true">
+                      {fanSlots.map((slot, index) => {
+                        const cover = covers[index];
+                        return (
+                          <span
+                            key={slot}
+                            className={`${meStyles.collectionFan} ${meStyles[slot]}${
+                              cover
+                                ? ' ' + meStyles.fanCover
+                                : ' ' + meStyles[FAN_TONES[index % FAN_TONES.length]]
+                            }`}
+                          >
+                            {cover ? (
+                              <img src={cover} alt="" loading="lazy" decoding="async" />
+                            ) : null}
+                          </span>
+                        );
+                      })}
+                    </span>
+
+                    <span className={meStyles.collectionShadow} aria-hidden="true" />
+
+                    <span className={meStyles.collectionFolderWrap}>
+                      <FolderShell
+                        preset="card"
+                        tabLabel={tabCode}
+                        tabTitle={tabCode}
+                        className={meStyles.collectionFolder}
+                      >
+                        {empty ? (
+                          <span className={meStyles.collectionMouth} aria-hidden="true" />
+                        ) : null}
+                        <span className={meStyles.collectionTabMat} aria-hidden="true" />
+                        <span className={meStyles.collectionFront}>
+                          <span className={meStyles.collectionNameRow}>
+                            <span className={meStyles.collectionName}>{collection.name}</span>
+                            {collection.isDefault ? (
+                              <span className={meStyles.collectionDefaultTag}>默认</span>
+                            ) : null}
+                          </span>
+                          <span className={meStyles.collectionDesc}>{desc}</span>
+                        </span>
+                      </FolderShell>
+                    </span>
+                  </span>
+
+                  <span className={meStyles.collectionFoot}>
+                    <span
+                      className={`${meStyles.collectionVis} ${isPublic ? meStyles.collectionVisPublic : ''}`}
+                    >
+                      <span className={meStyles.collectionVisDot} aria-hidden="true" />
+                      {isPublic ? '公开' : '私密'}
+                    </span>
+                    <span className={meStyles.collectionCount}>{collection.itemCount} 件</span>
+                  </span>
                 </Link>
               </li>
-            ) : null,
-          )}
+            );
+          })}
         </ul>
       ) : null}
     </Page>

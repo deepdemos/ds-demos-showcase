@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 
 import { Button, Input, Select } from '@/components/ui';
 import { createModel, listModelVendors, suggestModelSlug, type Model } from '@/api';
+import wsStyles from '@/routes/workspace-pages.module.css';
 
 /**
  * 管理端「手动新建模型」（模型域 §4.7.3）。
@@ -185,9 +186,9 @@ export function ModelCreate() {
   const pending = create.isPending;
 
   return (
-    <section className="rounded-xl border border-gray-200 p-4">
-      <h2 className="text-sm font-medium text-gray-900">手动新建模型</h2>
-      <p className="mt-1 text-xs text-gray-600">
+    <section className={wsStyles.panel}>
+      <h2 className="text-sm font-medium text-[var(--ink-1)]">手动新建模型</h2>
+      <p className="mt-1 text-xs text-[var(--ink-3)]">
         建出来就是可用状态（active），名称精确度按确定型号（exact）记。同一个名字只能有一条；
         上游目录里已有的模型请走导入，那条会连档案一起补齐。
       </p>
@@ -200,7 +201,7 @@ export function ModelCreate() {
           create.mutate();
         }}
       >
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-sm text-[var(--ink-2)]">
           模型名
           <Input
             fullWidth
@@ -210,7 +211,7 @@ export function ModelCreate() {
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-sm text-[var(--ink-2)]">
           厂商（可留空）
           <Select
             value={vendorChoice}
@@ -223,7 +224,7 @@ export function ModelCreate() {
         </label>
         {vendorChoice === NEW_VENDOR ? (
           <>
-            <label className="flex flex-col gap-1 text-sm">
+            <label className="flex flex-col gap-1 text-sm text-[var(--ink-2)]">
               新厂商名
               <Input
                 fullWidth
@@ -233,13 +234,13 @@ export function ModelCreate() {
                 onChange={(event) => setNewVendorName(event.target.value)}
               />
             </label>
-            <p className="m-0 text-xs text-gray-600">
+            <p className="m-0 text-xs text-[var(--ink-3)]">
               只填名称：建出来之后它会出现在下拉里，以后直接选。名字折出的 slug
               已被另一家占用时会被要求改名。
             </p>
           </>
         ) : null}
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-sm text-[var(--ink-2)]">
           slug（进 /models/&lt;slug&gt;，创建后不可改）
           <Input
             fullWidth
@@ -258,13 +259,13 @@ export function ModelCreate() {
             {pending ? '新建中…' : '新建模型'}
           </Button>
           {slugEdited ? (
-            <span className="text-xs text-gray-600">slug 是你手填的，不会跟着名字变</span>
+            <span className="text-xs text-[var(--ink-4)]">slug 是你手填的，不会跟着名字变</span>
           ) : null}
           {suggestion.isError ? (
-            <span className="text-xs text-gray-600">建议值暂时取不到，可以自己填 slug</span>
+            <span className="text-xs text-[var(--ink-4)]">建议值暂时取不到，可以自己填 slug</span>
           ) : null}
           {vendors.isError ? (
-            <span className="text-xs text-gray-600">
+            <span className="text-xs text-[var(--ink-4)]">
               厂商下拉暂时读不到（已有厂商无法选）；可以先不标注，或用上面的「新建一家厂商」填名字
             </span>
           ) : null}
@@ -272,12 +273,15 @@ export function ModelCreate() {
       </form>
 
       {problem ? (
-        <div role="alert" className="mt-3 text-sm text-red-700">
-          <p>{problem.message}</p>
+        <div
+          role="alert"
+          className={`${wsStyles.banner} ${wsStyles.bannerDanger} mt-3 flex-col gap-1`}
+        >
+          <p className="m-0">{problem.message}</p>
           {problem.existingSlug ? (
-            <p className="mt-1">
+            <p className="m-0">
               已有那条：
-              <Link className="underline" to={'/models/' + problem.existingSlug}>
+              <Link className={wsStyles.textLink} to={'/models/' + problem.existingSlug}>
                 {problem.existingSlug}
               </Link>
               。要把它补全，用上面的导入区块按 slug 搜一遍即可。
@@ -287,12 +291,12 @@ export function ModelCreate() {
       ) : null}
 
       {created ? (
-        <p role="status" className="mt-3 text-sm text-green-700">
+        <p role="status" className={`${wsStyles.banner} ${wsStyles.bannerSuccess} mt-3 block`}>
           已新建{' '}
-          <Link className="underline" to={'/models/' + created.slug}>
+          <Link className={wsStyles.textLink} to={'/models/' + created.slug}>
             {created.name}
           </Link>
-          （{created.slug}），它已经出现在模型目录里。
+          （<span className={wsStyles.mono}>{created.slug}</span>），它已经出现在模型目录里。
         </p>
       ) : null}
     </section>

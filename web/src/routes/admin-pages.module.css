@@ -1,0 +1,144 @@
+/* ==========================================================================
+   管理区页面配方（me-admin 批次）
+   共享配方在 workspace-pages.module.css；本文件只放管理区专属外观。
+   颜色/底/边/字体只取令牌；间距/布局/定位用 Tailwind 工具类，module 不写 margin。
+   ========================================================================== */
+
+/* ---------- 收件箱计数卡：数字必须留在 <a> 里（可访问名锚点） ---------- */
+
+.statCards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+
+@media (min-width: 640px) {
+  .statCards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.statCard {
+  display: block;
+  padding: var(--sp-4);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+  color: var(--ink-1);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.statCard:hover {
+  background: var(--cream-1);
+}
+
+.statNum {
+  font-family: var(--font-serif);
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-1);
+}
+
+/* 计数为 0 时不着色，落次级墨色（不用朱砂或红） */
+.statNumZero {
+  color: var(--ink-4);
+}
+
+.statLabel {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+
+/* ---------- 审核卡：附页口径，无题签 ---------- */
+
+.reviewCard {
+  padding: var(--sp-4) 20px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+}
+
+/* 卡内题名（含中文 → 衬线） */
+.cardTitle {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ink-1);
+}
+
+/* 卡内裁决区：说明 + 按钮的表单分组，用轻面板托一层 */
+.decisionBox {
+  padding: var(--sp-3);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--cream-1);
+}
+
+/* ---------- 发布卡成功态：success 着色的附页 ---------- */
+
+.sheetSuccess {
+  padding: var(--sp-4) 20px;
+  border: 1px solid color-mix(in oklab, var(--success) 28%, transparent);
+  border-radius: var(--r-lg);
+  background: var(--success-soft);
+  box-shadow: var(--shadow-paper);
+}
+
+.sheetDivider {
+  border-top: 1px solid color-mix(in oklab, var(--success) 22%, transparent);
+}
+
+/* ---------- 提案 payload 与批量结果 ---------- */
+
+.payloadPre {
+  overflow-x: auto;
+  padding: var(--sp-3);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--canvas-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.resultLine {
+  color: var(--ink-2);
+}
+
+.resultFailed {
+  color: var(--danger);
+}
+
+/* ---------- 模型列表行元信息 ---------- */
+
+.modelRowMeta {
+  font-size: var(--fs-micro);
+  color: var(--ink-4);
+}
+
+/* ---------- 模型同步状态四态 ---------- */
+
+.syncStateSuccess {
+  color: var(--success);
+}
+
+.syncStateWarn {
+  color: var(--warn);
+}
+
+.syncStateDanger {
+  color: var(--danger);
+}
+
+.syncStateNeutral {
+  color: var(--ink-3);
+}

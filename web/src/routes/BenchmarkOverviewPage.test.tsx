@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -196,5 +196,15 @@ describe('BenchmarkOverviewPage', () => {
     const table = screen.getByRole('table');
     expect(table.className).toContain('min-w-[48rem]');
     expect(table.parentElement?.className).toContain('overflow-auto');
+  });
+  it('矩阵是一张附页：耳签写行列数，三条口径写在纸上', async () => {
+    getBenchmarkOverview.mockResolvedValue({ status: 200, data: overview });
+    renderPage();
+
+    const sheet = await screen.findByRole('region', { name: /模型 × 基准/ });
+    await waitFor(() => expect(sheet).toHaveTextContent('4 列 × 2 行'));
+    expect(within(sheet).getByText(/只收「有分数」档的榜/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/缺格是没测过，不是 0 分/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/跨榜不比较、不归一化/)).toBeInTheDocument();
   });
 });

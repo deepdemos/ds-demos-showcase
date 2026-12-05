@@ -1,0 +1,439 @@
+/* ==========================================================================
+   磨砂 PP 档案室 · 全站桌面氛围层、边栏装饰与节奏动效（加花层）
+   所有时长与曲线取自 tokens.css；滚动驱动动效全部包在 @supports 与
+   prefers-reduced-motion: no-preference 内，仅操作 transform / opacity 合成层。
+   ========================================================================== */
+
+/* ---------- 顶部 2px 档案阅读进度丝线（纯 CSS Scroll-Driven） ---------- */
+.pp-read-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--signal) 0%,
+    color-mix(in oklab, var(--signal) 65%, var(--rating)) 70%,
+    var(--accent) 100%
+  );
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  opacity: 0;
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .pp-read-progress {
+      opacity: 0.85;
+      animation: pp-read-scale linear both;
+      animation-timeline: scroll(root);
+    }
+  }
+}
+
+@keyframes pp-read-scale {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* ---------- 全站档案台面固定氛围层 ---------- */
+.pp-desk-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 顶右台灯暖光 + 左下桌面漫射阴影 + 主题色微光，不同页面各自具备独立桌面气氛 */
+.pp-desk__lamp {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      980px 560px at 78% -6%,
+      rgba(255, 245, 224, 0.88) 0%,
+      rgba(255, 245, 224, 0) 64%
+    ),
+    radial-gradient(760px 520px at 8% 92%, rgba(229, 220, 202, 0.5) 0%, rgba(229, 220, 202, 0) 60%),
+    radial-gradient(
+      620px 460px at 90% 68%,
+      color-mix(in oklab, var(--desk-band, var(--signal)) 7%, transparent) 0%,
+      transparent 64%
+    ),
+    radial-gradient(
+      520px 380px at 12% 24%,
+      color-mix(in oklab, var(--desk-band, var(--signal)) 4.5%, transparent) 0%,
+      transparent 62%
+    );
+}
+
+/* 非作品库页面的制图桌面网格：320px 细线 + 64px 极淡交点点阵 */
+.pp-desk__grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle, rgba(128, 110, 80, 0.14) 1px, transparent 1px),
+    linear-gradient(to right, rgba(128, 110, 80, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(128, 110, 80, 0.045) 1px, transparent 1px);
+  background-size:
+    64px 64px,
+    320px 320px,
+    320px 320px;
+  background-position: center top;
+  -webkit-mask-image: radial-gradient(ellipse 96% 90% at 50% 42%, #000 54%, transparent 100%);
+  mask-image: radial-gradient(ellipse 96% 90% at 50% 42%, #000 54%, transparent 100%);
+}
+
+/* 窄版心页面的对称制图参考线（1160px+ 显示，收束大片空白） */
+.pp-desk__rails {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+
+@media (min-width: 1160px) {
+  .pp-desk__rails {
+    display: block;
+  }
+}
+
+.pp-desk__rail {
+  position: absolute;
+  top: 86px;
+  bottom: 64px;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(128, 110, 80, 0.14) 12%,
+    rgba(128, 110, 80, 0.14) 88%,
+    transparent 100%
+  );
+}
+
+.pp-desk__rail--left {
+  left: clamp(72px, 8vw, 152px);
+}
+
+.pp-desk__rail--right {
+  right: clamp(72px, 8vw, 152px);
+}
+
+/* ---------- 宽屏左右留白区装饰（仅在有充裕边距时显示，绝不与正文重叠） ---------- */
+.pp-desk__left,
+.pp-desk__right {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: none;
+}
+
+@media (min-width: 1380px) {
+  .pp-desk__left,
+  .pp-desk__right {
+    display: block;
+  }
+}
+
+/* 居中窄栏页面（登录、投稿、编辑、个人区、关于等）在 1080px 以上已有大段留白，提前展示边栏层次 */
+@media (min-width: 1080px) {
+  .pp-desk-backdrop[data-focused='true'] .pp-desk__left,
+  .pp-desk-backdrop[data-focused='true'] .pp-desk__right {
+    display: block;
+  }
+}
+
+.pp-desk__left {
+  left: 0;
+  width: 140px;
+}
+
+.pp-desk__right {
+  right: 0;
+  width: 144px;
+}
+
+/* 左侧毫米标尺与竖排档案区号 */
+.pp-desk__ruler {
+  position: absolute;
+  top: 108px;
+  left: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.pp-desk__ruler-ticks {
+  display: block;
+  width: 10px;
+  height: 112px;
+  background-image:
+    repeating-linear-gradient(to bottom, rgba(128, 110, 80, 0.34) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(to bottom, rgba(128, 110, 80, 0.18) 0 1px, transparent 1px 8px);
+  background-size:
+    10px 100%,
+    6px 100%;
+  background-position: left top;
+  background-repeat: no-repeat;
+  opacity: 0.7;
+}
+
+.pp-desk__vertical-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  writing-mode: vertical-rl;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.14em;
+  color: var(--ink-5);
+  opacity: 0.72;
+}
+
+.pp-desk__band-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--desk-band, var(--signal));
+  opacity: 0.85;
+}
+
+.pp-desk__tag-sep {
+  opacity: 0.45;
+}
+
+/* 右上档案室主题印章水印 */
+.pp-desk__seal {
+  position: absolute;
+  top: 96px;
+  right: 16px;
+  width: 112px;
+  height: 112px;
+  color: color-mix(in oklab, var(--desk-band, var(--ink-4)) 34%, rgba(120, 100, 72, 0.56));
+  opacity: 0.58;
+  transform-origin: center;
+}
+
+.pp-desk__seal--stamp {
+  transform: rotate(-7deg);
+}
+
+.pp-desk-backdrop[data-focused='true'] .pp-desk__seal {
+  right: 26px;
+  width: 132px;
+  height: 132px;
+  opacity: 0.68;
+}
+
+/* 右侧垂直滚动游标轨 */
+.pp-desk__track {
+  position: absolute;
+  top: 50%;
+  right: 26px;
+  width: 12px;
+  height: 148px;
+  transform: translateY(-50%);
+}
+
+.pp-desk__track-rail {
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(128, 110, 80, 0.3) 14%,
+    rgba(128, 110, 80, 0.3) 86%,
+    transparent 100%
+  );
+}
+
+.pp-desk__track-pip {
+  position: absolute;
+  left: 2px;
+  top: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--desk-band, var(--signal));
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--desk-band, var(--signal)) 18%, transparent);
+  opacity: 0.78;
+}
+
+/* 左右下角斜搁的半透磨砂 PP 档案折页角片（模拟桌角旁放着的邻册） */
+.pp-desk__slip {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  width: 158px;
+  opacity: 0.76;
+}
+
+.pp-desk__slip--left {
+  left: -56px;
+  bottom: 84px;
+  transform: rotate(-8deg);
+}
+
+.pp-desk__slip--right {
+  right: -52px;
+  bottom: 96px;
+  transform: rotate(7deg);
+}
+
+.pp-desk-backdrop[data-focused='true'] .pp-desk__slip--left {
+  left: 16px;
+  opacity: 0.9;
+}
+
+.pp-desk-backdrop[data-focused='true'] .pp-desk__slip--right {
+  right: 18px;
+  opacity: 0.9;
+}
+
+.pp-desk__slip-back {
+  position: absolute;
+  inset: 14px -8px -8px 10px;
+  border: 1px solid var(--paper-line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+  transform: rotate(-5deg);
+  z-index: 0;
+}
+
+.pp-desk__slip-ear {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  height: 22px;
+  padding: 0 11px;
+  margin-bottom: -1px;
+  border: 1px solid var(--paper-line-strong);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, var(--pp-hi) 0%, var(--pp-face) 100%);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 21px;
+  letter-spacing: 0.08em;
+  color: var(--ink-4);
+}
+
+.pp-desk__slip-sheet {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 112px;
+  padding: 14px;
+  border: 1px solid var(--paper-line-strong);
+  border-radius: 0 12px 12px 12px;
+  background: linear-gradient(160deg, rgba(255, 253, 248, 0.84) 0%, rgba(244, 236, 223, 0.74) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    var(--shadow-paper);
+}
+
+.pp-desk__slip-band {
+  display: block;
+  width: 34px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--desk-band, var(--signal));
+  opacity: 0.72;
+}
+
+.pp-desk__slip-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pp-desk__slip-lines i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(128, 110, 80, 0.16);
+}
+
+.pp-desk__slip-lines i:nth-child(2) {
+  width: 72%;
+}
+
+.pp-desk__slip-lines i:nth-child(3) {
+  width: 48%;
+}
+
+/* 滚动驱动的边栏微视差与骑缝章缓转（纯合成层 transform，零 JS） */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .pp-desk__seal {
+      animation: pp-seal-turn linear both;
+      animation-timeline: scroll(root);
+    }
+
+    .pp-desk__track-pip {
+      animation: pp-track-glide linear both;
+      animation-timeline: scroll(root);
+    }
+
+    .pp-desk__slip--left {
+      animation: pp-slip-left-drift linear both;
+      animation-timeline: scroll(root);
+    }
+
+    .pp-desk__slip--right {
+      animation: pp-slip-right-drift linear both;
+      animation-timeline: scroll(root);
+    }
+  }
+}
+
+@keyframes pp-seal-turn {
+  from {
+    transform: rotate(-14deg);
+  }
+  to {
+    transform: rotate(34deg);
+  }
+}
+
+@keyframes pp-track-glide {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 121px, 0);
+  }
+}
+
+@keyframes pp-slip-left-drift {
+  from {
+    transform: translate3d(0, 10px, 0) rotate(-8deg);
+  }
+  to {
+    transform: translate3d(0, -34px, 0) rotate(-5deg);
+  }
+}
+
+@keyframes pp-slip-right-drift {
+  from {
+    transform: translate3d(0, 16px, 0) rotate(7deg);
+  }
+  to {
+    transform: translate3d(0, -40px, 0) rotate(4deg);
+  }
+}

@@ -1,0 +1,676 @@
+/* ==========================================================================
+   详情 / 投稿 / 认证 / 静态页 · 共享磨砂 PP 档案室样式与表单/阅读家族
+   ========================================================================== */
+
+/* ---------- 标题与排版 ---------- */
+.mono,
+.statsBar,
+.timelineTime,
+.revMeta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 面板与附页 ---------- */
+.offsite {
+  background: linear-gradient(180deg, #fdfbf6 0%, var(--paper) 36px, var(--paper) 100%);
+  border: 1px solid var(--pp-line);
+  border-radius: var(--r-lg);
+  box-shadow:
+    inset 0 1px 0 var(--pp-edge),
+    var(--shadow-paper);
+  padding: var(--sp-4) 20px;
+}
+
+/* 表单附页：纸就是 form（ArchiveSheet 的 bodyAs="form"），配方在 folder.css，这里只定内边距 */
+.formSheet {
+  padding: var(--sp-5) 20px;
+}
+
+/* ---------- 徽章与提示条 ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--cream-edge);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.badgeSuccess {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: color-mix(in oklab, var(--success) 26%, transparent);
+}
+
+.badgeInfo {
+  color: var(--info);
+  background: var(--info-soft);
+  border-color: color-mix(in oklab, var(--info) 26%, transparent);
+}
+
+.badgeNeutral {
+  color: var(--ink-3);
+  background: var(--cream-2);
+  border-color: var(--cream-edge);
+}
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.bannerInfo {
+  background: var(--info-soft);
+  border-color: color-mix(in oklab, var(--info) 28%, transparent);
+}
+
+.bannerWarn {
+  background: var(--warn-soft);
+  border-color: color-mix(in oklab, var(--warn) 28%, transparent);
+}
+
+.bannerDanger {
+  background: var(--danger-soft);
+  border-color: color-mix(in oklab, var(--danger) 28%, transparent);
+}
+
+.bannerSuccess {
+  background: var(--success-soft);
+  border-color: color-mix(in oklab, var(--success) 28%, transparent);
+}
+
+.fieldError {
+  font-size: var(--fs-small);
+  color: var(--danger);
+  line-height: 1.5;
+}
+
+/* ---------- 链接与胶囊入口 ---------- */
+.textLink {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+.textLink:hover {
+  color: var(--ink-1);
+  text-decoration-color: var(--ink-1);
+}
+
+/* 类名沿用 pillLink，圆角按语义走：普通操作是圆角矩形，只有主操作（pillLinkPrimary）是胶囊 */
+.pillLink,
+.pillLinkSm,
+.pillLinkPrimary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  color: var(--ink-1);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 2px rgba(62, 50, 34, 0.05),
+    0 6px 16px -10px rgba(62, 50, 34, 0.14);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.pillLinkSm {
+  height: 30px;
+  padding: 0 11px;
+  font-size: var(--fs-small);
+  box-shadow: 0 1px 2px rgba(62, 50, 34, 0.05);
+}
+
+.pillLink:hover,
+.pillLinkSm:hover {
+  background: var(--cream-1);
+  border-color: var(--line-3);
+}
+
+.pillLinkPrimary {
+  border-radius: var(--r-pill);
+  border-color: var(--pill-ink);
+  background: var(--pill-ink);
+  color: var(--ink-inverse);
+}
+
+.pillLinkPrimary:hover {
+  background: #2f2c28;
+  border-color: #2f2c28;
+}
+
+/* ---------- 纸片缩略图 ---------- */
+.paperThumb,
+.thumbSm {
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    var(--shadow-paper);
+  flex-shrink: 0;
+  transition: box-shadow var(--dur-base) var(--ease-out);
+}
+
+.paperThumb {
+  width: 92px;
+  height: 62px;
+  border-radius: 8px;
+}
+
+.thumbSm {
+  width: 56px;
+  height: 35px;
+}
+
+.paperThumb img,
+.thumbSm img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ---------- 认证 / 表单 / 回执 / 404 / 阅读 ---------- */
+.authCard {
+  padding: 0;
+}
+
+.receipt {
+  padding: var(--sp-7) var(--sp-5);
+  text-align: center;
+}
+
+.authFoot {
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line-1);
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+
+.formSection,
+.formActions {
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--line-1);
+}
+
+.formSection:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.fieldLabel {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.fieldHint {
+  font-size: var(--fs-small);
+  color: var(--ink-4);
+  line-height: 1.5;
+}
+
+/* 编号水印的宿主：附页的纸。水印贴着纸边裁掉，不会压到隔壁内容 */
+.markHost {
+  position: relative;
+  overflow: hidden;
+}
+
+.prose {
+  max-width: 66ch;
+  font-size: var(--fs-read);
+  line-height: var(--lh-read);
+  color: var(--ink-2);
+}
+
+.prose h2 {
+  font-size: var(--fs-h2);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  color: var(--ink-1);
+}
+
+.prose ul {
+  list-style-type: disc;
+  padding-left: 1.4em;
+}
+
+/* ==========================================================================
+   作品详情页专属样式（两栏 + 磨砂 PP 档案头/附页 + 16:9 运行台 + 宽屏切换）
+   ========================================================================== */
+.backPill.backPill {
+  padding: 0 16px 0 12px;
+  border-color: var(--pp-line);
+  background: linear-gradient(180deg, rgba(255, 254, 250, 0.92) 0%, rgba(245, 241, 231, 0.86) 100%);
+  font-size: var(--fs-small);
+  box-shadow:
+    inset 0 1px 0 var(--pp-edge),
+    inset 0 -4px 10px rgba(186, 166, 136, 0.08),
+    0 1px 2px rgba(62, 50, 34, 0.06),
+    0 10px 22px -14px rgba(62, 50, 34, 0.24);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+}
+
+.backPill.backPill:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffffff 0%, var(--pp-hi) 100%);
+  border-color: rgba(146, 128, 98, 0.56);
+  box-shadow:
+    inset 0 1px 0 var(--pp-edge),
+    0 2px 4px rgba(62, 50, 34, 0.07),
+    0 12px 24px -14px rgba(62, 50, 34, 0.28);
+}
+
+.backIcon {
+  color: var(--ink-3);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.backPill.backPill:hover:not(:disabled) .backIcon {
+  color: var(--ink-1);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .backPill.backPill:hover:not(:disabled) .backIcon {
+    transform: translateX(-2px);
+  }
+}
+
+/* ---------- 详情三段式：封面页 → 内容页（运行台）→ 附页，一律排成一列、宽度跟版心 ---------- */
+.detailLayout {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 封面页的耳签：「NO.032 · 分类」。编号是等宽字，分类名用正文字体 */
+.demoHeadFolder .demoHeadEar {
+  --ear-fill: #fbf8f1;
+  background: linear-gradient(180deg, #ffffff 0%, #fbf8f1 100%);
+  color: var(--ink-2);
+}
+
+.demoHeadEarDot {
+  margin: 0 4px;
+  color: var(--ink-5);
+}
+
+/* 耳签里的分类名：前面带与作品卡同源的色带圆点 */
+.demoHeadEarBand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 耳签里可点的那几段（面包屑）：读起来仍是一句题签，悬停才露出下划线 */
+.earCrumb {
+  color: inherit;
+  text-decoration: none;
+  transition: text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+.earCrumb:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 封面页：磨砂 PP 夹体（比附页的纸更厚、更透一点），衬线题名压在上面 */
+.demoHeadFolder .demoHeadCard {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 24px;
+  border-color: var(--pp-line);
+  background:
+    linear-gradient(
+      116deg,
+      transparent 38%,
+      rgba(255, 255, 255, 0.34) 46%,
+      rgba(255, 255, 255, 0.05) 54%,
+      transparent 64%
+    ),
+    linear-gradient(160deg, #fbf8f1 0%, var(--pp-face) 64%, var(--pp-lo) 100%);
+  box-shadow:
+    inset 0 1px 0 var(--pp-edge),
+    inset 0 -10px 18px rgba(178, 162, 134, 0.09),
+    var(--shadow-paper);
+}
+
+.demoHeadFolder .demoHeadCard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--grain);
+  background-size: 160px 160px;
+  opacity: 0.045;
+  pointer-events: none;
+}
+
+.demoHeadTitle {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(26px, 3.4vw, 38px);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  color: var(--ink-1);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.demoHeadMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.demoHeadSep {
+  color: var(--ink-5);
+}
+
+/* 编号水印：放大的登录号压在封面右侧，像盖上去的；4% 不透明度，不与题名争。
+   墨色跟主分类的色带走（--band 由 bandStyle 给）：同一类作品的水印是同一个色相，没分类时是墨色 */
+.archiveMark {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--font-serif);
+  font-size: clamp(120px, 18vw, 280px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--band, var(--ink-1));
+  opacity: 0.04;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 内容页：运行台默认与正文同宽；展开时推出版心，居中破格到视口宽 */
+.stageSection {
+  width: 100%;
+  margin: var(--sp-5) 0 0;
+  margin-left: 0;
+  transition:
+    width var(--dur-open) var(--ease-out),
+    margin-left var(--dur-open) var(--ease-out);
+}
+
+.stageWide {
+  /* 超宽屏按一屏的高度收住（16:9），不让整页只剩一块运行台 */
+  --stage-wide: min(100vw, 1600px, calc((100dvh - 132px) * 16 / 9));
+  width: var(--stage-wide);
+  margin-left: calc(50% - var(--stage-wide) / 2);
+}
+
+/* 附页：评分与收藏、简介、档案信息……跟在运行台后面，由 ArchiveSheet 的配方管间距 */
+.detailAttach {
+  margin-top: var(--sp-5);
+}
+
+/* ---------- 收藏浮层与舞台顶栏胶囊 ---------- */
+.collectPickerTrigger,
+.stageLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--pp-line);
+  border-radius: var(--r-pill);
+  background: var(--surface-veil);
+  font-weight: 500;
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.collectPickerTrigger {
+  height: 30px;
+  padding: 0 11px;
+  font-size: var(--fs-small);
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgba(62, 50, 34, 0.05);
+  list-style: none;
+  user-select: none;
+}
+
+.collectPickerTrigger::-webkit-details-marker {
+  display: none;
+}
+
+.stageLink,
+.stageBarBtn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: var(--fs-caption);
+}
+
+.collectPickerTrigger:hover,
+.stageLink:hover {
+  background: var(--surface);
+  border-color: var(--line-3);
+  color: var(--ink-1);
+}
+
+.collectPickerPopover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  width: min(230px, calc(100vw - 48px));
+  padding: 10px 12px;
+  border: 1px solid var(--pp-line);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  box-shadow: var(--shadow-pop);
+}
+
+@media (max-width: 1023px) {
+  .wideToggleBtn {
+    display: none;
+  }
+}
+
+.statsBar {
+  margin-top: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: linear-gradient(180deg, rgba(255, 254, 250, 0.88) 0%, rgba(245, 241, 231, 0.68) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84);
+  font-size: var(--fs-caption);
+  letter-spacing: 0.06em;
+  color: var(--ink-4);
+}
+
+/* ---------- 档案附页事实行 / 确认框 / 相关 / 动态 / 申诉 / 版本 ---------- */
+.factRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--line-1);
+}
+
+.factRow:first-child {
+  padding-top: 0;
+}
+
+.factRow:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--cream-1);
+  color: var(--ink-2);
+  font-size: var(--fs-caption);
+  text-decoration: none;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.chip:hover {
+  border-color: var(--line-3);
+  background: var(--cream-2);
+  color: var(--ink-1);
+}
+
+/* 分类签前的色带圆点：与作品卡耳签同源（--band 由 bandStyle 给，维度不在色带表里时圆点是透明的） */
+.chipBand {
+  gap: 6px;
+}
+
+.chipBand::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--band);
+}
+
+.confirmBox {
+  border: 1px solid color-mix(in oklab, var(--danger) 28%, transparent);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--danger);
+}
+
+.relatedList,
+.timelineList {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.relatedItem {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--line-1);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.relatedItem:last-child,
+.timelineRow:last-child {
+  border-bottom: none;
+}
+
+.relatedItem:hover,
+.revisionRow:hover {
+  background-color: rgba(28, 26, 23, 0.025);
+}
+
+.relatedItem:hover .thumbSm {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    var(--shadow-paper-lift);
+}
+
+.relatedTitle {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  font-weight: 500;
+  color: var(--ink-1);
+  line-height: var(--lh-snug);
+}
+
+.factNote,
+.relatedMeta,
+.timelineTime,
+.revMeta {
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+}
+
+.timelineRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-1);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+
+.appealBox {
+  border: 1px solid color-mix(in oklab, var(--warn) 28%, transparent);
+  border-radius: var(--r-lg);
+  background: var(--warn-soft);
+  padding: var(--sp-4) 20px;
+  font-size: var(--fs-body);
+  color: var(--ink-2);
+}
+
+.appealState {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.revisionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line-1);
+  font-size: var(--fs-body);
+  color: var(--ink-2);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.revisionRow:first-child {
+  border-top: 1px solid var(--line-2);
+}

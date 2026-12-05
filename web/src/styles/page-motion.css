@@ -1,0 +1,191 @@
+/* ==========================================================================
+   磨砂 PP 档案室 · 页面节奏动效与认证通行卡片
+   所有时长与曲线取自 tokens.css；滚动显现包在 @supports 与 reduced-motion 中。
+   ========================================================================== */
+
+/* ---------- 认证页：直立档案通行卡 + 底层微倾磨砂衬纸 ---------- */
+.pp-auth-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: calc(100dvh - var(--topbar-h) - 84px);
+}
+
+.pp-auth-card-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.pp-auth-card-ear {
+  position: relative;
+  z-index: 3;
+  align-self: flex-start;
+  margin-bottom: -1px;
+  font-size: var(--fs-caption);
+  color: var(--ink-3);
+}
+
+/* 直立的暖米纸主体卡：标题、输入框与页脚统一对齐，彻底消除底层斜卡裁切文字的问题 */
+.pp-auth-card-surface {
+  position: relative;
+  z-index: 2;
+  border: 1px solid var(--paper-line-strong);
+  border-radius: 0 18px 18px 18px;
+  background-color: var(--paper);
+  background-image: var(--paper-grain);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    var(--shadow-paper-lift);
+}
+
+/* 认证页内部的 Page 外壳收口为统一内边距，标题与表单左缘完全对齐 */
+.pp-auth-card-surface [data-testid='page'] {
+  max-width: none;
+  padding: 26px 28px 28px;
+}
+
+/* 两张微倾磨砂衬纸严格落在主体卡后方（top 从耳签之下开始，绝不压过标题） */
+.pp-auth-card-frame::before,
+.pp-auth-card-frame::after {
+  content: '';
+  position: absolute;
+  top: 72px;
+  left: 18px;
+  right: 18px;
+  bottom: 30px;
+  border-radius: 18px;
+  border: 1px solid var(--paper-line);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pp-auth-card-frame::before {
+  background: linear-gradient(160deg, rgba(255, 253, 248, 0.9), rgba(244, 236, 223, 0.74));
+  box-shadow: var(--shadow-paper);
+  transform: rotate(-2.2deg) translate3d(-7px, 5px, 0);
+}
+
+.pp-auth-card-frame::after {
+  background: linear-gradient(165deg, rgba(253, 250, 243, 0.78), rgba(235, 226, 206, 0.64));
+  transform: rotate(1.9deg) translate3d(7px, 6px, 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pp-auth-card-surface {
+    animation: pp-auth-card-in var(--dur-enter) var(--ease-enter) both;
+  }
+
+  .pp-auth-card-frame::before {
+    animation: pp-auth-fan-l var(--dur-fan) var(--ease-spring) both;
+  }
+
+  .pp-auth-card-frame::after {
+    animation: pp-auth-fan-r var(--dur-fan) var(--ease-spring) both;
+  }
+}
+
+@keyframes pp-auth-card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pp-auth-fan-l {
+  from {
+    opacity: 0;
+    transform: rotate(0deg) translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-2.2deg) translate3d(-7px, 5px, 0);
+  }
+}
+
+@keyframes pp-auth-fan-r {
+  from {
+    opacity: 0;
+    transform: rotate(0deg) translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(1.9deg) translate3d(7px, 6px, 0);
+  }
+}
+
+/* ---------- 页头与正文区块的克制入场编排 ---------- */
+.pp-page-header {
+  position: relative;
+}
+
+.pp-page-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 56px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--signal) 0%, transparent 100%);
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pp-page-header {
+    animation: pp-header-in var(--dur-enter) var(--ease-enter) both;
+  }
+
+  .pp-page-header::after {
+    animation: pp-rule-draw var(--dur-move) var(--ease-out) both;
+  }
+}
+
+@keyframes pp-header-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pp-rule-draw {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+/* 滚动入场：区块进入视口时轻柔抬升落位；初始透明度保留 0.72 确保永不隐身 */
+@supports ((animation-timeline: view()) and (animation-range: entry)) {
+  @media (prefers-reduced-motion: no-preference) {
+    .pp-section-reveal {
+      animation: pp-section-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 28%;
+    }
+  }
+}
+
+@keyframes pp-section-rise {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
