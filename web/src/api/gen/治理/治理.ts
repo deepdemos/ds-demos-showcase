@@ -10,8 +10,8 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
- * 精选位管理与首页精选展示、提交人读自己的提案、账号偏好，
- * 共 94 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
+ * 共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -38,6 +38,7 @@ import type {
   AdminModelDelist,
   AdminModelList,
   AdminModelMerge,
+  AdminSettingsList,
   AppealDecision,
   AppealReviewResult,
   DemoChannelList,
@@ -76,8 +77,159 @@ import type {
   ReviewDecision,
   ReviewQueue,
   ReviewResult,
-  SuggestModelSlugParams
+  SuggestModelSlugParams,
+  UpdateAdminSettingsRequest
 } from '../model';
+
+
+export type listAdminSettingsResponse200 = {
+  data: AdminSettingsList
+  status: 200
+}
+
+export type listAdminSettingsResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type listAdminSettingsResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type listAdminSettingsResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type listAdminSettingsResponseSuccess = (listAdminSettingsResponse200) & {
+  headers: Headers;
+};
+export type listAdminSettingsResponseError = (listAdminSettingsResponse401 | listAdminSettingsResponse403 | listAdminSettingsResponse503) & {
+  headers: Headers;
+};
+
+export type listAdminSettingsResponse = (listAdminSettingsResponseSuccess | listAdminSettingsResponseError)
+
+export const getListAdminSettingsUrl = () => {
+
+
+
+
+  return `/api/v1/admin/settings`
+}
+
+/**
+ * 读取 `setting_keys LEFT JOIN site_settings` 合并结果，返回全部 `scope='site'` 且 `is_active=true`
+ * 的站点参数（含键名、类型、中文说明、当前值与默认值，SET-001 / SET-002）。
+ * **只要求登录**，不校验 `setting.write`（SET-005）。
+ * @summary 读取站点参数列表
+ */
+export const listAdminSettings = async ( options?: RequestInit): Promise<listAdminSettingsResponse> => {
+
+  const res = await fetch(getListAdminSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAdminSettingsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listAdminSettingsResponse
+}
+
+
+export type updateAdminSettingsResponse200 = {
+  data: AdminSettingsList
+  status: 200
+}
+
+export type updateAdminSettingsResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type updateAdminSettingsResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type updateAdminSettingsResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type updateAdminSettingsResponse422 = {
+  data: Error
+  status: 422
+}
+
+export type updateAdminSettingsResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type updateAdminSettingsResponseSuccess = (updateAdminSettingsResponse200) & {
+  headers: Headers;
+};
+export type updateAdminSettingsResponseError = (updateAdminSettingsResponse400 | updateAdminSettingsResponse401 | updateAdminSettingsResponse403 | updateAdminSettingsResponse422 | updateAdminSettingsResponse503) & {
+  headers: Headers;
+};
+
+export type updateAdminSettingsResponse = (updateAdminSettingsResponseSuccess | updateAdminSettingsResponseError)
+
+export const getUpdateAdminSettingsUrl = () => {
+
+
+
+
+  return `/api/v1/admin/settings`
+}
+
+/**
+ * 部分更新站点参数（SET-002）：只更新请求体里出现的键，整批在一个事务内原子完成。
+ * 空对象、未登记键、已停用键或值类型与 `setting_keys.value_type` 不符返回 422。
+ * 每个值实际发生变化的键各落一条审计（`entity_type='setting'`、`action='update'`、
+ * `before`/`after` 含 `key` 与 `value` 完整快照，SET-003）。
+ * 变更只影响后续，不回写历史数据（SET-004）。需要 `setting.write` 权限（SET-005）。
+ * @summary 部分更新站点参数
+ */
+export const updateAdminSettings = async (updateAdminSettingsRequest: UpdateAdminSettingsRequest, options?: RequestInit): Promise<updateAdminSettingsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getUpdateAdminSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateAdminSettingsRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: updateAdminSettingsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as updateAdminSettingsResponse
+}
 
 
 export type listAdminFeaturedResponse200 = {

@@ -113,6 +113,12 @@ type ServerInterface interface {
 	// 统一审核裁决入口
 	// (POST /api/v1/admin/reviews/{kind}/{id})
 	ReviewEntity(w http.ResponseWriter, r *http.Request, kind ReviewEntityParamsKind, id string)
+	// 读取站点参数列表
+	// (GET /api/v1/admin/settings)
+	ListAdminSettings(w http.ResponseWriter, r *http.Request)
+	// 部分更新站点参数
+	// (PUT /api/v1/admin/settings)
+	UpdateAdminSettings(w http.ResponseWriter, r *http.Request)
 	// 申请登录验证码
 	// (POST /api/v1/auth/email-code)
 	PostAuthEmailCode(w http.ResponseWriter, r *http.Request)
@@ -497,6 +503,18 @@ func (_ Unimplemented) ReviewDemo(w http.ResponseWriter, r *http.Request, slug s
 // 统一审核裁决入口
 // (POST /api/v1/admin/reviews/{kind}/{id})
 func (_ Unimplemented) ReviewEntity(w http.ResponseWriter, r *http.Request, kind ReviewEntityParamsKind, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 读取站点参数列表
+// (GET /api/v1/admin/settings)
+func (_ Unimplemented) ListAdminSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 部分更新站点参数
+// (PUT /api/v1/admin/settings)
+func (_ Unimplemented) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1895,6 +1913,46 @@ func (siw *ServerInterfaceWrapper) ReviewEntity(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReviewEntity(w, r, kind, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminSettings operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminSettings(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAdminSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAdminSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3790,6 +3848,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/admin/reviews/{kind}/{id}", wrapper.ReviewEntity)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/settings", wrapper.ListAdminSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/admin/settings", wrapper.UpdateAdminSettings)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/auth/email-code", wrapper.PostAuthEmailCode)

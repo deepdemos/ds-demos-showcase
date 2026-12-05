@@ -12,8 +12,8 @@ info:
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
-    精选位管理与首页精选展示、提交人读自己的提案、账号偏好，
-    共 94 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
+    共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -3069,6 +3069,98 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/settings:
+    get:
+      operationId: listAdminSettings
+      tags: [治理]
+      summary: 读取站点参数列表
+      description: |
+        读取 `setting_keys LEFT JOIN site_settings` 合并结果，返回全部 `scope='site'` 且 `is_active=true`
+        的站点参数（含键名、类型、中文说明、当前值与默认值，SET-001 / SET-002）。
+        **只要求登录**，不校验 `setting.write`（SET-005）。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 当前生效的站点参数列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSettingsList'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 账号被封禁
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      operationId: updateAdminSettings
+      tags: [治理]
+      summary: 部分更新站点参数
+      description: |
+        部分更新站点参数（SET-002）：只更新请求体里出现的键，整批在一个事务内原子完成。
+        空对象、未登记键、已停用键或值类型与 `setting_keys.value_type` 不符返回 422。
+        每个值实际发生变化的键各落一条审计（`entity_type='setting'`、`action='update'`、
+        `before`/`after` 含 `key` 与 `value` 完整快照，SET-003）。
+        变更只影响后续，不回写历史数据（SET-004）。需要 `setting.write` 权限（SET-005）。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAdminSettingsRequest'
+      responses:
+        '200':
+          description: 更新后的站点参数列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSettingsList'
+        '400':
+          description: 请求体不是合法的 JSON 对象
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有站点参数修改权限（`setting.write`）或账号被封禁
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 空对象、键不存在/已停用或值类型不匹配
           content:
             application/json:
               schema:
@@ -8549,6 +8641,57 @@ components:
             type: string
             minLength: 1
             maxLength: 128
+
+    SiteSettingValueType:
+      type: string
+      enum: [boolean, number, string, json]
+      description: 参数值类型，与 `setting_keys.value_type` 一致
+
+    SiteSettingItem:
+      type: object
+      additionalProperties: false
+      required: [key, valueType, description, value, defaultValue, isOverridden]
+      properties:
+        id:
+          type: integer
+          format: int64
+          nullable: true
+          description: 覆盖行代理主键 site_settings.id（未覆盖时为 null；审计深链可用 id 或 key 定位）
+        key:
+          type: string
+          description: 参数键名（格式 `域.键`）
+        valueType:
+          $ref: '#/components/schemas/SiteSettingValueType'
+        description:
+          type: string
+          description: 中文说明
+        value:
+          description: 当前生效值（覆盖值或默认值）
+        defaultValue:
+          description: 注册表默认值
+        isOverridden:
+          type: boolean
+          description: 是否存在 `site_settings` 覆盖行
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 最近一次修改时间（未覆盖时为 null）
+
+    AdminSettingsList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteSettingItem'
+
+    UpdateAdminSettingsRequest:
+      type: object
+      description: 要更新的站点参数键值对（部分更新；空对象回 422）
+      additionalProperties: true
 
   securitySchemes:
     sessionCookie:
