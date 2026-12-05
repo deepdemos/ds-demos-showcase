@@ -1,4 +1,4 @@
-// Each identifier also names a local SVG in public/assets/model-providers.
+// Each identifier also names a local SVG in public/archive/assets/model-providers/.
 // Match model families rather than release numbers, including the archive's aliases.
 const modelProviders = [
   [
