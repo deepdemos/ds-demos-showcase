@@ -3,7 +3,7 @@
 > 目的：人和 agent 说同一个词时，指的是同一件事、同一个代码对象。
 > 格式：**中文术语（English）** → 一句话定义 → 代码锚点 → 禁用别名 → 谁读它。
 > 判据：只收「两个及以上域要读到」或「已经被叫成两个以上名字」的词；域内私有名词不进。
-> 现状：设置域 6 条（试点）+ 定位与范围 4 条（2026-11-21，定位票 #514 与社区边界票 #516）+ 模型与基准 9 条（2026-11-21 写入路径票 #515 立「基准」；2026-11-24 来源表票 #569 增补 8 条）。其余域的收词按同一格式补。
+> 现状：设置域 6 条（试点）+ 定位与范围 4 条（2026-11-21，定位票 #514 与社区边界票 #516）+ 模型与基准 9 条（2026-11-21 写入路径票 #515 立「基准」；2026-11-24 来源表票 #569 增补 8 条）+ 身份 2 条（2026-12-05，PR #688 / #498）。其余域的收词按同一格式补。
 
 ---
 
@@ -82,6 +82,24 @@
 - **锚点**：`docs/运行手册-可变常量.md`
 - **禁用别名**：常量表、魔法数、配置常量
 - **谁读它**：开发——改之前先查唯一改动点
+
+---
+
+## 身份
+
+### 调用者（Actor）
+
+- **一句话**：已授权调用者的最小身份快照——`AccountID` / `UserID` / `Sub` / `Role` / `Status`；只够做权限判断，不是完整账号，也不是会话本身。
+- **锚点**：`backend/internal/domain/identity/authorizer.go` 的 `Actor` · httpapi 的 `requireActor` / `requireActorPermission` 从它取 `AccountID` 与 `Sub` · [`身份服务模型设计.md`](docs/身份服务模型设计.md) §8.3.1
+- **禁用别名**：用户对象、Session 本体、完整 Account、登录态
+- **谁读它**：身份域（`Authorizer.Require` / `RequirePermission` 的返回值）· httpapi（薄适配与 handler）· 审计与归属判定
+
+### 授权器（Authorizer）
+
+- **一句话**：收口「谁在调用、此刻能做什么」的领域判定——`Require` 产出 `Actor`，`RequirePermission` 再叠加权限键；它不返回中文文案，也不替代 HTTP 中间件。
+- **锚点**：`backend/internal/domain/identity/authorizer.go` 的 `Authorizer` / `Require` / `RequirePermission` · httpapi 的 `requireActor` / `requireActorPermission` 只做错误到 401/403/503 的映射
+- **禁用别名**：权限中间件、路由守卫、会话校验器、把 `HasPermission` 直呼成 Authorizer
+- **谁读它**：身份域（状态与权限的权威判定）· httpapi（受保护端点的薄适配）· 治理域（暂停/封禁的会话效果按 §8.3.1 兑现）
 
 ---
 
