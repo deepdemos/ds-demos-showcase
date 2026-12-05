@@ -1599,6 +1599,38 @@
         }
       }
     ],
+    "GET /api/v1/admin/settings": [
+      {
+        "case": "未登录访问返回 401，普通登录用户可 200 读取合并结果（SET-005）",
+        "test": {
+          "file": "backend/internal/httpapi/admin_settings_test.go",
+          "name": "TestIntegrationAdminSettingsPermissionsAndAudit"
+        }
+      },
+      {
+        "case": "数据库或身份服务未接线时返回 503",
+        "test": {
+          "file": "backend/internal/httpapi/admin_settings_test.go",
+          "name": "TestAdminSettingsUnwiredReturns503"
+        }
+      }
+    ],
+    "PUT /api/v1/admin/settings": [
+      {
+        "case": "未登录 401、无 setting.write 权限 403、空对象/未知键/类型不匹配 422（SET-002/SET-005）",
+        "test": {
+          "file": "backend/internal/httpapi/admin_settings_test.go",
+          "name": "TestIntegrationAdminSettingsPermissionsAndAudit"
+        }
+      },
+      {
+        "case": "数据库或身份服务未接线时返回 503",
+        "test": {
+          "file": "backend/internal/httpapi/admin_settings_test.go",
+          "name": "TestAdminSettingsUnwiredReturns503"
+        }
+      }
+    ],
     "GET /api/v1/admin/featured": [
       {
         "case": "未登录 401，没有 demo.featured 权限（含版主）一律 403",

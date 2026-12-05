@@ -397,6 +397,14 @@ const (
 	ReviewResultModerationStateRejected ReviewResultModerationState = "rejected"
 )
 
+// Defines values for SiteSettingValueType.
+const (
+	Boolean SiteSettingValueType = "boolean"
+	Json    SiteSettingValueType = "json"
+	Number  SiteSettingValueType = "number"
+	String  SiteSettingValueType = "string"
+)
+
 // Defines values for SubmissionResultModerationState.
 const (
 	SubmissionResultModerationStateApproved SubmissionResultModerationState = "approved"
@@ -586,6 +594,11 @@ type AdminModelRow struct {
 	// 「还没录入」与「录了但每栏都空」对读者是两件事——前者是缺档案，
 	// 后者是档案完整度里的「部分」（`contextWindow` / `modalitiesIn` 任一为空）。
 	Specs *ModelSpecs `json:"specs"`
+}
+
+// AdminSettingsList defines model for AdminSettingsList.
+type AdminSettingsList struct {
+	Items []SiteSettingItem `json:"items"`
 }
 
 // AppealDecision defines model for AppealDecision.
@@ -2535,6 +2548,36 @@ type RevisionList struct {
 	Items []DemoRevision `json:"items"`
 }
 
+// SiteSettingItem defines model for SiteSettingItem.
+type SiteSettingItem struct {
+	// DefaultValue 注册表默认值
+	DefaultValue interface{} `json:"defaultValue"`
+
+	// Description 中文说明
+	Description string `json:"description"`
+
+	// Id 覆盖行代理主键 site_settings.id（未覆盖时为 null；审计深链可用 id 或 key 定位）
+	Id *int64 `json:"id"`
+
+	// IsOverridden 是否存在 `site_settings` 覆盖行
+	IsOverridden bool `json:"isOverridden"`
+
+	// Key 参数键名（格式 `域.键`）
+	Key string `json:"key"`
+
+	// UpdatedAt 最近一次修改时间（未覆盖时为 null）
+	UpdatedAt *time.Time `json:"updatedAt"`
+
+	// Value 当前生效值（覆盖值或默认值）
+	Value interface{} `json:"value"`
+
+	// ValueType 参数值类型，与 `setting_keys.value_type` 一致
+	ValueType SiteSettingValueType `json:"valueType"`
+}
+
+// SiteSettingValueType 参数值类型，与 `setting_keys.value_type` 一致
+type SiteSettingValueType string
+
 // SubmissionResult defines model for SubmissionResult.
 type SubmissionResult struct {
 	// LifecycleState 作品生命周期状态。与标准对象 §ST-2 的可见性档位对应：
@@ -2558,6 +2601,9 @@ type SubmissionResultModerationState string
 type UnreadCount struct {
 	Count int `json:"count"`
 }
+
+// UpdateAdminSettingsRequest 要更新的站点参数键值对（部分更新；空对象回 422）
+type UpdateAdminSettingsRequest map[string]interface{}
 
 // UpstreamModel defines model for UpstreamModel.
 type UpstreamModel struct {
@@ -3080,6 +3126,9 @@ type ReviewDemoJSONRequestBody = ReviewDecision
 
 // ReviewEntityJSONRequestBody defines body for ReviewEntity for application/json ContentType.
 type ReviewEntityJSONRequestBody = ReviewDecision
+
+// UpdateAdminSettingsJSONRequestBody defines body for UpdateAdminSettings for application/json ContentType.
+type UpdateAdminSettingsJSONRequestBody = UpdateAdminSettingsRequest
 
 // PostAuthEmailCodeJSONRequestBody defines body for PostAuthEmailCode for application/json ContentType.
 type PostAuthEmailCodeJSONRequestBody = EmailCodeRequest
