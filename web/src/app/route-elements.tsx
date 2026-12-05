@@ -27,6 +27,7 @@ import { MyDemosPage } from '@/routes/MyDemosPage';
 import { NotFoundPage } from '@/routes/NotFoundPage';
 import { NotificationsPage } from '@/routes/NotificationsPage';
 import { PasswordResetPage } from '@/routes/PasswordResetPage';
+import { PreferencesPage } from '@/routes/PreferencesPage';
 import { ProposalDetailPage } from '@/routes/ProposalDetailPage';
 import { ProposalsPage } from '@/routes/ProposalsPage';
 import { RankingsPage } from '@/routes/RankingsPage';
@@ -70,6 +71,7 @@ export const routeElements: RouteElementMap = {
   'my-demos': <MyDemosPage />,
   history: <HistoryPage />,
   settings: <SettingsPage />,
+  'settings-preferences': <PreferencesPage />,
   login: <LoginPage />,
   register: <RegisterPage />,
   'verify-email': <VerifyEmailPage />,

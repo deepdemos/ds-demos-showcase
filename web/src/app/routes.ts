@@ -333,6 +333,16 @@ export const pages: readonly PageEntry[] = [
     nav: { area: 'user', label: '设置', order: 50 },
   },
   {
+    id: 'settings-preferences',
+    path: '/me/settings/preferences',
+    title: '偏好设置',
+    description: '账号浏览历史开关、收藏夹默认可见性与本机历史保留条数。',
+    group: 'me',
+    access: { kind: 'auth' },
+    width: 'form',
+    availability: 'ready',
+  },
+  {
     id: 'login',
     path: '/login',
     title: '登录',

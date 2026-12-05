@@ -15,10 +15,10 @@ describe('DEV fixtures', () => {
     }
   });
 
-  test('按区分布：公开 0、个人 2、管理 5', () => {
+  test('按区分布：公开 0、个人 1、管理 6', () => {
     expect(fixturePages.filter((page) => page.group === 'public')).toHaveLength(0);
-    expect(fixturePages.filter((page) => page.group === 'me')).toHaveLength(2);
-    expect(fixturePages.filter((page) => page.group === 'admin')).toHaveLength(5);
+    expect(fixturePages.filter((page) => page.group === 'me')).toHaveLength(1);
+    expect(fixturePages.filter((page) => page.group === 'admin')).toHaveLength(6);
   });
 
   test('DEV 下标题能匹配 fixture 路径', () => {
