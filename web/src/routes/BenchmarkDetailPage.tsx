@@ -1,10 +1,18 @@
 import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
+import { ArchiveSheet } from '@/components/archive-sheet';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui';
 import { Page } from '@/components/layout/page';
 import { getBenchmark, type BenchmarkDetail, type BenchmarkVersionSummary } from '@/api';
-import { findBenchmarkSource, type BenchmarkSource } from '@/content/benchmark-sources';
+import {
+  categoryName,
+  categoryNames,
+  findBenchmarkSource,
+  type BenchmarkSource,
+} from '@/content/benchmark-sources';
 import { tierLabel } from '@/content/benchmark-tier';
+import models from './models-benchmarks.module.css';
+import bench from './benchmarks-pages.module.css';
 
 /**
  * 单张基准的详情（模型域 §5.6）。
@@ -22,6 +30,14 @@ import { tierLabel } from '@/content/benchmark-tier';
  * - 厂商自报（`self_reported`）单独分组，不进指标表 —— 两种凭据不可比（MODEL-020）。
  * - 区间与样本量缺失就显示 `—`：**不补零、不推断**。
  */
+
+/** 功能小标题（h3，14px/500）。 */
+const SUBHEAD_H3 = 'm-0 text-sm font-medium text-[var(--ink-1)]';
+
+/** 带题签的档案附页：全站同一套配方，见 ArchiveSheet。 */
+function Sheet({ ear, children }: { ear: string; children: React.ReactNode }) {
+  return <ArchiveSheet ear={ear}>{children}</ArchiveSheet>;
+}
 
 function formatDay(value: string | null | undefined): string {
   if (!value) return '—';
@@ -47,26 +63,25 @@ function latestThirdParty(
 
 function OverviewSection({ detail }: { detail: BenchmarkDetail }) {
   return (
-    <section>
-      <h2 className="text-base font-semibold text-gray-900">概述</h2>
-      <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+    <Sheet ear="概述">
+      <dl className={bench.dlGrid + ' m-0'}>
         <div>
-          <dt className="text-gray-500">发布方</dt>
-          <dd className="m-0 text-gray-900">{detail.publisher || '—'}</dd>
+          <dt className={bench.dlLabel}>发布方</dt>
+          <dd className="m-0 text-[var(--ink-1)]">{detail.publisher || '—'}</dd>
         </div>
         <div>
-          <dt className="text-gray-500">方向</dt>
-          <dd className="m-0 text-gray-900">{detail.category || 'general'}</dd>
+          <dt className={bench.dlLabel}>方向</dt>
+          <dd className="m-0 text-[var(--ink-1)]">{categoryName(detail.category)}</dd>
         </div>
         <div>
-          <dt className="text-gray-500">官网</dt>
+          <dt className={bench.dlLabel}>官网</dt>
           <dd className="m-0">
             {detail.homepageUrl ? (
               <a
                 href={detail.homepageUrl}
                 rel="noreferrer noopener"
                 target="_blank"
-                className="text-gray-900 underline-offset-2 hover:underline"
+                className={models.textLink}
               >
                 {detail.homepageUrl}
               </a>
@@ -76,12 +91,12 @@ function OverviewSection({ detail }: { detail: BenchmarkDetail }) {
           </dd>
         </div>
         <div>
-          <dt className="text-gray-500">陈列档位</dt>
-          <dd className="m-0 text-gray-900">{tierLabel[detail.displayTier]}</dd>
+          <dt className={bench.dlLabel}>陈列档位</dt>
+          <dd className="m-0 text-[var(--ink-1)]">{tierLabel[detail.displayTier]}</dd>
         </div>
       </dl>
       {detail.attribution || detail.license ? (
-        <p className="mt-3 text-xs text-gray-500">
+        <p className="m-0 mt-3 text-xs text-[var(--ink-4)]">
           {detail.attribution ? '数据来源：' + detail.attribution : ''}
           {detail.attribution && detail.license ? ' · ' : ''}
           {detail.license ? (
@@ -90,7 +105,7 @@ function OverviewSection({ detail }: { detail: BenchmarkDetail }) {
                 href={detail.licenseUrl}
                 rel="noreferrer noopener"
                 target="_blank"
-                className="underline-offset-2 hover:underline"
+                className={models.textLink}
               >
                 {detail.license}
               </a>
@@ -102,16 +117,15 @@ function OverviewSection({ detail }: { detail: BenchmarkDetail }) {
           )}
         </p>
       ) : null}
-    </section>
+    </Sheet>
   );
 }
 
 function LatestVersionSection({ current }: { current: BenchmarkVersionSummary | undefined }) {
   return (
-    <section>
-      <h2 className="text-base font-semibold text-gray-900">最新版本</h2>
+    <Sheet ear="最新版本">
       {current ? (
-        <p className="mt-2 text-sm text-gray-600">
+        <p className={models.mono + ' m-0 text-sm text-[var(--ink-2)]'}>
           {current.version} · {formatDay(current.asOf)} · 参赛{' '}
           {formatNumber(current.participantCount)} ·{' '}
           {current.coverage === 'full' ? '全量覆盖' : '部分覆盖'}
@@ -122,7 +136,7 @@ function LatestVersionSection({ current }: { current: BenchmarkVersionSummary | 
                 href={current.sourceUrl}
                 rel="noreferrer noopener"
                 target="_blank"
-                className="underline-offset-2 hover:underline"
+                className={models.textLink}
               >
                 原始榜单
               </a>
@@ -130,59 +144,55 @@ function LatestVersionSection({ current }: { current: BenchmarkVersionSummary | 
           ) : null}
         </p>
       ) : (
-        <p className="mt-2 text-sm text-gray-600">还没有第三方版本。</p>
+        <p className="m-0 text-sm text-[var(--ink-2)]">还没有第三方版本。</p>
       )}
-    </section>
+    </Sheet>
   );
 }
 
 function MetricsSection({ metrics }: { metrics: BenchmarkDetail['metrics'] }) {
   return (
-    <section>
-      <h2 className="text-base font-semibold text-gray-900">指标</h2>
+    <Sheet ear="指标">
       {metrics.length === 0 ? (
-        <p className="mt-2 text-sm text-gray-600">这张榜还没有收录分数。</p>
+        <p className="m-0 text-sm text-[var(--ink-2)]">这张榜还没有收录分数。</p>
       ) : (
         metrics.map((metric) => (
-          <div key={metric.key} className="mt-4">
-            <h3 className="text-sm font-medium text-gray-900">
+          <div key={metric.key} className="mt-4 first:mt-0">
+            <h3 className={SUBHEAD_H3}>
               {metric.label}
               {metric.isPrimary ? '（主榜）' : ''}
-              <span className="ml-2 text-xs text-gray-500">{metric.unit}</span>
+              <span className={models.mono + ' ml-2 text-xs font-normal text-[var(--ink-4)]'}>
+                {metric.unit}
+              </span>
             </h3>
             {metric.scores.length === 0 ? (
-              <p className="mt-1 text-sm text-gray-600">还没有收录分数。</p>
+              <p className="m-0 mt-1 text-sm text-[var(--ink-2)]">还没有收录分数。</p>
             ) : (
               <div className="mt-2 overflow-x-auto">
-                <table className="w-full min-w-[32rem] border-collapse text-sm">
+                <table className={models.table + ' min-w-[32rem]'}>
                   <thead>
-                    <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
-                      <th scope="col" className="py-2 pr-3 font-medium">
-                        模型
-                      </th>
-                      <th scope="col" className="py-2 pr-3 font-medium">
+                    <tr>
+                      <th scope="col">模型</th>
+                      <th scope="col" className={models.numCol}>
                         名次
                       </th>
-                      <th scope="col" className="py-2 pr-3 font-medium">
+                      <th scope="col" className={models.numCol}>
                         分数
                       </th>
-                      <th scope="col" className="py-2 pr-3 font-medium">
+                      <th scope="col" className={models.numCol}>
                         区间
                       </th>
-                      <th scope="col" className="py-2 font-medium">
+                      <th scope="col" className={models.numCol}>
                         样本量
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     {metric.scores.map((score) => (
-                      <tr key={score.externalName} className="border-b border-gray-100">
-                        <td className="py-2 pr-3 text-gray-900">
+                      <tr key={score.externalName}>
+                        <td>
                           {score.modelSlug ? (
-                            <Link
-                              to={'/models/' + score.modelSlug}
-                              className="underline-offset-2 hover:underline"
-                            >
+                            <Link to={'/models/' + score.modelSlug} className={models.cellLink}>
                               {score.modelName ?? score.externalName}
                             </Link>
                           ) : (
@@ -190,12 +200,18 @@ function MetricsSection({ metrics }: { metrics: BenchmarkDetail['metrics'] }) {
                             score.externalName
                           )}
                         </td>
-                        <td className="py-2 pr-3 text-gray-600">{formatNumber(score.rank)}</td>
-                        <td className="py-2 pr-3 text-gray-600">{formatNumber(score.rawScore)}</td>
-                        <td className="py-2 pr-3 text-gray-600">
+                        <td className={models.cellNum + ' ' + models.numCol}>
+                          {formatNumber(score.rank)}
+                        </td>
+                        <td className={models.cellNum + ' ' + models.numCol}>
+                          {formatNumber(score.rawScore)}
+                        </td>
+                        <td className={models.cellNum + ' ' + models.numCol}>
                           {formatRange(score.uncertaintyLower, score.uncertaintyUpper)}
                         </td>
-                        <td className="py-2 text-gray-600">{formatNumber(score.sampleSize)}</td>
+                        <td className={models.cellNum + ' ' + models.numCol}>
+                          {formatNumber(score.sampleSize)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -205,7 +221,7 @@ function MetricsSection({ metrics }: { metrics: BenchmarkDetail['metrics'] }) {
           </div>
         ))
       )}
-    </section>
+    </Sheet>
   );
 }
 
@@ -217,18 +233,17 @@ function VersionHistorySection({
   selfReported: BenchmarkVersionSummary[];
 }) {
   return (
-    <section>
-      <h2 className="text-base font-semibold text-gray-900">版本历史</h2>
-      <p className="mt-1 text-xs text-gray-500">
+    <Sheet ear="版本历史">
+      <p className="m-0 text-xs text-[var(--ink-4)]">
         第三方榜单与厂商自报分开列：后者只说明厂商怎么说，不进上面的指标表。
       </p>
-      <h3 className="mt-3 text-sm font-medium text-gray-900">第三方榜单</h3>
+      <h3 className={SUBHEAD_H3 + ' mt-3'}>第三方榜单</h3>
       {thirdParty.length === 0 ? (
-        <p className="mt-1 text-sm text-gray-600">还没有第三方版本。</p>
+        <p className="m-0 mt-1 text-sm text-[var(--ink-2)]">还没有第三方版本。</p>
       ) : (
-        <ul className="mt-1 list-none p-0 text-sm text-gray-600">
+        <ul className={models.rowList + ' m-0 mt-2 list-none p-0'}>
           {thirdParty.map((version) => (
-            <li key={version.version} className="border-b border-gray-100 py-2">
+            <li key={version.version} className={models.mono}>
               {version.version} · {formatDay(version.asOf)} · 参赛{' '}
               {formatNumber(version.participantCount)} ·{' '}
               {version.coverage === 'full' ? '全量' : '部分'}
@@ -236,20 +251,20 @@ function VersionHistorySection({
           ))}
         </ul>
       )}
-      <h3 className="mt-4 text-sm font-medium text-gray-900">厂商自报</h3>
+      <h3 className={SUBHEAD_H3 + ' mt-4'}>厂商自报</h3>
       {selfReported.length === 0 ? (
-        <p className="mt-1 text-sm text-gray-600">没有厂商自报版本。</p>
+        <p className="m-0 mt-1 text-sm text-[var(--ink-2)]">没有厂商自报版本。</p>
       ) : (
-        <ul className="mt-1 list-none p-0 text-sm text-gray-600">
+        <ul className={models.rowList + ' m-0 mt-2 list-none p-0'}>
           {selfReported.map((version) => (
-            <li key={version.version} className="border-b border-gray-100 py-2">
+            <li key={version.version} className={models.mono}>
               {version.version} · {formatDay(version.asOf)} · 参赛{' '}
               {formatNumber(version.participantCount)}
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </Sheet>
   );
 }
 
@@ -262,45 +277,44 @@ function VersionHistorySection({
  */
 function ProvenanceSection({ source }: { source: BenchmarkSource }) {
   return (
-    <section>
-      <h2 className="text-base font-semibold text-gray-900">口径与来源</h2>
-      <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+    <Sheet ear="口径与来源">
+      <dl className={bench.dlGrid + ' m-0'}>
         <div>
-          <dt className="text-gray-500">能力象限</dt>
-          {/* 与来源页同一写法：直接列站内分类键，不做第二次翻译。 */}
-          <dd className="m-0 text-gray-900">{source.categories.join(' · ')}</dd>
+          <dt className={bench.dlLabel}>能力象限</dt>
+          {/* 与来源页同一写法：列对外名称，不列站内分类键。 */}
+          <dd className="m-0 text-[var(--ink-1)]">{categoryNames(source.categories)}</dd>
         </div>
         <div>
-          <dt className="text-gray-500">防污染机制</dt>
-          <dd className="m-0 text-gray-900">{source.contamination}</dd>
+          <dt className={bench.dlLabel}>防污染机制</dt>
+          <dd className="m-0 text-[var(--ink-1)]">{source.contamination}</dd>
         </div>
         <div>
-          <dt className="text-gray-500">执行环境（Harness）</dt>
-          <dd className="m-0 text-gray-900">{source.harness}</dd>
+          <dt className={bench.dlLabel}>执行环境（Harness）</dt>
+          <dd className="m-0 text-[var(--ink-1)]">{source.harness}</dd>
         </div>
         <div>
-          <dt className="text-gray-500">核心指标与效费比</dt>
-          <dd className="m-0 text-gray-900">{source.metricCost}</dd>
+          <dt className={bench.dlLabel}>核心指标与效费比</dt>
+          <dd className="m-0 text-[var(--ink-1)]">{source.metricCost}</dd>
         </div>
         <div>
-          <dt className="text-gray-500">更新频率与维护方</dt>
-          <dd className="m-0 text-gray-900">{source.cadence}</dd>
+          <dt className={bench.dlLabel}>更新频率与维护方</dt>
+          <dd className="m-0 text-[var(--ink-1)]">{source.cadence}</dd>
         </div>
         <div>
-          <dt className="text-gray-500">来源链接</dt>
+          <dt className={bench.dlLabel}>来源链接</dt>
           <dd className="m-0">
             <a
               href={source.url}
               rel="noreferrer noopener"
               target="_blank"
-              className="text-gray-900 underline-offset-2 hover:underline"
+              className={models.textLink}
             >
               {source.url}
             </a>
           </dd>
         </div>
       </dl>
-    </section>
+    </Sheet>
   );
 }
 
@@ -309,54 +323,52 @@ function ProvenanceSection({ source }: { source: BenchmarkSource }) {
  */
 function CiteNotice({ detail }: { detail: BenchmarkDetail }) {
   return (
-    <section>
-      <h2 className="text-base font-semibold text-gray-900">本站不收录这张榜的分数</h2>
-      <p className="mt-2 text-sm text-gray-600">
+    <Sheet ear="本站不收录这张榜的分数">
+      <p className="m-0 text-sm text-[var(--ink-2)]">
         这张榜的源方要么不允许把分数结构化再发布，要么各家提交口径不统一。所以站内只做引用，
         不做分数陈列 —— 想比较请到官方榜单去看。
       </p>
       {detail.homepageUrl ? (
-        <p className="mt-2 text-sm text-gray-600">
+        <p className="m-0 mt-2 text-sm text-[var(--ink-2)]">
           官方榜单：
           <a
             href={detail.homepageUrl}
             rel="noreferrer noopener"
             target="_blank"
-            className="text-gray-900 underline-offset-2 hover:underline"
+            className={models.textLink}
           >
             {detail.homepageUrl}
           </a>
         </p>
       ) : null}
       {detail.attribution ? (
-        <p className="mt-2 text-xs text-gray-500">引用要求署名：{detail.attribution}</p>
+        <p className="m-0 mt-2 text-xs text-[var(--ink-4)]">引用要求署名：{detail.attribution}</p>
       ) : null}
-    </section>
+    </Sheet>
   );
 }
 
 /** `link` 档：连版本与指标都不给 —— 这张榜我们没有可陈述的口径，只留出处。 */
 function LinkOnlyNotice({ detail }: { detail: BenchmarkDetail }) {
   return (
-    <section>
-      <h2 className="text-base font-semibold text-gray-900">站内只登记出处</h2>
-      <p className="mt-2 text-sm text-gray-600">
+    <Sheet ear="站内只登记出处">
+      <p className="m-0 text-sm text-[var(--ink-2)]">
         这张榜没有可对外发布的机器可读榜单，站内只登记名称与出处，不陈列版本与分数。
       </p>
       {detail.homepageUrl ? (
-        <p className="mt-2 text-sm text-gray-600">
+        <p className="m-0 mt-2 text-sm text-[var(--ink-2)]">
           官方页面：
           <a
             href={detail.homepageUrl}
             rel="noreferrer noopener"
             target="_blank"
-            className="text-gray-900 underline-offset-2 hover:underline"
+            className={models.textLink}
           >
             {detail.homepageUrl}
           </a>
         </p>
       ) : null}
-    </section>
+    </Sheet>
   );
 }
 
@@ -407,7 +419,11 @@ export function BenchmarkDetailPage() {
           <EmptyState
             title="这张基准不存在或已下架"
             description="它可能被改名或从目录里移除。"
-            action={<Link to="/benchmarks">回基准目录</Link>}
+            action={
+              <Link to="/benchmarks" className={models.textLink}>
+                回基准目录
+              </Link>
+            }
           />
         </div>
       </Page>
@@ -420,8 +436,11 @@ export function BenchmarkDetailPage() {
   const provenance = findBenchmarkSource(slug);
 
   return (
-    <Page title={detail.name} description={detail.description ?? undefined}>
-      <div className="mt-6 flex flex-col gap-8">
+    <Page
+      title={<span className={models.serifTitle}>{detail.name}</span>}
+      description={detail.description ?? undefined}
+    >
+      <div className="mt-6">
         <OverviewSection detail={detail} />
 
         {detail.displayTier === 'table' ? (
@@ -437,8 +456,8 @@ export function BenchmarkDetailPage() {
           <LinkOnlyNotice detail={detail} />
         )}
 
-        <p className="m-0 text-sm">
-          <Link to="/benchmarks" className="underline-offset-2 hover:underline">
+        <p className="m-0 mt-6 text-sm">
+          <Link to="/benchmarks" className={models.textLink}>
             回基准目录
           </Link>
         </p>

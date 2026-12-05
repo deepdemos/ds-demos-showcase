@@ -1,0 +1,297 @@
+/* ==========================================================================
+   作品库的三种摆放方式：架上（文件夹网格，含 M-04「归档」）/ 索引卡（目录柜）/ 目录（清单行）
+   同一批作品只换摆法；索引卡与目录都是纸页语言，不另起一套材质。
+   ========================================================================== */
+
+.results {
+  position: relative;
+  min-width: 0;
+}
+
+/* ---------- 架上：3 列磨砂文件夹网格（原 DemosPage.module.css 的 .grid） ---------- */
+.grid,
+.gridLeaving {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px 20px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 640px) {
+  .grid,
+  .gridLeaving {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px 24px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .grid,
+  .gridLeaving {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 36px 28px;
+  }
+}
+
+/* M-04 归档：筛选 / 翻页 / 搜索后，新卡自下升起；错峰 30ms，最多 8 张（再往后只会显得卡顿） */
+.grid > li,
+.indexDrawer > li {
+  animation: demo-file-in var(--dur-enter) var(--ease-enter) both;
+  animation-delay: calc(min(var(--enter-i, 0), 8) * 30ms);
+}
+
+@keyframes demo-file-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+}
+
+/* 换掉的那一批：盖在新内容上原地下沉淡出，不占布局 */
+.gridLeaving {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  pointer-events: none;
+  animation: demo-file-out var(--dur-base) var(--ease-in) both;
+}
+
+.gridLeaving > li {
+  animation: none;
+}
+
+@keyframes demo-file-out {
+  to {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+}
+
+/* 分类名前面的色带圆点与文字对齐（索引卡题签、目录行共用） */
+.bandCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- 索引卡：图书馆目录柜。卡与卡之间是抽屉隔板（1px 的缝），不是网格间距 ---------- */
+.indexDrawer {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 1px;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 1px solid var(--pp-line);
+  border-radius: var(--r-lg);
+  background: var(--line-2);
+  box-shadow: var(--shadow-paper);
+  overflow: hidden;
+  list-style: none;
+}
+
+.indexCard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  height: 100%;
+  min-height: 112px;
+  padding: 10px 12px 12px;
+  background: var(--paper);
+  color: var(--ink-1);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.indexCard:hover {
+  background: var(--cream-1);
+}
+
+.indexCard:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+}
+
+/* 每张只露耳签：编号 · 分类 */
+.indexCardEar {
+  display: block;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.indexCardTitle {
+  display: -webkit-box;
+  overflow: hidden;
+  font-family: var(--font-serif);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+  color: var(--ink-1);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.indexCardMeta {
+  display: block;
+  margin-top: auto;
+  overflow: hidden;
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 目录：单列紧凑清单 ---------- */
+.catalogWrap {
+  margin-top: 14px;
+  overflow-x: auto;
+}
+
+.catalog {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.catalog th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--paper-line-strong);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--ink-4);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.catalog td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-1);
+  color: var(--ink-2);
+  vertical-align: top;
+}
+
+/* 作者 / 分类 / 日期占各自的内容宽，不让长题名把它们挤到折行 */
+.catalog [data-secondary] {
+  white-space: nowrap;
+}
+
+.catalog tbody tr {
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.catalog tbody tr:hover,
+.catalog tbody tr:focus-within {
+  background: var(--cream-1);
+}
+
+.catalogTitle {
+  font-family: var(--font-serif);
+  font-size: var(--fs-read);
+  color: var(--ink-1);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.catalogTitle:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- 视图切换器：与工具条里的形态胶囊同一种分段样式 ---------- */
+.viewSwitcher {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 3px 4px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.viewSwitcher .viewBtn {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: none;
+  transform: none;
+}
+
+.viewSwitcher .viewBtn:hover:not(:disabled) {
+  background: rgba(28, 26, 23, 0.055);
+  color: var(--ink-1);
+  text-decoration: none;
+}
+
+.viewSwitcher .viewBtn[aria-pressed='true'],
+.viewSwitcher .viewBtn[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--pill-ink);
+  color: var(--ink-inverse);
+  text-decoration: none;
+}
+
+/* ---------- 窄屏：目录只留编号 / 题名 / 评分三列，排成两行 ---------- */
+@media (max-width: 720px) {
+  .indexDrawer {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+
+  .catalog thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .catalog tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line-1);
+  }
+
+  .catalog td {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .catalog td[data-secondary] {
+    display: none;
+  }
+
+  /* 题名最多两行：清单要能一眼扫下去 */
+  .catalog td:nth-child(2) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}

@@ -3,7 +3,11 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
 import { BenchmarkSourcesPage } from './BenchmarkSourcesPage';
-import { benchmarkSources } from '@/content/benchmark-sources';
+import {
+  benchmarkSources,
+  categoryNames,
+  groupSourcesByCategory,
+} from '@/content/benchmark-sources';
 
 function renderPage() {
   return render(
@@ -77,5 +81,18 @@ describe('BenchmarkSourcesPage', () => {
     for (const source of benchmarkSources.sources) {
       expect(screen.getByRole('link', { name: source.name })).toBeInTheDocument();
     }
+  });
+  it('每个象限一张附页，耳签写张数；能力象限列对外名称', () => {
+    renderPage();
+
+    const groups = groupSourcesByCategory(benchmarkSources.sources);
+    const first = groups[0];
+    const sheet = screen.getByRole('region', { name: new RegExp(first.label) });
+    expect(sheet).toHaveTextContent(`${first.items.length} 张`);
+
+    const source = benchmarkSources.sources.find((item) => item.categories.length > 0);
+    expect(source, '内容里至少有一张带分类的榜').toBeDefined();
+    expect(screen.getByText(categoryNames(source!.categories))).toBeInTheDocument();
+    expect(screen.queryByText(source!.categories.join(' · '))).toBeNull();
   });
 });

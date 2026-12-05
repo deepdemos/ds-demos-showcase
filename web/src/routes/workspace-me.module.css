@@ -1,0 +1,455 @@
+/* ==========================================================================
+   个人区专属配方（me-admin 批次：通知列表与档案夹卡片）
+   共享配方在 workspace-pages.module.css；本文件只放个人区专属外观。
+   颜色/底/边/字体只取令牌；间距/布局/定位用 Tailwind 工具类，module 不写 margin。
+   ========================================================================== */
+
+/* ---------- 通知列表：便签 ----------
+   没读过的便签微微翘起——带一点倾角和投影，奇偶交替着倒向两边；
+   标为已读的那一刻压平成一张纸。青绿圆点只给未读（青绿只给当前、在线与未读）。 */
+
+.noticeItem {
+  padding: var(--sp-4);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  transform: rotate(0deg);
+  transition:
+    transform var(--dur-move) var(--ease-spring),
+    box-shadow var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out);
+}
+
+.noticeItemUnread {
+  border-color: var(--paper-line-strong);
+  background: linear-gradient(180deg, var(--pp-hi) 0%, var(--cream-1) 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 253, 247, 0.9),
+    var(--shadow-paper);
+  transform: rotate(-0.6deg);
+}
+
+.noticeList > .noticeItemUnread:nth-child(even) {
+  transform: rotate(0.5deg);
+}
+
+.noticeDot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+
+.noticeTitle {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--ink-1);
+}
+
+.noticeMeta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-4);
+}
+
+/* ---------- 新建收藏夹：轻量单行输入条 ---------- */
+
+.createBar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 520px;
+}
+
+.createInputWrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.createInput {
+  height: 36px;
+  border-color: var(--line-1);
+  background-color: rgba(255, 255, 255, 0.82);
+}
+
+/* ---------- 收藏夹网格与「一夹多页」磨砂 PP 档案袋（方案 A） ----------
+   层次：背扇内页纸（0–3 张，悬停散开抬起）→ 贴地柔影 → 半透明磨砂 PP 前袋（SVG 一体轮廓）。 */
+
+.folderGrid {
+  /* 仓库没有 preflight：清掉 UA 的列表样式与 margin-block，上边距由页面 mt-* 负责 */
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px 20px;
+}
+
+@media (min-width: 640px) {
+  .folderGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 36px 24px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .folderGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 42px 28px;
+  }
+}
+
+.collectionCard {
+  display: block;
+  min-width: 0;
+  color: var(--ink-1);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.collectionCard:focus-visible {
+  outline-offset: 8px;
+  border-radius: 8px;
+}
+
+.collectionStage {
+  position: relative;
+  display: block;
+  aspect-ratio: 372 / 300;
+}
+
+/* 内页：上沿探出夹口约 25–30px，扇面重心偏耳签右侧，避免在耳签背后露出杂边 */
+.collectionFans {
+  position: absolute;
+  left: 12%;
+  right: 7%;
+  top: 4.5%;
+  height: 78%;
+  z-index: 1;
+  display: block;
+}
+
+.collectionFan {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: 10px;
+  background-color: var(--paper);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    var(--shadow-paper);
+  transform-origin: 50% 94%;
+  /* M-09 翻页：比开合再慢一点，像纸被拨开 */
+  transition:
+    transform var(--dur-fan) var(--ease-spring),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+/* 铺了真封面的内页：图片铺满整张纸，纸条让位——封面自己会说话 */
+.fanCover > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.fanCover::before {
+  display: none;
+}
+
+/* 顶部标本色带：探出夹口的那一段纸边清晰可读，被磨砂前袋盖住的部分柔和透色 */
+.collectionFan::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 9px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--fan-stripe, rgba(146, 128, 98, 0.24));
+  pointer-events: none;
+}
+
+.collectionFan::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 252, 246, 0.14) 0%, rgba(255, 250, 240, 0) 100%);
+  pointer-events: none;
+}
+
+/* 三组低饱和标本纸底纹：收藏夹没有真封面时的兜底，按内页位置取，不按收藏夹 id 取。
+   色相取分类色带的三个维度色（tokens.css 的 --band-*）——全站色相只有这一套；
+   青绿留给「当前 / 在线 / 焦点」，不拿来铺装饰纸 */
+.fanTone0 {
+  --fan-hue: var(--band-genre);
+  --fan-glow-x: 72%;
+}
+
+.fanTone1 {
+  --fan-hue: var(--band-technique);
+  --fan-glow-x: 28%;
+}
+
+.fanTone2 {
+  --fan-hue: var(--band-subject);
+  --fan-glow-x: 56%;
+}
+
+.fanTone0,
+.fanTone1,
+.fanTone2 {
+  --fan-stripe: color-mix(in srgb, var(--fan-hue) 34%, transparent);
+  background-image:
+    radial-gradient(
+      circle at var(--fan-glow-x) 46%,
+      color-mix(in srgb, var(--fan-hue) 26%, transparent) 0%,
+      transparent 62%
+    ),
+    linear-gradient(to right, rgba(146, 128, 98, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(146, 128, 98, 0.055) 1px, transparent 1px),
+    linear-gradient(
+      160deg,
+      #ffffff 0%,
+      color-mix(in srgb, var(--fan-hue) 9%, #ffffff) 56%,
+      color-mix(in srgb, var(--fan-hue) 18%, #ffffff) 100%
+    );
+  background-size:
+    100% 100%,
+    22px 22px,
+    22px 22px,
+    100% 100%;
+}
+
+.fan1 {
+  transform: rotate(-6deg) translate(-4px, 12px) scale(0.9);
+}
+
+.fan2 {
+  transform: translateY(12px) scale(0.92);
+}
+
+.fan3 {
+  transform: rotate(6deg) translate(4px, 12px) scale(0.9);
+}
+
+/* 贴地阴影独立放在前袋后方，避免在父容器上设 filter 截断 backdrop-filter 采样 */
+.collectionShadow {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  bottom: 0;
+  z-index: 1;
+  height: 70%;
+  border-radius: 17px;
+  box-shadow:
+    0 1px 2px rgba(84, 66, 40, 0.1),
+    0 12px 22px -4px rgba(84, 66, 40, 0.18);
+  pointer-events: none;
+}
+
+.collectionFolderWrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: block;
+  height: 86%;
+}
+
+.collectionFolder {
+  position: absolute;
+  inset: 0;
+  -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.22);
+  backdrop-filter: blur(var(--frost-blur)) saturate(1.22);
+}
+
+/* 前袋半透明磨砂：静止时就能透过前袋看到内页色块；下沿更实，保障夹名可读 */
+.collectionFolder :global(.fmat) {
+  background: linear-gradient(
+    160deg,
+    rgba(254, 253, 249, 0.44) 0%,
+    rgba(245, 241, 231, 0.24) 52%,
+    rgba(236, 229, 214, 0.66) 100%
+  );
+}
+
+.collectionFolder :global(.fmat)::before {
+  opacity: 0.45;
+}
+
+/* 下沿加厚磨砂垫底：上半部保留半透显出扇形内页，下半部托实让夹名与说明完全清晰、不与深色封面对撞 */
+.collectionFolder::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  height: 54%;
+  background: linear-gradient(
+    180deg,
+    rgba(246, 242, 232, 0) 0%,
+    rgba(246, 242, 232, 0.88) 26%,
+    rgba(240, 234, 220, 0.96) 58%,
+    rgba(235, 228, 212, 0.99) 100%
+  );
+  pointer-events: none;
+}
+
+/* 耳签是背板实心部分，与下方前袋无接缝；宽高跟随 FolderShell 计算出的 --tab-* */
+.collectionTabMat {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--tab-w, 42%);
+  height: var(--tab-h, 30px);
+  background: linear-gradient(180deg, var(--pp-hi) 0%, var(--pp-face) 100%);
+}
+
+/* 空夹：没有内页时露出一道内凹夹口与受光切边 */
+.collectionMouth {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: calc(var(--tab-h, 30px) + 6px);
+  height: 30px;
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(
+    180deg,
+    rgba(120, 98, 66, 0.18) 0%,
+    rgba(120, 98, 66, 0.05) 60%,
+    rgba(120, 98, 66, 0.14) 100%
+  );
+  box-shadow: inset 0 2px 5px rgba(84, 66, 40, 0.16);
+}
+
+.collectionMouth::after {
+  content: '';
+  position: absolute;
+  left: -12px;
+  right: -12px;
+  top: 100%;
+  height: 1px;
+  background: rgba(255, 253, 247, 0.72);
+  box-shadow: 0 -3px 6px -2px rgba(84, 66, 40, 0.12);
+}
+
+.collectionFront {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 10%;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.collectionNameRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.collectionName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-serif);
+  font-size: clamp(20px, 1.6vw, 24px);
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  line-height: 1.25;
+  color: var(--ink-1);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+.collectionDefaultTag {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--cream-edge);
+  border-radius: var(--r-pill);
+  background: rgba(255, 253, 248, 0.94);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.collectionDesc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-caption);
+  color: var(--ink-2);
+}
+
+.collectionFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.collectionVis {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-caption);
+  color: var(--ink-3);
+}
+
+.collectionVisDot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--ink-4);
+}
+
+.collectionVisPublic .collectionVisDot {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+
+.collectionCount {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  color: var(--ink-4);
+}
+
+/* 悬停：内页从夹口散开抬起，档案袋本身稳住不动 */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .collectionCard:hover .fan1 {
+    transform: rotate(-12deg) translate(-22px, -28px) scale(0.9);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      var(--shadow-paper-lift);
+  }
+
+  .collectionCard:hover .fan2 {
+    transform: translateY(-34px) scale(0.95);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      var(--shadow-paper-lift);
+  }
+
+  .collectionCard:hover .fan3 {
+    transform: rotate(12deg) translate(22px, -28px) scale(0.9);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      var(--shadow-paper-lift);
+  }
+}

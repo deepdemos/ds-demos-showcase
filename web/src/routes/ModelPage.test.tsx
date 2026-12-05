@@ -7,7 +7,9 @@ import { ModelPage } from './ModelPage';
 
 const getModel = vi.hoisted(() => vi.fn());
 
-const auth = vi.hoisted(() => ({ me: null as { role: string } | null }));
+const auth = vi.hoisted(() => ({
+  me: null as { role: string; permissions: string[] } | null,
+}));
 
 vi.mock('@/features/auth/AuthContext', () => ({
   useAuth: () => ({ me: auth.me, isLoading: false }),
@@ -220,15 +222,15 @@ describe('模型页', () => {
 
     await waitFor(() => expect(screen.getByText(/这个模型已下架/)).toBeInTheDocument());
     expect(screen.getByText(/不能再被声明/)).toBeInTheDocument();
-    // 抬头那行也换成「已下架」，别只说「已弃用」——后者读起来像「不推荐」而不是「下架」。
-    expect(screen.getByText(/· 已下架/)).toBeInTheDocument();
+    // 抬头状态徽章也换成「已下架」，别只说「已弃用」——后者读起来像「不推荐」而不是「下架」。
+    expect(screen.getByText('已下架')).toBeInTheDocument();
     expect(screen.queryByText(/已合并到/)).toBeNull();
   });
 
   // 档案为空时原本文案是「管理员可以从导入页补录」：管理员读了还得手敲地址，
   // 普通用户读到的是一句他自己无从来执行的指示（issue #374）。
   it('档案为空时，管理员拿到带模型名的导入页链接', async () => {
-    auth.me = { role: 'admin' };
+    auth.me = { role: 'admin', permissions: ['model.import'] };
     getModel.mockResolvedValue({ status: 200, data: profile({ specs: null }) });
     renderPage();
 
@@ -247,5 +249,75 @@ describe('模型页', () => {
     await waitFor(() => expect(screen.getByText(/等它被收录/)).toBeInTheDocument());
     expect(screen.queryByRole('link', { name: '导入页' })).toBeNull();
     expect(screen.queryByText(/管理员可以从导入页补录/)).toBeNull();
+  });
+
+  it('模型状态是徽章，文案与管理端列表出自同一张表', async () => {
+    getModel.mockResolvedValue({
+      status: 200,
+      data: profile({
+        model: { ...profile().model, status: 'deprecated', mergedIntoSlug: 'deepseek-chat-v2' },
+      }),
+    });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('DeepSeek Chat')).toBeInTheDocument());
+    const badge = screen.getByText('已退役');
+    expect(badge.className).toMatch(/badge/);
+    // 本地那份 statusLabel 已删：「已弃用」「未核验」这两种写法不再出现
+    expect(screen.queryByText(/已弃用|未核验/)).toBeNull();
+  });
+
+  /** 一条第三方基准分数：让「第三方基准」那张表真的画出来。 */
+  const HUMANEVAL_SCORE = {
+    benchmarkSlug: 'humaneval',
+    benchmarkName: 'HumanEval',
+    version: 'v1',
+    metricKey: 'pass@1',
+    metricLabel: 'Pass@1',
+    rawScore: 84.1,
+    unit: '%',
+    rank: 1,
+    participantCount: 10,
+  };
+
+  it('档案、站内表现、第三方基准各是一张带耳签的附页', async () => {
+    getModel.mockResolvedValue({
+      status: 200,
+      data: profile({ benchmarks: [HUMANEVAL_SCORE] }),
+    });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('DeepSeek Chat')).toBeInTheDocument());
+    for (const ear of ['标本卡', '站内表现', '第三方基准']) {
+      expect(screen.getByRole('region', { name: ear })).toBeInTheDocument();
+    }
+  });
+
+  it('两张数据表都包在横向滚动容器里：窄屏不撑破纸页', async () => {
+    getModel.mockResolvedValue({
+      status: 200,
+      data: profile({ benchmarks: [HUMANEVAL_SCORE] }),
+    });
+    renderPage();
+
+    // 第一张是档案的属性表（两列，不需要滚）；后两张是来源分布与第三方基准
+    await waitFor(() => expect(screen.getAllByRole('table')).toHaveLength(3));
+    for (const table of screen.getAllByRole('table').slice(1)) {
+      expect(table.parentElement?.className, table.className).toMatch(/overflow-x-auto/);
+      expect(table.className).toMatch(/min-w-\[32rem\]/);
+    }
+  });
+  // 前端只按权限键判，不按角色字符串猜（IA §7.2）：以后把 model.import 给别的角色，这里不用改。
+  it('导入页链接跟着权限键走：角色是 admin 但没有权限键就看不到，反之看得到', async () => {
+    auth.me = { role: 'admin', permissions: [] };
+    getModel.mockResolvedValue({ status: 200, data: profile({ specs: null }) });
+    const first = renderPage();
+    await waitFor(() => expect(screen.getByText(/等它被收录/)).toBeInTheDocument());
+    expect(screen.queryByRole('link', { name: '导入页' })).toBeNull();
+    first.unmount();
+
+    auth.me = { role: 'model-curator', permissions: ['model.import'] };
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('link', { name: '导入页' })).toBeInTheDocument());
   });
 });

@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { findBenchmarkSource } from '@/content/benchmark-sources';
+import { categoryNames, findBenchmarkSource } from '@/content/benchmark-sources';
 import { BenchmarkDetailPage } from './BenchmarkDetailPage';
 
 const getBenchmark = vi.hoisted(() => vi.fn());
@@ -168,7 +168,9 @@ describe('BenchmarkDetailPage', () => {
     }
 
     // 取值与内容文件逐字一致：测试不另抄一份口径文案，改 JSON 不用改用例。
-    expect(within(block).getByText(source.categories.join(' · '))).toBeInTheDocument();
+    // 能力象限列的是对外名称，不是站内分类键（general · math 这种键读者看不懂）。
+    expect(within(block).getByText(categoryNames(source.categories))).toBeInTheDocument();
+    expect(within(block).queryByText(source.categories.join(' · '))).toBeNull();
     expect(within(block).getByText(source.contamination)).toBeInTheDocument();
     expect(within(block).getByText(source.harness)).toBeInTheDocument();
     expect(within(block).getByText(source.metricCost)).toBeInTheDocument();
