@@ -1,5 +1,6 @@
 import { AdminAppealsPage } from '@/routes/AdminAppealsPage';
 import { AdminFeaturedPage } from '@/routes/AdminFeaturedPage';
+import { AdminSettingsPage } from '@/routes/AdminSettingsPage';
 import { BenchmarkDetailPage } from '@/routes/BenchmarkDetailPage';
 import { BenchmarkLeaderboardsPage } from '@/routes/BenchmarkLeaderboardsPage';
 import { BenchmarkOverviewPage } from '@/routes/BenchmarkOverviewPage';
@@ -26,6 +27,7 @@ import { MyDemosPage } from '@/routes/MyDemosPage';
 import { NotFoundPage } from '@/routes/NotFoundPage';
 import { NotificationsPage } from '@/routes/NotificationsPage';
 import { PasswordResetPage } from '@/routes/PasswordResetPage';
+import { PreferencesPage } from '@/routes/PreferencesPage';
 import { ProposalDetailPage } from '@/routes/ProposalDetailPage';
 import { ProposalsPage } from '@/routes/ProposalsPage';
 import { RankingsPage } from '@/routes/RankingsPage';
@@ -69,6 +71,7 @@ export const routeElements: RouteElementMap = {
   'my-demos': <MyDemosPage />,
   history: <HistoryPage />,
   settings: <SettingsPage />,
+  'settings-preferences': <PreferencesPage />,
   login: <LoginPage />,
   register: <RegisterPage />,
   'verify-email': <VerifyEmailPage />,
@@ -80,5 +83,7 @@ export const routeElements: RouteElementMap = {
   'admin-appeals': <AdminAppealsPage />,
   'admin-models': <AdminModelsPage />,
   'admin-featured': <AdminFeaturedPage />,
+  'admin-settings': <AdminSettingsPage />,
+  'admin-setting-detail': <AdminSettingsPage />,
   'not-found': <NotFoundPage />,
 } satisfies RouteElementMap;
