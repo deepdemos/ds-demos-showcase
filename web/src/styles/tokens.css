@@ -1,0 +1,202 @@
+/* ==========================================================================
+   DeepDemos 展示 · 设计令牌（米白磨砂 PP 档案室）
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---------- 画布 ---------- */
+  --canvas: #fdfdfb;
+  --canvas-paper: #faf8f4;
+  --canvas-gallery: #faf8f4;
+  --canvas-sunken: #f3f0ea;
+  --surface: #ffffff;
+  --surface-veil: rgba(255, 254, 250, 0.82);
+
+  /* ---------- 墨色（文字） ---------- */
+  --ink-1: #1c1a17;
+  --ink-2: #3b3733;
+  --ink-3: #5a544c;
+  --ink-4: #6d665c;
+  --ink-5: #8f887d;
+  --ink-inverse: #fbf8f2;
+
+  /* ---------- 线 ---------- */
+  --line-1: rgba(60, 50, 36, 0.1);
+  --line-2: rgba(60, 50, 36, 0.18);
+  --line-3: rgba(60, 50, 36, 0.3);
+  --line-strong: rgba(40, 34, 26, 0.62);
+
+  /* ---------- 米白半透明文件夹（PP 磨砂） ---------- */
+  --cream-0: #fffdf8;
+  --cream-1: #f9f4ea;
+  --cream-2: #f4ecdf;
+  --cream-3: #eae0cc;
+  --cream-4: #dad0b8;
+  --cream-edge: rgba(150, 128, 92, 0.32);
+  --cream-glass: rgba(247, 241, 229, 0.58);
+  --frost-veil: rgba(249, 244, 234, 0.5);
+
+  /* ---------- 磨砂 PP：面、边与磨砂层 ----------
+     单层接近乳白，下沿只深半步；叠层再用 --pp-depth 往下压。
+     参考图里受光的平面约 #EEE7D5–#F0EADC（暖度 R−B 约 20–25），叠层暗部约 #CDC2B4。
+     白色只给受光边的亮线和切边，不铺在面上——面上的白会把 PP 冲成卡纸 */
+  --pp-hi: #fdfaf3; /* 受光面上沿 */
+  --pp-face: #f3ecdb; /* 平面受光 */
+  --pp-lo: #e9dfc9; /* 背光下沿，比面深半步 */
+  --pp-depth: #cfc1a6; /* 叠层里的暗部 */
+  --pp-cut: rgba(255, 251, 242, 0.5); /* 切边：薄片的断口，比面亮、比亮线淡 */
+  --pp-edge: rgba(255, 253, 247, 0.96); /* 受光边的窄亮线，只画在左上 */
+  --pp-line: rgba(146, 118, 76, 0.42); /* 背光边的低对比边线，与 --paper-line-strong 同值 */
+  --frost-blur: 2.5px; /* 磨砂只柔化细节，结构要留得住 */
+  --frost-tint: rgba(243, 233, 213, 0.26); /* 磨砂层的着色（中段），淡到颜色透得过来 */
+
+  /* ---------- 强调与语义 ---------- */
+  --accent: #d1402a;
+  --accent-hover: #c23a25;
+  --accent-soft: rgba(209, 64, 42, 0.1);
+  --signal: #1f8a83;
+  --signal-ink: #177f78;
+  --signal-soft: rgba(31, 138, 131, 0.11);
+  --pill-ink: #1b1a18;
+  /* 评分星的暖金：只给评分用，不当警示色（警示走 --warn） */
+  --rating: #c9811a;
+  --rating-strong: #b87314;
+  /* 分类色带：每个分类维度一个固定色相，像书脊标签一样有功能——筛选圆点、素封面色带、
+     耳签竖条共用。只用于非文字的短线与小色块，不铺底、不当文字色。
+     青绿不参与分类编码（它只表示「当前 / 在线」）；开放式维度（题材）取值不限，用灰 */
+  --band-genre: #d16c42; /* 形态：赭 */
+  --band-technique: #587298; /* 技术：靛 */
+  --band-subject: #8f887d; /* 题材：灰 */
+  --success: #3f7059;
+  --success-soft: #edf4f0;
+  --warn: #8a621a;
+  --warn-soft: #f8f1e3;
+  --danger: #b2382a;
+  --danger-soft: #fbebe8;
+  --info: #1b6f6a;
+  --info-soft: #e7f2f1;
+
+  /* ---------- 字体 ---------- */
+  --font-serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'Source Han Serif SC', 'SimSun', serif;
+  --font-display: 'Cormorant Garamond', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC',
+    sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Consolas, ui-monospace, monospace;
+
+  /* ---------- 字号阶梯 ---------- */
+  --fs-micro: 12px;
+  --fs-caption: 12px;
+  --fs-small: 13px;
+  --fs-body: 14px;
+  --fs-read: 16px;
+  --fs-h3: 18px;
+  --fs-h2: 22px;
+  --fs-h1: 32px;
+  --fs-display: clamp(40px, 4.6vw, 64px);
+  --fs-hero: clamp(44px, 4.5vw, 66px);
+  --fs-hero-en: clamp(28px, 3vw, 43px);
+  --fs-card-title: clamp(16px, 1.5vw, 20px);
+
+  --lh-tight: 1.15;
+  --lh-snug: 1.35;
+  --lh-body: 1.6;
+  --lh-read: 1.8;
+
+  /* ---------- 间距 ---------- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+  --sp-8: 64px;
+  --sp-9: 96px;
+
+  /* ---------- 圆角 ---------- */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-pill: 999px;
+
+  /* ---------- 阴影（暖调，不发黑） ---------- */
+  --shadow-pill: 0 1px 2px rgba(62, 50, 34, 0.05), 0 10px 28px -12px rgba(62, 50, 34, 0.14);
+  --shadow-card: 0 1px 2px rgba(62, 50, 34, 0.05), 0 14px 34px -16px rgba(62, 50, 34, 0.16);
+  --shadow-lift: 0 2px 4px rgba(62, 50, 34, 0.05), 0 26px 52px -20px rgba(62, 50, 34, 0.26);
+  --shadow-pop: 0 2px 6px rgba(40, 32, 20, 0.06), 0 28px 64px -22px rgba(40, 32, 20, 0.32);
+  --shadow-dialog: 0 0 0 1px rgba(150, 128, 92, 0.28), 0 40px 90px -24px rgba(45, 36, 22, 0.34);
+  --shadow-folder: 0 1px 1px rgba(84, 66, 40, 0.06), 0 16px 36px -14px rgba(84, 66, 40, 0.2);
+  --shadow-stack: 0 2px 3px rgba(84, 66, 40, 0.07), 0 34px 64px -26px rgba(84, 66, 40, 0.3);
+  --shadow-flap: 0 1px 2px rgba(84, 66, 40, 0.06), 0 20px 44px -18px rgba(84, 66, 40, 0.24);
+  --shadow-card-hover: 0 4px 8px rgba(84, 66, 40, 0.06), 0 34px 52px -20px rgba(84, 66, 40, 0.28);
+  --shadow-pin: 0 4px 12px rgba(45, 36, 22, 0.24), inset 0 2px 4px rgba(255, 255, 255, 0.5);
+
+  /* ---------- 纸与投影 ----------
+     白纸放在近白的桌面上，纯白的边是看不见的：纸边用一道暖灰细线，纸下用贴地的短投影。
+     投影说明物件在哪里——接触桌面的地方最实，越远越淡；大面积暖黄投影会让整页发旧 */
+  --paper: #fffdf9;
+  --paper-line: rgba(150, 128, 92, 0.3);
+  --paper-line-strong: rgba(146, 118, 76, 0.42);
+  --shadow-paper: 0 2px 5px rgba(84, 66, 40, 0.12), 0 12px 22px -12px rgba(84, 66, 40, 0.38);
+  --shadow-paper-lift: 0 3px 6px rgba(84, 66, 40, 0.1), 0 22px 36px -16px rgba(84, 66, 40, 0.42);
+
+  /* ---------- 动效 ---------- */
+  --dur-instant: 90ms;
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-enter: 300ms;
+  --dur-move: 520ms;
+  --dur-open: 480ms;
+  /* M-02 翻开 / M-03 摊开：整张夹子的大面积形变，比面板展开再慢一档 */
+  --dur-flip: 560ms;
+  /* M-09 翻页：收藏夹内页扇形散开——比开合再慢一点，像纸被拨开 */
+  --dur-fan: 620ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: linear(
+    0,
+    0.04 3.2%,
+    0.18 9.5%,
+    0.42 19.4%,
+    0.68 31.4%,
+    0.84 43.2%,
+    0.93 54%,
+    0.98 66%,
+    1
+  );
+  --ease-spring: linear(
+    0,
+    0.3 11%,
+    0.62 23%,
+    0.86 36%,
+    0.98 49%,
+    1.035 62%,
+    1.02 73%,
+    1.004 85%,
+    1
+  );
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* ---------- 版心（与 routes.ts 五档宽度对应） ---------- */
+  --w-auth: 384px;
+  --w-form: 672px;
+  --w-narrow: 768px;
+  --w-default: 896px;
+  --w-wide: 1152px;
+  --w-hero: 1320px;
+
+  --topbar-h: 72px;
+
+  /* 磨砂颗粒（内联 SVG 噪点，极轻） */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.26 0 0 0 0.5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  /* 纸纤维：比磨砂颗粒更淡更细的暖色噪点，铺在纸色上（alpha 上限 7%，均值约 3%） */
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='p' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.36 0 0 0 0 0.3 0 0 0 0 0.2 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23p)'/%3E%3C/svg%3E");
+}
+
+:root.ring-ui-theme-dark {
+  color-scheme: dark;
+}

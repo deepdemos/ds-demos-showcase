@@ -12,8 +12,8 @@ describe('Page', () => {
       </PageWidthProvider>,
     );
     const page = screen.getByTestId('page');
-    expect(page).toHaveClass('max-w-3xl');
-    expect(page).not.toHaveClass('max-w-6xl');
+    expect(page).toHaveAttribute('data-page-width', 'narrow');
+    expect(page).toHaveClass('max-w-[var(--w-narrow)]');
   });
 
   test('渲染抬头、说明与操作', () => {

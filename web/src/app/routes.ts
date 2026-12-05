@@ -75,7 +75,7 @@ export const pages: readonly PageEntry[] = [
     description: '站点的入口与当前可去的地方。',
     group: 'public',
     access: { kind: 'public' },
-    width: 'default',
+    width: 'wide',
     availability: 'ready',
   },
   {
@@ -107,6 +107,8 @@ export const pages: readonly PageEntry[] = [
     description: '作品内容、作者、模型声明与相关入口。',
     group: 'public',
     access: { kind: 'public' },
+    // 三段式（封面页 → 运行台 → 附页）排成一列，跟 IA §5.1 的 default 版心；
+    // 运行台靠「宽屏展开」局部破格，不靠整页放宽
     width: 'default',
     availability: 'ready',
   },
@@ -211,7 +213,7 @@ export const pages: readonly PageEntry[] = [
     description: '按不同口径与时间范围看作品。',
     group: 'public',
     access: { kind: 'public' },
-    width: 'narrow',
+    width: 'wide',
     availability: 'ready',
     nav: { area: 'primary', label: '排行榜', order: 20 },
   },
@@ -283,7 +285,7 @@ export const pages: readonly PageEntry[] = [
     description: '自己的收藏夹列表。',
     group: 'me',
     access: { kind: 'auth' },
-    width: 'narrow',
+    width: 'wide',
     availability: 'ready',
     nav: { area: 'user', label: '收藏夹', order: 20 },
   },
@@ -340,7 +342,8 @@ export const pages: readonly PageEntry[] = [
     access: { kind: 'auth' },
     width: 'narrow',
     availability: 'ready',
-    nav: { area: 'user', label: '设置', order: 50 },
+    // 不进导航：资料与偏好还没有服务端接口，页面目前只是指路的空壳。
+    // 留一个空壳入口比没有入口更伤；地址保留，等接口接上再登记回导航。
   },
   {
     id: 'settings-preferences',
