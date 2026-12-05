@@ -10,6 +10,8 @@ import {
   type Notification,
 } from '@/api';
 import { useAuth } from '@/features/auth/AuthContext';
+import styles from './workspace-pages.module.css';
+import meStyles from './workspace-me.module.css';
 
 /**
  * 通知列表（#437 / NTF-001、NTF-006、NTF-007；#591 起对象泛化）。
@@ -144,7 +146,7 @@ export function NotificationsPage() {
       }
     >
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-red-600">
+        <p role="alert" className={`${styles.fieldError} mt-3`}>
           {error}
         </p>
       ) : null}
@@ -176,7 +178,7 @@ export function NotificationsPage() {
       ) : null}
 
       {items.length > 0 ? (
-        <ul className="mt-4 list-none space-y-3 p-0">
+        <ul className={`${meStyles.noticeList} mt-4 list-none space-y-3 p-0`}>
           {items.map((item) => {
             const reason = notificationReason(item);
             const link = item.accessible ? objectLink(item) : null;
@@ -186,28 +188,38 @@ export function NotificationsPage() {
                 data-kind={item.kind}
                 data-read={item.readAt !== null}
                 className={
-                  'rounded-lg border p-4 ' +
-                  (item.readAt === null ? 'border-gray-300 bg-gray-50' : 'border-gray-200')
+                  item.readAt === null
+                    ? `${meStyles.noticeItem} ${meStyles.noticeItemUnread}`
+                    : meStyles.noticeItem
                 }
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-gray-900">
+                    <p className={`${meStyles.noticeTitle} flex items-center gap-2`}>
                       {item.readAt === null ? (
-                        <span className="mr-2 rounded bg-gray-200 px-1 text-xs text-gray-700">
-                          未读
-                        </span>
+                        <>
+                          <span className={meStyles.noticeDot} aria-hidden="true" />
+                          {/* 标签是 flex item，不锁宽会被长标题挤成竖排；标题文字保持裸文本节点（测试按直接文本匹配） */}
+                          <span className="shrink-0 whitespace-nowrap text-xs font-medium text-[var(--info)]">
+                            未读
+                          </span>
+                        </>
                       ) : null}
                       {notificationTitle(item)}
                     </p>
-                    <p className="mt-1 text-xs text-gray-500">{formatAt(item.createdAt)}</p>
-                    {reason ? <p className="mt-2 text-sm text-gray-700">理由：{reason}</p> : null}
+                    <p className={`${meStyles.noticeMeta} mt-1`}>{formatAt(item.createdAt)}</p>
+                    {reason ? (
+                      // 审核人写下的理由用铅笔批注的写法（楷体 + 铅笔灰），与通知正文分开
+                      <p className="pp-pencil mt-2 text-[length:var(--fs-small)]">理由：{reason}</p>
+                    ) : null}
                     {link ? (
-                      <Link className="mt-2 inline-block text-sm underline" to={link.href}>
+                      <Link className={`${styles.textLink} mt-2 inline-block`} to={link.href}>
                         {link.label}
                       </Link>
                     ) : item.accessible ? null : (
-                      <p className="mt-2 text-sm text-gray-500">该{objectNoun(item)}已不可访问</p>
+                      <p className="mt-2 text-[length:var(--fs-small)] text-[var(--ink-3)]">
+                        该{objectNoun(item)}已不可访问
+                      </p>
                     )}
                   </div>
                   {item.readAt === null ? (
