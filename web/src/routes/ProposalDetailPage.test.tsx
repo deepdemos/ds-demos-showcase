@@ -63,7 +63,7 @@ describe('ProposalDetailPage', () => {
     expect(getAdminProposal).not.toHaveBeenCalled();
   });
 
-  test('渲染 payload、来源与状态，通过按钮不可用', async () => {
+  test('渲染 payload、来源与状态；执行器未接入时不给「通过」按钮，只留驳回', async () => {
     vi.mocked(getAdminProposal).mockResolvedValue({
       status: 200,
       data: detail({ kind: 'new_prompt' }),
@@ -74,7 +74,9 @@ describe('ProposalDetailPage', () => {
     expect(await screen.findByRole('heading', { name: '提案标题' })).toBeInTheDocument();
     expect(screen.getByText(/new_prompt · user · 待处理/)).toBeInTheDocument();
     expect(screen.getByText(/一句话说明/)).toBeInTheDocument();
-    expect(screen.getByText('通过（执行器未接入）')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '通过' })).toBeNull();
+    expect(screen.getByRole('button', { name: '驳回' })).toBeInTheDocument();
+    expect(screen.getByText(/这个 kind 的执行器还没接入/)).toBeInTheDocument();
     expect(screen.queryByText(/来源作品/)).toBeNull();
   });
 

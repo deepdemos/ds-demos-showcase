@@ -1,0 +1,109 @@
+/* ==========================================================================
+   探索页 · 「本周一件」（WK · 01）打开的 3D 磨砂 PP 文件夹特展
+   复用 stack-geometry.ts 与 home-stack.css 的展开姿态，比首页略小一号，居中陈列。
+   ========================================================================== */
+
+.feature {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: center;
+  gap: var(--sp-6) var(--sp-7);
+  margin-top: var(--sp-6);
+  padding: var(--sp-5) 0;
+  border-top: 1px solid var(--line-1);
+  border-bottom: 1px solid var(--line-1);
+}
+
+.featureStage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(var(--g-stage-w, 620px), 100%);
+  height: 400px;
+  perspective: var(--g-perspective, 2200px);
+  perspective-origin: var(--g-origin, 50% 38%);
+}
+
+/* 覆盖写入在舞台上的位移与缩放：首页队首偏右，特展区居中且缩一号，不挤进右栏 */
+.featureStack {
+  --g-scale: 0.88;
+  --g-fx: 0px;
+  --g-fy: 0px;
+}
+
+.featureText {
+  min-width: 0;
+}
+
+.featureKicker {
+  margin: 0;
+  color: var(--ink-4);
+}
+
+.featureTitle {
+  margin: 10px 0 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-h1);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  letter-spacing: 0.02em;
+  color: var(--ink-1);
+  overflow-wrap: anywhere;
+}
+
+.featureMeta {
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-small);
+  color: var(--ink-4);
+}
+
+.featureCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  margin-top: var(--sp-5);
+  padding: 0 18px;
+  border: 1px solid var(--pill-ink);
+  border-radius: var(--r-pill);
+  background: var(--pill-ink);
+  color: var(--ink-inverse);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 2px rgba(27, 26, 24, 0.18),
+    0 10px 22px -12px rgba(27, 26, 24, 0.48);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.featureCta:hover {
+  background: #2f2c28;
+  border-color: #2f2c28;
+}
+
+@media (max-width: 1080px) {
+  .feature {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+    gap: var(--sp-4);
+  }
+}
+
+@media (max-width: 720px) {
+  .featureStage {
+    height: 320px;
+  }
+
+  .featureStack {
+    --g-scale: 0.72;
+  }
+
+  .featureTitle {
+    font-size: 26px;
+  }
+}

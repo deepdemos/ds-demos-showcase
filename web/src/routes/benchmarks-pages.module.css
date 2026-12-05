@@ -1,0 +1,214 @@
+/* ==========================================================================
+   基准批次页面专属：总览矩阵 / 来源页 / 排行榜卡片
+   （panel、sheet、badge、table 等共享配方在 models-benchmarks.module.css）
+   ========================================================================== */
+
+/* ---------- 总览矩阵：只管颜色与字体；sticky、列宽、滚动仍由工具类负责 ---------- */
+
+/* 能力组行（th[colSpan]）：与它下面的榜名、格子里一样左对齐——只有一列的组居中时，
+   组名会压不到任何一列上。下边线由共享 .table thead th 提供。
+   选择器抬到 (0,2,1) 以胜过 models-benchmarks.module.css 里的 .table thead th (0,1,2)。 */
+th[colspan].matrixGroup {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+/* 矩阵上方的三条口径 */
+.readingRules {
+  margin: 0;
+  padding-left: 1.1em;
+  font-size: var(--fs-small);
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+
+/* 列头榜名链接：可访问名恰为榜名，单位与版本留在链接外 */
+.matrixHeadLink {
+  font-weight: 500;
+  color: var(--ink-1);
+  text-decoration: none;
+}
+
+.matrixHeadLink:hover {
+  color: var(--ink-1);
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+}
+
+/* 列头的「单位 · 版本」：等宽小字，颜色与榜名分开 */
+.matrixColMeta {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-4);
+}
+
+/* 模型列定宽：窄屏下它少占一点，露出第一列分数的边——读者才知道往右能滚。
+   不定宽时三列均分，390px 下首列就吃满整张纸，一格分数都看不见 */
+.matrixModel {
+  width: 10rem;
+  min-width: 10rem;
+  max-width: 10rem;
+}
+
+/* 矩阵单元格：分数与名次不折行 */
+.matrixCell {
+  white-space: nowrap;
+}
+
+/* 榜内名次：等宽小字 */
+.matrixRank {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-4);
+}
+
+/* ---------- 来源页：档位说明与字段速查 ---------- */
+.legendList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-body);
+  color: var(--ink-2);
+}
+
+/* 字段速查 / 概述 / 口径：≥640 两栏 */
+.dlGrid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: var(--sp-3) var(--sp-6);
+}
+
+@media (min-width: 640px) {
+  .dlGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.dlLabel {
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+}
+
+/* ---------- 排行榜：每张榜一张纸白卡 ---------- */
+.boardCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+  color: var(--ink-1);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.boardCard:hover {
+  background: var(--cream-1);
+  border-color: var(--line-3);
+}
+
+.boardCardCompact {
+  gap: var(--sp-2);
+}
+
+.boardName {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--ink-1);
+}
+
+/* 榜名是卡里唯一的链接；命中区铺满整张卡（::after），链接的名字仍然只是榜名 */
+.boardLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.boardLink::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.boardLink:hover {
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+}
+
+/* 焦点环画在整张卡上：命中区是整卡，环也该是整卡 */
+.boardCard:has(.boardLink:focus-visible) {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.boardLink:focus-visible {
+  outline: none;
+}
+
+.boardDesc {
+  font-size: var(--fs-caption);
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+/* 预览行：模型名 + 条形 + 数值 */
+.boardRow {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr) 2.5rem;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.boardModel {
+  overflow: hidden;
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boardTrack {
+  display: block;
+  overflow: hidden;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--cream-2);
+}
+
+.boardFill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--pp-depth);
+}
+
+.boardValue {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-4);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 卡脚：数量与最新记录 */
+.boardFoot {
+  border-top: 1px solid var(--line-1);
+  padding-top: var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-4);
+}

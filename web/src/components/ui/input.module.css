@@ -1,0 +1,110 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.sizeAuto {
+  width: auto;
+}
+
+.sizeS {
+  width: 128px;
+}
+
+.sizeM {
+  width: 240px;
+}
+
+.sizeL {
+  width: 360px;
+}
+
+.label {
+  font-size: var(--fs-small, 13px);
+  font-weight: 500;
+  color: var(--ink-2, #3b3733);
+}
+
+.input {
+  width: 100%;
+  height: 38px;
+  padding: 0 var(--sp-3, 12px);
+  border: 1px solid var(--line-2, rgba(60, 50, 36, 0.18));
+  border-radius: var(--r-md, 12px);
+  background: var(--paper, #fffdf9);
+  color: var(--ink-1, #1c1a17);
+  font-family: var(
+    --font-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI Variable Text',
+    'Segoe UI',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    sans-serif
+  );
+  font-size: var(--fs-body, 14px);
+  line-height: 1.4;
+  transition:
+    border-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    box-shadow var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    background-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.input::placeholder {
+  color: var(--ink-5, #8f887d);
+}
+
+.input:hover:not(:disabled, [aria-invalid='true']) {
+  border-color: var(--line-3, rgba(60, 50, 36, 0.3));
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--signal, #1f8a83);
+  box-shadow: 0 0 0 3px var(--signal-soft, rgba(31, 138, 131, 0.14));
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--danger, #b2382a);
+}
+
+.input[aria-invalid='true']:focus {
+  border-color: var(--danger, #b2382a);
+  box-shadow: 0 0 0 3px rgba(178, 56, 42, 0.14);
+}
+
+.input:disabled {
+  border-color: var(--line-1, rgba(60, 50, 36, 0.1));
+  background: var(--cream-2, #f4ecdf);
+  color: var(--ink-4, #6d665c);
+  cursor: not-allowed;
+}
+
+.input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.borderless {
+  border-color: transparent;
+  background: transparent;
+}
+
+.help {
+  font-size: var(--fs-caption, 12px);
+  color: var(--ink-4, #6d665c);
+}
+
+.error {
+  font-size: var(--fs-caption, 12px);
+  color: var(--danger, #b2382a);
+}

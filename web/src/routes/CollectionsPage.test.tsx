@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createCollection, listCollections } from '@/api';
@@ -120,5 +120,40 @@ describe('CollectionsPage', () => {
     renderPage();
     expect(screen.getByText('登录页')).toBeInTheDocument();
     expect(listCollections).not.toHaveBeenCalled();
+  });
+  test('收藏夹的真封面铺在背扇内页上，没有封面才退回纸底纹', async () => {
+    vi.mocked(listCollections).mockResolvedValue({
+      status: 200,
+      data: {
+        items: [
+          collection({
+            id: 5,
+            name: '有封面',
+            isDefault: false,
+            itemCount: 3,
+            previewCovers: [
+              'https://cdn.test/a.png',
+              'https://cdn.test/b.png',
+              'https://cdn.test/c.png',
+            ],
+          }),
+          collection({ id: 6, name: '无封面', isDefault: false, itemCount: 2 }),
+        ],
+      },
+    } as never);
+
+    renderPage();
+
+    const withCovers = (await screen.findByText('有封面')).closest('li') as HTMLElement;
+    // 背扇内页整块对辅助技术隐藏（整张卡才是一个链接），所以按 DOM 查图片
+    const images = [...withCovers.querySelectorAll('img')];
+    expect(images.map((img) => img.getAttribute('src'))).toEqual([
+      'https://cdn.test/a.png',
+      'https://cdn.test/b.png',
+      'https://cdn.test/c.png',
+    ]);
+
+    const withoutCovers = screen.getByText('无封面').closest('li') as HTMLElement;
+    expect(within(withoutCovers).queryByRole('img')).toBeNull();
   });
 });

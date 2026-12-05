@@ -1,0 +1,324 @@
+/* ==========================================================================
+   作品库 · 页头精修、无框单基线工具条、透明筛选折叠区与底栏
+   作品卡本体在 styles/folder-card.css；精选展窗在 demos-showcase.module.css；
+   结果的三种摆放方式（架上 / 索引卡 / 目录）在 demos-views.module.css。
+   ========================================================================== */
+
+:global(body[data-view='demos'] .pp-page-header) {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line-1);
+}
+
+:global(body[data-view='demos'] .pp-page-title) {
+  font-family: var(--font-ui);
+  font-size: clamp(32px, 3.2vw, 42px);
+  font-weight: 300;
+  line-height: 1.04;
+  letter-spacing: 0.06em;
+}
+
+.headerMeta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  color: var(--ink-4);
+  white-space: nowrap;
+}
+
+/* 推荐条槽位：未渲染时为空，不留多余空白 */
+.recSlot:not(:empty) {
+  margin-top: 18px;
+}
+
+/* ---------- 无框单基线工具条：左侧形态胶囊 + 右侧排序与搜索 ---------- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 16px 0 6px;
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 3px 4px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 12px;
+  scrollbar-width: none;
+}
+
+.segmented::-webkit-scrollbar {
+  display: none;
+}
+
+.toolbar .segmented .segmentedBtn {
+  flex-shrink: 0;
+  scroll-snap-align: start;
+  height: 28px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.toolbar .segmented .segmentedBtn:hover:not(:disabled) {
+  background: rgba(28, 26, 23, 0.055);
+  color: var(--ink-1);
+  text-decoration: none;
+}
+
+.toolbar .segmented .segmentedBtn[aria-pressed='true'],
+.toolbar .segmented .segmentedBtn[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--pill-ink);
+  color: var(--ink-inverse);
+  text-decoration: none;
+}
+
+.segmentedCount {
+  margin-left: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-4);
+}
+
+.toolbar .segmented .segmentedBtn[aria-pressed='true'] .segmentedCount {
+  color: inherit;
+  opacity: 0.78;
+}
+
+.toolbarEnd {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.sortWrap {
+  flex-shrink: 0;
+  width: auto;
+  min-width: 120px;
+}
+
+.sortWrap select {
+  height: 36px;
+  border-color: var(--line-1);
+  background-color: rgba(255, 255, 255, 0.78);
+  font-size: var(--fs-small);
+}
+
+.searchForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 300px;
+  min-width: 220px;
+  max-width: 340px;
+}
+
+.searchInputWrap {
+  flex: 1 1 auto;
+  min-width: 140px;
+}
+
+.searchForm .searchInput {
+  height: 36px;
+  border-color: var(--line-1);
+  background-color: rgba(255, 255, 255, 0.78);
+  font-size: var(--fs-small);
+}
+
+@media (max-width: 720px) {
+  .toolbar {
+    align-items: stretch;
+  }
+
+  .toolbarEnd {
+    flex-wrap: wrap;
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .searchForm {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+/* ---------- 无框已选筛选条 ---------- */
+.activeBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-1);
+}
+
+.activeLabel {
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+}
+
+/* ---------- 透明多维筛选折叠区 ---------- */
+.collapse {
+  margin-top: 4px;
+  border: 0;
+  background: transparent;
+}
+
+.collapseSummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 2px;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--ink-4);
+  user-select: none;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.collapseSummary:hover {
+  color: var(--ink-2);
+}
+
+.collapseSummary::-webkit-details-marker {
+  display: none;
+}
+
+.collapseChevron {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: var(--ink-4);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.collapse[open] > .collapseSummary .collapseChevron {
+  transform: rotate(90deg);
+}
+
+.collapseBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 2px 16px;
+  border-bottom: 1px solid var(--line-1);
+}
+
+/* M-08「检索」：筛选抽屉从上沿拉开。用原生 details 的内容过渡——interpolate-size 让 auto 高度
+   可插值，不量高度、不用 JS；不支持的浏览器照旧瞬间展开 */
+@supports (interpolate-size: allow-keywords) {
+  .collapse {
+    interpolate-size: allow-keywords;
+  }
+
+  .collapse::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition:
+      block-size var(--dur-open) var(--ease-out),
+      content-visibility var(--dur-open) allow-discrete;
+  }
+
+  .collapse[open]::details-content {
+    block-size: auto;
+  }
+}
+
+/* 抽屉里的维度分组依次落位，错峰 20ms（--i 由筛选面板按顺序给） */
+.collapse[open] .collapseDim {
+  animation: drawer-item-in var(--dur-base) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 20ms);
+}
+
+@keyframes drawer-item-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.collapseDim {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.collapseDimLabel {
+  margin: 0;
+  color: var(--ink-4);
+}
+
+/* 维度名前的色带圆点：与卡片耳签同源（--band 由 bandStyle 给）。「模型」不在色带表里，留一个透明的位子保持对齐 */
+.collapseDimLabel::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--band, transparent);
+  vertical-align: 1px;
+}
+
+.checkGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.stateWrap {
+  margin-top: 20px;
+}
+
+/* ---------- 底栏：计数 + 分页 ---------- */
+.resultBar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-1);
+}
+
+@media (min-width: 640px) {
+  .resultBar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.resultCount {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: var(--ink-4);
+  white-space: nowrap;
+}

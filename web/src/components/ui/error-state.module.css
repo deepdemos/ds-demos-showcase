@@ -1,0 +1,47 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2, 8px);
+  padding: 40px 24px;
+  text-align: center;
+  border: 1px solid rgba(178, 56, 42, 0.28);
+  border-radius: var(--r-lg, 16px);
+  background: linear-gradient(180deg, #fffbfa 0%, var(--danger-soft, #fbebe8) 100%);
+  box-shadow: var(
+    --shadow-card,
+    0 1px 2px rgba(62, 50, 34, 0.05),
+    0 14px 34px -16px rgba(62, 50, 34, 0.16)
+  );
+}
+
+.art {
+  width: 84px;
+  height: 72px;
+  margin-bottom: var(--sp-1, 4px);
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: var(--lh-snug, 1.35);
+  color: var(--danger, #b2382a);
+}
+
+.description {
+  margin: 0;
+  max-width: 44ch;
+  font-size: var(--fs-body, 14px);
+  line-height: var(--lh-body, 1.6);
+  color: var(--ink-3, #5a544c);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2, 8px);
+  margin-top: var(--sp-2, 8px);
+}
