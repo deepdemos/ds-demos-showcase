@@ -38,6 +38,14 @@ export interface NavEntry {
   permissions?: readonly string[];
 }
 
+/**
+ * 外壳形态。
+ *
+ * full 表示画布自己占满视口、不套 AppShell 页脚（如全屏探索画布）。
+ * 页脚里的入口由页面画布内的排版承担，两边不各写一份。
+ */
+export type PageChrome = 'default' | 'full';
+
 export interface PageEntry {
   /** 稳定 id，用于路由元素表、导航与测试；不随文案变化。 */
   id: string;
@@ -51,6 +59,8 @@ export interface PageEntry {
   access: RouteAccess;
   width: PageWidth;
   availability: PageAvailability;
+  /** 外壳形态；默认 default（带页脚）。 */
+  chrome?: PageChrome;
   /** 可选的导航登记；没登记的页面只能从别的页面进入。 */
   nav?: NavEntry;
 }
