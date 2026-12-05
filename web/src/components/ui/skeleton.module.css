@@ -1,0 +1,122 @@
+/* 取值只认 tokens.css 的 var(--*)；兜底值与令牌表的默认一致。 */
+
+/* ---------- 细条：行内小占位（1–2 行） ---------- */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: var(--sp-3, 12px);
+  padding: var(--sp-4, 16px) 0;
+}
+
+.line {
+  border-radius: var(--r-sm, 8px);
+  background: linear-gradient(
+    90deg,
+    var(--cream-2, #f4ecdf) 0%,
+    var(--cream-0, #fffdf8) 50%,
+    var(--cream-2, #f4ecdf) 100%
+  );
+  background-size: 220% 100%;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+/* ---------- M-10「取档」：空文件夹轮廓描边 + 耳签滑入 ---------- */
+
+.archive {
+  width: 100%;
+  padding: var(--sp-4, 16px) 0;
+}
+
+/* 轮廓随容器宽高拉伸；描边宽度由 vector-effect 钉死，不会被拉粗拉细 */
+.folder {
+  display: block;
+  width: 100%;
+  height: var(--archive-h, 150px);
+  overflow: visible;
+}
+
+.outline,
+.trace,
+.ear {
+  fill: none;
+  stroke: var(--line-3, rgba(60, 50, 36, 0.3));
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* 一段描边沿轮廓走一圈，循环的节拍固定（循环指示动画，不进缓动词典） */
+.trace {
+  stroke: var(--ink-4, #6d665c);
+  stroke-dasharray: 14 86;
+  animation: skeleton-trace 900ms linear infinite;
+}
+
+.ear {
+  animation: skeleton-ear var(--dur-enter, 300ms) var(--ease-enter, ease-out) both;
+  transform-box: fill-box;
+  transform-origin: 0% 100%;
+}
+
+/* 夹里露出的几张纸：数量跟着 lines 走，暗示接下来会有多少内容 */
+.sheet {
+  fill: var(--cream-2, #f4ecdf);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes skeleton-trace {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes skeleton-ear {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+/* 减少动态效果：静态轮廓，停止循环 */
+@media (prefers-reduced-motion: reduce) {
+  .line {
+    animation: none;
+    background: var(--cream-2, #f4ecdf);
+  }
+
+  .trace {
+    animation: none;
+    stroke-dasharray: none;
+    opacity: 0.6;
+  }
+
+  .ear {
+    animation: none;
+  }
+}
