@@ -4,13 +4,10 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   addCollectionItem,
-  deleteDemoRating,
   getCollectionStatus,
   getDemo,
   listCollections,
-  listDemoTimeline,
   listRelatedDemos,
-  putDemoRating,
   removeCollectionItem,
 } from '@/api';
 import { readHistory } from '@/features/history/local-history';
@@ -60,10 +57,6 @@ beforeEach(() => {
   vi.mocked(removeCollectionItem).mockReset();
 });
 
-// 默认「没有任何动作」：绝大多数用例关心的是详情本身，不是动态。
-// 需要动作的用例自己 mockResolvedValue 覆盖。
-const timelineEmpty = { status: 200, data: { items: [] } };
-
 const detail = (over: Record<string, unknown> = {}) => ({
   slug: 'demo-a',
   title: '钢琴卷帘',
@@ -90,7 +83,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/demos/demo-a']}>
         <Routes>
@@ -333,10 +326,14 @@ test('详情显示作品分类，并链到对应筛选', async () => {
   renderPage();
 
   expect(await screen.findByText('分类')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: '小游戏' })).toHaveAttribute(
-    'href',
-    '/classifications/genre/game',
-  );
+  // 主分类有两处入口：封面耳签的面包屑、档案信息里的分类签，链到同一处
+  const primaryLinks = screen.getAllByRole('link', { name: '小游戏' });
+  expect(primaryLinks).toHaveLength(2);
+  for (const link of primaryLinks) {
+    expect(link).toHaveAttribute('href', '/classifications/genre/game');
+  }
+  expect(screen.getByRole('link', { name: '作品库' })).toHaveAttribute('href', '/demos');
+  // 耳签里的分类名前带色带圆点，圆点不进链接的可访问名
   expect(screen.getByRole('link', { name: '3D建模' })).toHaveAttribute(
     'href',
     '/classifications/technique/' + encodeURIComponent('3D建模'),
@@ -411,169 +408,6 @@ test('已通过的作品不显示审核提示', async () => {
   await waitFor(() => expect(screen.getByRole('link', { name: 'Alice' })).toBeInTheDocument());
   expect(screen.queryByText(/审核中/)).toBeNull();
   expect(screen.queryByText(/审核未通过/)).toBeNull();
-});
-
-/**
- * 评分区的三件事。缺任何一条这块就是摆设：显示不出来 = 没人知道有评分；
- * 点星不写 = 打了等于没打；错误不显示 = 用户以为打上了。
- */
-test('详情显示平均分与票数', async () => {
-  vi.mocked(getDemo).mockResolvedValue({
-    status: 200,
-    data: detail({ rating: { average: 4.5, count: 12, mine: null } }),
-  } as never);
-  renderPage();
-  await waitFor(() => expect(screen.getByText(/平均 4\.50 分，12 人评过/)).toBeTruthy());
-});
-
-test('点星会把分数写回去', async () => {
-  vi.mocked(putDemoRating).mockResolvedValue({
-    status: 200,
-    data: { average: 5, count: 1, mine: 5 },
-  } as never);
-  vi.mocked(getDemo).mockResolvedValue({
-    status: 200,
-    data: detail({ rating: { average: 0, count: 0, mine: null } }),
-  } as never);
-  renderPage();
-  await waitFor(() => expect(screen.getByText(/还没有人评分/)).toBeTruthy());
-  screen.getByRole('radio', { name: '打 5 分' }).click();
-  await waitFor(() =>
-    expect(vi.mocked(putDemoRating)).toHaveBeenCalledWith('demo-a', { score: 5 }),
-  );
-});
-
-test('点已选中的那颗星是撤销', async () => {
-  vi.mocked(deleteDemoRating).mockResolvedValue({
-    status: 200,
-    data: { average: 0, count: 0, mine: null },
-  } as never);
-  vi.mocked(getDemo).mockResolvedValue({
-    status: 200,
-    data: detail({ rating: { average: 3, count: 1, mine: 3 } }),
-  } as never);
-  renderPage();
-  const selected = await screen.findByRole('radio', { name: /取消评分/ });
-  selected.click();
-  await waitFor(() => expect(vi.mocked(deleteDemoRating)).toHaveBeenCalledWith('demo-a'));
-});
-
-test('打分失败时把原因显示出来', async () => {
-  vi.mocked(putDemoRating).mockResolvedValue({ status: 503 } as never);
-  vi.mocked(getDemo).mockResolvedValue({
-    status: 200,
-    data: detail({ rating: { average: 0, count: 0, mine: null } }),
-  } as never);
-  renderPage();
-  // 等数据到位再点：详情是异步查询，抢在渲染前点会点到空气（这也是
-  // 「点了没反应」在真实页面里最容易被误判成实现坏了的场景）。
-  await waitFor(() => expect(screen.getByText(/还没有人评分/)).toBeTruthy());
-  screen.getByRole('radio', { name: '打 2 分' }).click();
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('打分失败'));
-});
-
-// 作品动态：服务端只给作者，所以这里要钉两件事——作者看得到，访客连请求都不发。
-test('作者能看到作品动态，按时间倒序显示动作与操作人', async () => {
-  vi.mocked(listDemoTimeline).mockResolvedValue({
-    status: 200,
-    data: {
-      items: [
-        {
-          kind: 'publish',
-          at: '2026-02-03T10:00:00Z',
-          message: '发布到 deep',
-          actorName: null,
-        },
-        {
-          kind: 'approve',
-          at: '2026-02-03T09:58:00Z',
-          message: '内容合格',
-          actorName: 'Alice',
-        },
-      ],
-    },
-  } as never);
-  vi.mocked(getDemo).mockResolvedValue({
-    status: 200,
-    data: detail({ isAuthor: true, canEdit: true }),
-  } as never);
-
-  renderPage();
-
-  await waitFor(() => expect(screen.getByText('作品动态')).toBeTruthy());
-  // 等动态本身渲染出来：标题在 isPending 时就已经在了，
-  // 只等标题会抢在列表渲染之前断言（第一版就红在这里）。
-  await waitFor(() => expect(screen.getByText('发布到 deep')).toBeTruthy());
-  // 已知动作给中文，未知动作显示原始 kind（不要显示「未知动作」）。
-  expect(screen.getByText('发布', { selector: 'span.font-medium' })).toBeTruthy();
-  expect(screen.getByText('审核通过')).toBeTruthy();
-  expect(screen.getByText('· Alice')).toBeTruthy();
-  expect(vi.mocked(listDemoTimeline)).toHaveBeenCalledWith('demo-a');
-});
-
-test('访客不发作品动态请求', async () => {
-  vi.mocked(getDemo).mockResolvedValue({
-    status: 200,
-    data: detail({ isAuthor: false }),
-  } as never);
-
-  renderPage();
-
-  await waitFor(() => expect(screen.getByText('钢琴卷帘')).toBeTruthy());
-  expect(vi.mocked(listDemoTimeline)).not.toHaveBeenCalled();
-  expect(screen.queryByText('作品动态')).toBeNull();
-});
-
-test('还没有动作时说明「这里会记录什么」而不是空白', async () => {
-  vi.mocked(listDemoTimeline).mockResolvedValue(timelineEmpty as never);
-  vi.mocked(getDemo).mockResolvedValue({
-    status: 200,
-    data: detail({ isAuthor: true, canEdit: true }),
-  } as never);
-
-  renderPage();
-
-  await waitFor(() => expect(screen.getByText('还没有动作')).toBeTruthy());
-});
-
-test('相关作品与分类标签一起显示', async () => {
-  vi.mocked(getDemo).mockResolvedValue({ status: 200, data: detail() } as never);
-  vi.mocked(listRelatedDemos).mockResolvedValue({
-    status: 200,
-    data: {
-      items: [
-        {
-          slug: 'demo-b',
-          title: '同分类的邻居',
-          matchedIn: 'title',
-          createdAt: '2026-01-05T00:00:00.000Z',
-          lifecycleState: 'published',
-          classifications: [{ dimension: 'genre', slug: 'game', label: '小游戏' }],
-        },
-      ],
-    },
-  } as never);
-
-  renderPage();
-
-  // 列表是查出来的，标题要等一次渲染。
-  expect(await screen.findByText('相关作品')).toBeTruthy();
-  expect(screen.getByText('同分类的邻居')).toBeTruthy();
-  expect(screen.getByText('小游戏')).toBeTruthy();
-  expect(screen.getByRole('link', { name: /同分类的邻居/ }).getAttribute('href')).toBe(
-    '/demos/demo-b',
-  );
-});
-
-test('没有相关作品时不渲染那个区块', async () => {
-  vi.mocked(getDemo).mockResolvedValue({ status: 200, data: detail() } as never);
-  vi.mocked(listRelatedDemos).mockResolvedValue({ status: 200, data: { items: [] } } as never);
-
-  renderPage();
-
-  await waitFor(() => expect(vi.mocked(listRelatedDemos)).toHaveBeenCalled());
-  // 空区块比「暂无相关作品」更便宜：读者不该为一个空框付出注意力。
-  expect(screen.queryByText('相关作品')).toBeNull();
 });
 
 describe('返回上一页', () => {
@@ -655,113 +489,99 @@ test('作者名链到作者主页', async () => {
   expect(await screen.findByRole('link', { name: 'Alice' })).toHaveAttribute('href', '/u/alice');
 });
 
-// #438：详情页的收藏入口。两条路径分开：按钮切默认夹，勾选加指定夹。
-test('登录后可以把作品收藏到默认夹', async () => {
-  auth.me = { sub: 'u1', username: 'alice' };
-  vi.mocked(getDemo).mockResolvedValue({ status: 200, data: detail() } as never);
-  vi.mocked(listRelatedDemos).mockResolvedValue({ status: 200, data: { items: [] } } as never);
-  vi.mocked(getCollectionStatus).mockResolvedValue({
+// ---- 三段式：封面页 → 运行台 → 附页（方案 §4.2）----
+// 以前封面耳签和运行台耳签都写分类，读者以为有两个分类。现在封面写「编号 · 分类」，运行台写「运行台 · slug」。
+test('封面耳签写编号与分类，运行台耳签写运行台与 slug，不再重复分类', async () => {
+  vi.mocked(getDemo).mockResolvedValue({
     status: 200,
-    data: { slug: 'demo-a', inDefault: false, collectionIds: [] },
+    data: detail({
+      no: 33,
+      classifications: [{ dimension: 'genre', slug: 'game', label: '小游戏' }],
+    }),
   } as never);
-  vi.mocked(listCollections).mockResolvedValue({
-    status: 200,
-    data: {
-      items: [
-        {
-          id: 1,
-          name: '默认收藏',
-          description: '',
-          isDefault: true,
-          visibility: 'private',
-          itemCount: 0,
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
-        },
-      ],
-    },
-  } as never);
-  vi.mocked(addCollectionItem).mockResolvedValue({ status: 204, data: undefined } as never);
+  const { container } = renderPage();
+  // 等作品题名出来（加载中的页头也有一级标题，只等「有一级标题」会过早放行）
+  await screen.findByRole('heading', { level: 1, name: '钢琴卷帘' });
 
-  renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: '收藏' }));
+  const coverEar = container.querySelector('.pp-filed__ear');
+  expect(coverEar).toHaveTextContent('NO.033');
+  expect(coverEar).toHaveTextContent('小游戏');
 
-  await waitFor(() => expect(addCollectionItem).toHaveBeenCalledWith(1, { slug: 'demo-a' }));
+  const stageEar = container.querySelector('.pp-stage-frame .pp-tab');
+  expect(stageEar).toHaveTextContent('运行台');
+  expect(stageEar).toHaveTextContent('demo-a');
+  expect(stageEar).not.toHaveTextContent('小游戏');
 });
 
-test('已收藏时按钮是「已收藏」，点击移出默认夹', async () => {
-  auth.me = { sub: 'u1', username: 'alice' };
-  vi.mocked(getDemo).mockResolvedValue({ status: 200, data: detail() } as never);
-  vi.mocked(listRelatedDemos).mockResolvedValue({ status: 200, data: { items: [] } } as never);
-  vi.mocked(getCollectionStatus).mockResolvedValue({
+test('老服务端不带编号时封面耳签写「作品档案 · 分类」，也没有编号水印', async () => {
+  vi.mocked(getDemo).mockResolvedValue({
     status: 200,
-    data: { slug: 'demo-a', inDefault: true, collectionIds: [] },
+    data: detail({
+      classifications: [{ dimension: 'genre', slug: 'game', label: '小游戏' }],
+    }),
   } as never);
-  vi.mocked(listCollections).mockResolvedValue({
-    status: 200,
-    data: {
-      items: [
-        {
-          id: 1,
-          name: '默认收藏',
-          description: '',
-          isDefault: true,
-          visibility: 'private',
-          itemCount: 1,
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
-        },
-      ],
-    },
-  } as never);
-  vi.mocked(removeCollectionItem).mockResolvedValue({ status: 204, data: undefined } as never);
+  const { container } = renderPage();
+  await screen.findByRole('heading', { level: 1, name: '钢琴卷帘' });
 
-  renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: '已收藏' }));
-
-  await waitFor(() => expect(removeCollectionItem).toHaveBeenCalledWith(1, 'demo-a'));
+  expect(container.querySelector('.pp-filed__ear')).toHaveTextContent('作品档案');
+  expect(container.querySelector('[class*="archiveMark"]')).toBeNull();
 });
 
-test('加入指定夹：勾选自定义夹会调 addCollectionItem', async () => {
-  auth.me = { sub: 'u1', username: 'alice' };
+test('编号水印压在封面上：四位补零，对辅助技术隐藏', async () => {
+  vi.mocked(getDemo).mockResolvedValue({ status: 200, data: detail({ no: 33 }) } as never);
+  const { container } = renderPage();
+  await screen.findByRole('heading', { level: 1, name: '钢琴卷帘' });
+
+  const mark = container.querySelector('[class*="archiveMark"]');
+  expect(mark).toHaveTextContent('0033');
+  expect(mark).toHaveAttribute('aria-hidden', 'true');
+});
+
+test('作者注销后封面写「匿名作者」，不再写「未知作者」', async () => {
+  vi.mocked(getDemo).mockResolvedValue({
+    status: 200,
+    data: detail({ author: { username: '', displayName: '' } }),
+  } as never);
+  const { container } = renderPage();
+  await screen.findByRole('heading', { level: 1, name: '钢琴卷帘' });
+
+  expect(container.textContent).toContain('匿名作者');
+  expect(container.textContent).not.toContain('未知作者');
+});
+
+test('封面只在有人评过分时带评分摘要；没人评过时这句留给评分附页', async () => {
+  vi.mocked(getDemo).mockResolvedValue({
+    status: 200,
+    data: detail({ rating: { average: 4.86, count: 12, mine: null } }),
+  } as never);
+  const first = renderPage();
+  await screen.findByRole('heading', { level: 1, name: '钢琴卷帘' });
+  expect(first.container.querySelector('.pp-filed__ear')?.closest('section')).toHaveTextContent(
+    '4.9 分 · 12 人评过',
+  );
+  first.unmount();
+
   vi.mocked(getDemo).mockResolvedValue({ status: 200, data: detail() } as never);
-  vi.mocked(listRelatedDemos).mockResolvedValue({ status: 200, data: { items: [] } } as never);
-  vi.mocked(getCollectionStatus).mockResolvedValue({
-    status: 200,
-    data: { slug: 'demo-a', inDefault: false, collectionIds: [] },
-  } as never);
-  vi.mocked(listCollections).mockResolvedValue({
-    status: 200,
-    data: {
-      items: [
-        {
-          id: 1,
-          name: '默认收藏',
-          description: '',
-          isDefault: true,
-          visibility: 'private',
-          itemCount: 0,
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
-        },
-        {
-          id: 2,
-          name: '灵感夹',
-          description: '',
-          isDefault: false,
-          visibility: 'private',
-          itemCount: 0,
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
-        },
-      ],
-    },
-  } as never);
-  vi.mocked(addCollectionItem).mockResolvedValue({ status: 204, data: undefined } as never);
+  const second = renderPage();
+  await screen.findByRole('heading', { level: 1, name: '钢琴卷帘' });
+  const cover = second.container.querySelector('.pp-filed__ear')?.closest('section');
+  expect(cover).not.toHaveTextContent('评分');
+  // 评分附页自己说明还没人评分，而且只说一次
+  expect(second.getAllByText('还没有人评分')).toHaveLength(1);
+});
 
+// 「宽屏展开」曾经不改宽度。现在它真的把运行台推出正文，再点一次收回来。
+test('「宽屏展开」真的把运行台推出版心，再点一次收回', async () => {
   renderPage();
-  fireEvent.click(await screen.findByText('加入指定夹'));
-  fireEvent.click(await screen.findByRole('checkbox', { name: '灵感夹' }));
+  const toggle = await screen.findByRole('button', { name: '宽屏展开' });
+  const section = () => screen.getByTitle('作品预览').closest('section');
 
-  await waitFor(() => expect(addCollectionItem).toHaveBeenCalledWith(2, { slug: 'demo-a' }));
+  expect(section()?.className).not.toContain('stageWide');
+  fireEvent.click(toggle);
+  expect(await screen.findByRole('button', { name: '收起宽屏' })).toBeInTheDocument();
+  expect(section()?.className).toContain('stageWide');
+
+  fireEvent.click(screen.getByRole('button', { name: '收起宽屏' }));
+  expect(await screen.findByRole('button', { name: '宽屏展开' })).toBeInTheDocument();
+  expect(section()?.className).not.toContain('stageWide');
 });

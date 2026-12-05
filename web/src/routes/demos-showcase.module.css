@@ -1,0 +1,180 @@
+/* ==========================================================================
+   作品库 · 顶部精选展窗（磨砂 PP 档案夹大窗 + 下方联排小卡）
+   造型与首页叠堆、详情运行台同一套材质；翻页由读者触发，不自动轮播。
+   ========================================================================== */
+
+/* ---------- 顶部精选展窗（磨砂 PP 档案夹大窗 + 下方联排小卡） ---------- */
+.showcase {
+  min-width: 0;
+}
+
+.stageFrame {
+  /* 自身作为容器：耳签的副标（位次）在窄容器里由 folder.css 的容器查询隐去 */
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  padding: calc(var(--tab-h, 34px) + 16px) 22px 20px;
+}
+
+.stageGrid {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+.stageMedia {
+  display: block;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    var(--shadow-paper);
+  text-decoration: none;
+  transition: box-shadow var(--dur-base) var(--ease-out);
+}
+
+.stageMedia:hover {
+  box-shadow: var(--shadow-paper-lift);
+}
+
+.stageSlideAnim {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: showcaseFade var(--dur-base) var(--ease-out);
+}
+
+.stageSlideAnim img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--dur-open) var(--ease-out);
+}
+
+.stageMedia:hover .stageSlideAnim img {
+  transform: scale(1.02);
+}
+
+.stageTitle {
+  margin: 14px 0 0;
+  font-family: var(--font-serif);
+  font-size: clamp(22px, 2.2vw, 30px);
+  font-weight: 500;
+  line-height: 1.28;
+  letter-spacing: 0.02em;
+  color: var(--ink-1);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  animation: showcaseFade var(--dur-base) var(--ease-out);
+}
+
+.showcase .stageNavBtn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--r-pill);
+}
+
+.showcase .stageProgressBtn {
+  flex: 1 1 0;
+  max-width: 56px;
+  height: 18px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-decoration: none;
+}
+
+.showcase .stageProgressBtn:hover:not(:disabled) {
+  background: transparent;
+}
+
+.stageProgressBar {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: var(--line-2);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.showcase .stageProgressBtn:hover .stageProgressBar {
+  background: var(--line-3);
+}
+
+.showcase .stageProgressBtn[data-active='true'] .stageProgressBar {
+  background: var(--signal);
+}
+
+.showcaseRec {
+  border-color: var(--pp-line);
+  background: linear-gradient(170deg, rgba(255, 255, 255, 0.88), rgba(245, 241, 231, 0.68));
+}
+
+/* 访客态的精选目录：每张是一个按钮（点一下切换大窗），外形与推荐条的纸签一致。
+   纸面、悬停与选中态都在 recCard（public-pages.module.css）里，这里只负责把 Button 自己的
+   外形归零 */
+.showcase .guestCard {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-1);
+  text-align: left;
+  text-decoration: none;
+  box-shadow: none;
+  transform: none;
+  line-height: inherit;
+}
+
+.showcase .guestCard:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink-1);
+  text-decoration: none;
+}
+
+@keyframes showcaseFade {
+  from {
+    opacity: 0.4;
+    transform: scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (max-width: 860px) {
+  .stageFrame {
+    padding: calc(var(--tab-h, 30px) + 12px) 14px 14px;
+  }
+
+  .stageGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stageSlideAnim,
+  .stageTitle {
+    animation: none;
+  }
+}

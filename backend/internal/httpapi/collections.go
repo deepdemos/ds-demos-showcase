@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -52,19 +51,6 @@ func (h *Handler) collectionLimits(ctx context.Context) (maxCollections, maxItem
 
 func pgtypeText(value string) pgtype.Text {
 	return pgtype.Text{String: value, Valid: true}
-}
-
-func collectionView(id int64, name, description string, isDefault bool, visibility string, createdAt, updatedAt time.Time, itemCount int) api.Collection {
-	return api.Collection{
-		Id:          int(id),
-		Name:        name,
-		Description: description,
-		IsDefault:   isDefault,
-		Visibility:  api.CollectionVisibility(visibility),
-		ItemCount:   itemCount,
-		CreatedAt:   createdAt,
-		UpdatedAt:   updatedAt,
-	}
 }
 
 func (h *Handler) collectionItemCount(ctx context.Context, id int64) int {
@@ -140,10 +126,17 @@ func (h *Handler) ListCollections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 整页夹的预览封面一次取回：每个夹查一遍在 20 个夹时就是 21 次往返。
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	covers := h.previewCoversOf(ctx, ids)
+
 	items := make([]api.Collection, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, collectionView(row.ID, row.Name, row.Description, row.IsDefault,
-			row.Visibility, row.CreatedAt.Time, row.UpdatedAt.Time, int(row.ItemCount)))
+			row.Visibility, row.CreatedAt.Time, row.UpdatedAt.Time, int(row.ItemCount), covers[row.ID]))
 	}
 	writeJSON(w, http.StatusOK, api.CollectionList{Items: items})
 }
@@ -203,8 +196,9 @@ func (h *Handler) CreateCollection(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, err)
 		return
 	}
+	// 刚建出的夹不可能有条目，封面自然是空数组——不需要查库。
 	writeJSON(w, http.StatusCreated, collectionView(row.ID, row.Name, row.Description, row.IsDefault,
-		row.Visibility, row.CreatedAt.Time, row.UpdatedAt.Time, 0))
+		row.Visibility, row.CreatedAt.Time, row.UpdatedAt.Time, 0, []string{}))
 }
 
 // GetCollection 对应 GET /api/v1/collections/{id}。
@@ -264,7 +258,8 @@ func (h *Handler) GetCollection(w http.ResponseWriter, r *http.Request, id int) 
 	}
 	writeJSON(w, http.StatusOK, api.CollectionDetail{
 		Collection: collectionView(row.ID, row.Name, row.Description, row.IsDefault, row.Visibility,
-			row.CreatedAt.Time, row.UpdatedAt.Time, h.collectionItemCount(ctx, row.ID)),
+			row.CreatedAt.Time, row.UpdatedAt.Time, h.collectionItemCount(ctx, row.ID),
+			h.previewCoversOf(ctx, []int64{row.ID})[row.ID]),
 		Items: items,
 	})
 }
@@ -341,7 +336,8 @@ func (h *Handler) UpdateCollection(w http.ResponseWriter, r *http.Request, id in
 		return
 	}
 	writeJSON(w, http.StatusOK, collectionView(row.ID, row.Name, row.Description, row.IsDefault,
-		row.Visibility, row.CreatedAt.Time, row.UpdatedAt.Time, h.collectionItemCount(ctx, row.ID)))
+		row.Visibility, row.CreatedAt.Time, row.UpdatedAt.Time, h.collectionItemCount(ctx, row.ID),
+		h.previewCoversOf(ctx, []int64{row.ID})[row.ID]))
 }
 
 // DeleteCollection 对应 DELETE /api/v1/collections/{id}。

@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router';
+import styles from './nav-list.module.css';
 
 export interface NavListItem {
   id: string;
@@ -23,11 +24,7 @@ export interface NavListProps {
 }
 
 /**
- * 站点导航列表。
- *
- * 为什么不用 Ring UI 现成的 tabs：这里要同时承载「路由链接」与「页内按钮」
- * 两种条目，而且 /me 与 /admin 的二级导航需要竖排。保留一个受控的 activeId
- * 给 Dev Room 演示用，真实页面交给 NavLink 的 aria-current。
+ * 站点导航列表（顶栏与侧栏共用：`aria-current="page"` 以浅米底 + 青绿标示 + 等宽角标呈现）。
  */
 export function NavList({
   items,
@@ -37,51 +34,36 @@ export function NavList({
   onNavigate,
   className = '',
 }: NavListProps) {
-  const listClass =
-    orientation === 'horizontal' ? 'flex flex-wrap items-center gap-1' : 'flex flex-col gap-0.5';
-  const itemClass = (active: boolean) => {
-    const base =
-      'inline-flex items-center gap-1.5 whitespace-nowrap px-2 py-2 text-sm no-underline transition-colors';
-    if (orientation === 'vertical') {
-      return [
-        base,
-        'border-l-2',
-        active
-          ? 'border-gray-900 bg-gray-50 font-medium text-gray-900'
-          : 'border-transparent text-gray-600 hover:bg-gray-50 hover:text-gray-900',
-      ].join(' ');
-    }
-    return [
-      base,
-      'border-b-2',
-      active
-        ? 'border-gray-900 font-medium text-gray-900'
-        : 'border-transparent text-gray-600 hover:text-gray-900',
-    ].join(' ');
-  };
+  const listClass = [
+    styles.list,
+    orientation === 'horizontal' ? styles.listHorizontal : styles.listVertical,
+  ].join(' ');
+  const itemBaseClass = [
+    styles.item,
+    orientation === 'horizontal' ? styles.itemHorizontal : styles.itemVertical,
+  ].join(' ');
 
   return (
     <nav aria-label={ariaLabel} className={className}>
-      <ul className={listClass + ' m-0 list-none p-0'}>
+      <ul className={listClass}>
         {items.map((item) => {
           const content = (
             <>
-              {item.label}
+              <span>{item.label}</span>
               {item.badge !== undefined && item.badge > 0 ? (
-                <span className="rounded-full bg-gray-200 px-1.5 text-xs tabular-nums text-gray-700">
-                  {item.badge > 99 ? '99+' : item.badge}
-                </span>
+                <span className={styles.badge}>{item.badge > 99 ? '99+' : item.badge}</span>
               ) : null}
             </>
           );
+          const isButtonActive = activeId === item.id;
           return (
-            <li key={item.id} className="m-0">
+            <li key={item.id} className={styles.listItem}>
               {item.to ? (
                 <NavLink
                   to={item.to}
                   end={item.end}
                   onClick={() => onNavigate?.(item.id)}
-                  className={({ isActive }) => itemClass(isActive)}
+                  className={itemBaseClass}
                 >
                   {content}
                 </NavLink>
@@ -92,8 +74,9 @@ export function NavList({
                     onNavigate?.(item.id);
                     item.onSelect?.();
                   }}
-                  className={itemClass(activeId === item.id)}
-                  aria-current={activeId === item.id ? 'page' : undefined}
+                  className={itemBaseClass}
+                  data-active={isButtonActive ? 'true' : undefined}
+                  aria-current={isButtonActive ? 'page' : undefined}
                 >
                   {content}
                 </button>
