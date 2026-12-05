@@ -185,6 +185,16 @@ export const pages: readonly PageEntry[] = [
     // 不进一级导航；入口是 /benchmarks 目录页。
   },
   {
+    id: 'benchmark-propose',
+    path: '/benchmarks/propose',
+    title: '提出基准',
+    description: '提交新条目，审核通过后进入目录。',
+    group: 'public',
+    access: { kind: 'auth' },
+    width: 'form',
+    availability: 'ready',
+  },
+  {
     id: 'benchmark-detail',
     path: '/benchmarks/:slug',
     title: '基准',

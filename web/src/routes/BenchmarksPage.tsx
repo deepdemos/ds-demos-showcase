@@ -42,6 +42,9 @@ export function BenchmarksPage() {
           <Link to="/benchmarks/sources" className="text-sm underline">
             基准来源
           </Link>
+          <Link to="/benchmarks/propose" className="text-sm underline">
+            提出新基准
+          </Link>
         </>
       }
     >

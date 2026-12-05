@@ -4,6 +4,7 @@ import { AdminSettingsPage } from '@/routes/AdminSettingsPage';
 import { BenchmarkDetailPage } from '@/routes/BenchmarkDetailPage';
 import { BenchmarkLeaderboardsPage } from '@/routes/BenchmarkLeaderboardsPage';
 import { BenchmarkOverviewPage } from '@/routes/BenchmarkOverviewPage';
+import { BenchmarkProposePage } from '@/routes/BenchmarkProposePage';
 import { BenchmarksPage } from '@/routes/BenchmarksPage';
 import { BenchmarkSourcesPage } from '@/routes/BenchmarkSourcesPage';
 import { AdminInboxPage } from '@/routes/AdminInboxPage';
@@ -57,6 +58,7 @@ export const routeElements: RouteElementMap = {
   'benchmark-sources': <BenchmarkSourcesPage />,
   'benchmark-overview': <BenchmarkOverviewPage />,
   'benchmark-leaderboards': <BenchmarkLeaderboardsPage />,
+  'benchmark-propose': <BenchmarkProposePage />,
   'benchmark-detail': <BenchmarkDetailPage />,
   rankings: <RankingsPage />,
   author: <AuthorPage />,
