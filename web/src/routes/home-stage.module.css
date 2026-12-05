@@ -1,0 +1,250 @@
+/* ==========================================================================
+   首页档案叠堆舞台：后层压着的封面、3D 叠堆的机位、状态胶囊、前后翻件与窄屏入口。
+   机位与尺寸来自 stack-geometry.ts（经 --g-* 变量写入舞台），此处不写死数字。
+   ========================================================================== */
+
+/* ---------- 后层压着的档案（舞台内，画在叠堆之后） ----------
+   最多三张封面，48px 虚焦：看得出是封面、看不清细节。径向遮罩把它们收在叠堆周围，边缘化回桌面。 */
+.heroPressed {
+  position: absolute;
+  inset: -16% -22% -10%;
+  z-index: -1;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(
+    50% 50% at 50% 50%,
+    #000 46%,
+    rgba(0, 0, 0, 0.4) 70%,
+    transparent 88%
+  );
+  mask-image: radial-gradient(
+    50% 50% at 50% 50%,
+    #000 46%,
+    rgba(0, 0, 0, 0.4) 70%,
+    transparent 88%
+  );
+}
+
+.heroPressedCover {
+  --cover-opacity: 0.5;
+  position: absolute;
+  width: 26%;
+  aspect-ratio: 5 / 4;
+  border-radius: 16px;
+  object-fit: cover;
+  /* 暗封面提亮一档：后层的物件在灯下不该是一块黑影 */
+  filter: blur(48px) saturate(1.2) brightness(1.22);
+  opacity: var(--cover-opacity);
+  animation: hero-pressed-in var(--dur-enter) var(--ease-enter) both;
+}
+
+/* 三张都从叠堆后面露一条边：左上、右腰、左下 */
+.heroPressedCover[data-pos='0'] {
+  left: 12%;
+  top: 8%;
+  transform: rotate(-10deg);
+}
+
+.heroPressedCover[data-pos='1'] {
+  left: 76%;
+  top: 36%;
+  transform: rotate(8deg);
+}
+
+.heroPressedCover[data-pos='2'] {
+  --cover-opacity: 0.42;
+  left: 8%;
+  top: 58%;
+  transform: rotate(3deg);
+}
+
+@keyframes hero-pressed-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- 左：3D 档案叠堆舞台 ---------- */
+.stackStage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(var(--g-stage-w, 620px), 100%);
+  height: var(--g-stage-h, 470px);
+  perspective: var(--g-perspective, 2200px);
+  perspective-origin: var(--g-origin, 50% 38%);
+  touch-action: pan-y;
+  overflow-anchor: none;
+}
+
+/* 无封面作品的磨砂标本内页：细格 + 对位圆环 + 暖青透光，不留素白空板 */
+.stackStage :global(.paper-blank) {
+  background:
+    radial-gradient(120% 90% at 84% 16%, rgba(31, 138, 131, 0.16) 0%, transparent 56%),
+    radial-gradient(100% 80% at 14% 88%, rgba(214, 188, 148, 0.24) 0%, transparent 62%),
+    linear-gradient(to right, rgba(146, 128, 98, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(146, 128, 98, 0.08) 1px, transparent 1px),
+    linear-gradient(155deg, #fffefb 0%, #f9f5eb 58%, #f1eadb 100%);
+  background-size:
+    100% 100%,
+    100% 100%,
+    18px 18px,
+    18px 18px,
+    100% 100%;
+}
+
+.stackStage :global(.paper-blank)::before {
+  content: '';
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 1px solid rgba(31, 138, 131, 0.24);
+  box-shadow:
+    inset 0 0 0 14px rgba(255, 254, 250, 0.34),
+    inset 0 0 0 15px rgba(146, 128, 98, 0.16);
+}
+
+.stackStage :global(.paper-blank__mark) {
+  padding: 3px 8px;
+  border: 1px solid rgba(146, 128, 98, 0.28);
+  border-radius: var(--r-pill);
+  background: rgba(255, 254, 250, 0.86);
+  color: var(--ink-3);
+}
+
+.stageCaption {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 15px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-pill);
+  background: rgba(255, 253, 248, 0.82);
+  box-shadow: var(--shadow-pill);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+  text-align: center;
+  white-space: nowrap;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.stageCaptionSwitching {
+  opacity: 0;
+  transform: translateY(5px);
+}
+
+.stageCaption strong {
+  font-weight: 500;
+  color: var(--ink-1);
+}
+
+.stageDotBtn {
+  height: 20px;
+  min-width: 14px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  box-shadow: none;
+  text-decoration: none;
+}
+
+.stageDotBtn:hover {
+  background: transparent;
+}
+
+.stageDotPill {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: rgba(110, 98, 80, 0.24);
+  transition:
+    width var(--dur-base) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.stageDotBtn:hover .stageDotPill {
+  background: rgba(110, 98, 80, 0.5);
+}
+
+.stageDotPillActive {
+  width: 20px;
+  background: var(--signal);
+  box-shadow: 0 0 0 2px var(--signal-soft);
+}
+
+/* 前后翻件：夹堆下方两侧的小圆钮，和指示器连成一排 */
+.stagePager {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stagePagerBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-pill);
+  background: rgba(255, 253, 248, 0.82);
+  box-shadow: none;
+  color: var(--ink-3);
+  text-decoration: none;
+  transform: none;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.stagePagerBtn:hover {
+  border-color: var(--line-3);
+  background: #fffdf8;
+  color: var(--ink-1);
+}
+
+/* 窄屏的明确入口：桌面端有索引悬停和盖在夹子上的链接，窄屏索引收成耳签后需要一行看得见的「查看」 */
+.stageEntry {
+  display: none;
+}
+
+/* ---------- 窄屏（≤720px） ---------- */
+@media (max-width: 720px) {
+  .stageCaption {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  .stageEntry {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 34px;
+    padding: 0 15px;
+    border: 1px solid var(--paper-line-strong);
+    border-radius: var(--r-pill);
+    background: rgba(255, 253, 248, 0.92);
+    color: var(--ink-1);
+    font-size: var(--fs-small);
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .stagePagerBtn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+  }
+}

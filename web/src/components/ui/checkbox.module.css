@@ -1,0 +1,117 @@
+.root {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(
+    --font-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI Variable Text',
+    'Segoe UI',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    sans-serif
+  );
+  font-size: var(--fs-body, 14px);
+  color: var(--ink-2, #3b3733);
+  cursor: pointer;
+  user-select: none;
+}
+
+.check[data-disabled='true'] {
+  cursor: not-allowed;
+}
+
+.check:hover .input:not(:disabled) + .label {
+  color: var(--ink-1, #1c1a17);
+}
+
+.check:hover .input:not(:disabled, :checked, :indeterminate) {
+  border-color: var(--ink-2, #3b3733);
+}
+
+.input {
+  appearance: none;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--line-3, rgba(60, 50, 36, 0.3));
+  border-radius: 5px;
+  background: var(--paper, #fffdf9);
+  cursor: inherit;
+  display: grid;
+  place-items: center;
+  transition:
+    background-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    box-shadow var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.input::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  transform: scale(0);
+  transition: transform var(--dur-base, 220ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+  background: var(--ink-inverse, #fbf8f2);
+  clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 22%, 86% 9%, 37% 70%);
+}
+
+.input:checked,
+.input:indeterminate {
+  border-color: var(--pill-ink, #1b1a18);
+  background: var(--pill-ink, #1b1a18);
+}
+
+.input:checked::before {
+  transform: scale(1);
+}
+
+.input:indeterminate::before {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  clip-path: none;
+  transform: scale(1);
+}
+
+.input:disabled {
+  background: var(--cream-2, #f4ecdf);
+  border-color: var(--line-1, rgba(60, 50, 36, 0.1));
+}
+
+.input:disabled:checked,
+.input:disabled:indeterminate {
+  background: var(--ink-4, #6d665c);
+  border-color: var(--ink-4, #6d665c);
+}
+
+.input:disabled + .label {
+  color: var(--ink-4, #6d665c);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--signal, #1f8a83);
+  outline-offset: 2px;
+}
+
+.label {
+  line-height: 1.4;
+}
+
+.help {
+  padding-left: 26px;
+  font-size: var(--fs-caption, 12px);
+  color: var(--ink-4, #6d665c);
+}

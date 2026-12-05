@@ -18,11 +18,11 @@ describe('Textarea', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
-  test('错误态同时给视觉与语义：红边框 + aria-invalid + 提示可被读屏关联', () => {
+  test('错误态同时给视觉与语义：data-invalid + aria-invalid + 提示可被读屏关联', () => {
     render(<Textarea aria-label="简介" error="至少写 10 个字" />);
     const el = screen.getByLabelText('简介');
     expect(el).toHaveAttribute('aria-invalid', 'true');
-    expect(el.className).toContain('border-red-500');
+    expect(el).toHaveAttribute('data-invalid', 'true');
     // 提示文本既是可见的 alert，也要能被 aria-describedby 指到。
     const hint = screen.getByRole('alert');
     expect(hint).toHaveTextContent('至少写 10 个字');
@@ -40,5 +40,12 @@ describe('Textarea', () => {
   test('禁用态透传给原生 textarea', () => {
     render(<Textarea aria-label="简介" disabled />);
     expect(screen.getByLabelText('简介')).toBeDisabled();
+  });
+
+  test('带 maxLength 时显示等宽字数计数，并随输入更新', () => {
+    render(<Textarea aria-label="简介" maxLength={100} defaultValue="hello" />);
+    expect(screen.getByTestId('textarea-count')).toHaveAttribute('data-count', '5 / 100');
+    fireEvent.change(screen.getByLabelText('简介'), { target: { value: 'hello world' } });
+    expect(screen.getByTestId('textarea-count')).toHaveAttribute('data-count', '11 / 100');
   });
 });

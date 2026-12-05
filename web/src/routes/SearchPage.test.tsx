@@ -172,3 +172,18 @@ test('模型与分类前端过滤且各最多展示 20 条', async () => {
   expect(await screen.findByText('共 21 条')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: '国际象棋' })).toBeNull();
 });
+
+/**
+ * 搜索词要「可见可清除」：工具条里的「清除」连页码一起清（与作品库同名同义），
+ * 清完回到「还没有搜索」，而不是停在一份没有关键词的结果里。
+ */
+test('有关键词时工具条出现「清除」，点击后回到还没有搜索', async () => {
+  vi.mocked(listDemos).mockResolvedValue(demoPage([]));
+  renderAt('/search?q=探针');
+
+  // 工具条按钮叫「清除」，空态里的动作叫「清除搜索」——两个名字不撞车。
+  fireEvent.click(await screen.findByRole('button', { name: '清除' }));
+
+  await waitFor(() => expect(screen.getByText('还没有搜索')).toBeInTheDocument());
+  expect(screen.getByLabelText('搜索作品')).toHaveProperty('value', '');
+});

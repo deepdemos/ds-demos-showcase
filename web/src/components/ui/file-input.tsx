@@ -1,4 +1,6 @@
-import type { ChangeEvent, Ref } from 'react';
+import { useId, useRef, useState, type ChangeEvent, type DragEvent, type Ref } from 'react';
+import { Icon } from './icon';
+import styles from './file-input.module.css';
 
 export interface FileInputProps {
   /** 选中文件的提示文案。用「选择一个 zip 包」这样的具体说法，不要写「上传文件」。 */
@@ -25,15 +27,15 @@ function humanSize(bytes: number): string {
   return `${bytes} 字节`;
 }
 
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === 'function') ref(value);
+  else if (ref && typeof ref === 'object') {
+    (ref as { current: T | null }).current = value;
+  }
+}
+
 /**
- * 文件选择。
- *
- * 为什么包一层原生 `input[type=file]` 而不是直接用：页面只能从控件库取控件，
- * 而「选中了什么、超没超限、清空」这套行为每个调用方都要重写一遍。
- * 大小上限在这里判，是为了让用户在**选完之后立刻**知道，而不是等上传到一半。
- *
- * 注意：这里判上限只是体验优化，服务端仍会拿真实请求体再判一次——
- * 前端能改的东西都不能当安全边界。
+ * 文件选择（磨砂 PP「开口夹」拖放区 + 选中后档案文件行）。
  */
 export function FileInput({
   label = '选择文件',
@@ -46,39 +48,136 @@ export function FileInput({
   onReject,
   ref,
 }: FileInputProps) {
-  const onChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const picked = event.target.files?.[0] ?? null;
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const errorId = useId();
+
+  const validateAndEmit = (picked: File | null) => {
     if (picked && maxBytes !== undefined && picked.size > maxBytes) {
       onReject?.(`文件 ${humanSize(picked.size)}，超过上限 ${humanSize(maxBytes)}`);
       // 清掉原生控件的选择，否则再次选同一个文件不会触发 change
-      event.target.value = '';
+      if (inputRef.current) inputRef.current.value = '';
       onFileChange(null);
       return;
     }
     onFileChange(picked);
   };
 
+  const onChange = (event: ChangeEvent<HTMLInputElement>) => {
+    validateAndEmit(event.target.files?.[0] ?? null);
+  };
+
+  const onDragOver = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    if (!disabled && !dragOver) setDragOver(true);
+  };
+
+  const onDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+      setDragOver(false);
+    }
+  };
+
+  const onDrop = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setDragOver(false);
+    if (disabled) return;
+    validateAndEmit(event.dataTransfer.files?.[0] ?? null);
+  };
+
+  const clearSelection = () => {
+    if (inputRef.current) inputRef.current.value = '';
+    onFileChange(null);
+  };
+
+  const nativeControl = (
+    <input
+      ref={(node) => {
+        inputRef.current = node;
+        assignRef(ref, node);
+      }}
+      type="file"
+      // 可访问名必须挂在这一个元素上：说明文案是兄弟节点里的文字，
+      // 读屏软件和端到端测试都关联不到原生控件本身。
+      aria-label={label}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? errorId : undefined}
+      accept={accept}
+      disabled={disabled}
+      onChange={onChange}
+      className={file ? styles.srInput : styles.nativeInput}
+    />
+  );
+
   return (
-    <div className="flex flex-col gap-1">
-      <input
-        ref={ref}
-        type="file"
-        // 可访问名必须挂在这一个元素上：上面那句说明是兄弟节点里的文字，
-        // 读屏软件和端到端测试都关联不到原生控件本身（它只会念 "Choose File"）。
-        aria-label={label}
-        accept={accept}
-        disabled={disabled}
-        onChange={onChange}
-        className="block w-full cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 file:mr-3 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1 file:text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:file:bg-gray-800"
-      />
-      <span className="text-xs text-gray-500 dark:text-gray-400">
-        {file ? `${label}：${file.name}（${humanSize(file.size)}）` : label}
-      </span>
-      {error && (
-        <span className="text-xs text-red-600 dark:text-red-400" role="alert">
-          {error}
-        </span>
+    <div className={styles.root}>
+      {file ? (
+        <>
+          {nativeControl}
+          <div className={styles.fileCard} data-invalid={error ? 'true' : undefined}>
+            <Icon name="file" size={22} className={styles.fileIcon} />
+            <div className={styles.fileBody}>
+              <div className={styles.fileName}>{file.name}</div>
+              <div className={styles.fileMeta}>
+                <span>{humanSize(file.size)}</span>
+                {' · '}
+                <span className={error ? styles.fileStatusErr : styles.fileStatusOk}>
+                  {error ? '校验未通过' : '已就绪'}
+                </span>
+              </div>
+            </div>
+            <div className={styles.fileActions}>
+              <button
+                type="button"
+                className={styles.fileBtn}
+                disabled={disabled}
+                onClick={() => inputRef.current?.click()}
+              >
+                更换
+              </button>
+              <button
+                type="button"
+                className={styles.fileBtn}
+                disabled={disabled}
+                onClick={clearSelection}
+              >
+                移除
+              </button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <label
+          className={styles.dropzone}
+          data-dragover={dragOver ? 'true' : undefined}
+          data-disabled={disabled ? 'true' : undefined}
+          data-invalid={error ? 'true' : undefined}
+          onDragOver={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+        >
+          {nativeControl}
+          <span className={styles.tab}>{accept ? `FILE · ${accept}` : 'FILE · UPLOAD'}</span>
+          <span className={styles.back}>
+            <span className={styles.mouth} />
+            <span className={styles.paper}>
+              <Icon name="upload" size={22} className={styles.paperIcon} />
+              <strong className={styles.paperTitle}>{label}</strong>
+              <span className={styles.paperHint}>
+                把作品文件拖到这里，或点击浏览
+                {maxBytes !== undefined ? `（上限 ${humanSize(maxBytes)}）` : ''}
+              </span>
+            </span>
+            <span className={styles.lip} />
+          </span>
+        </label>
       )}
+      {error ? (
+        <span id={errorId} className={styles.error} role="alert">
+          <Icon name="alert" size={14} className={styles.errorIcon} />
+          <span>{error}</span>
+        </span>
+      ) : null}
     </div>
   );
 }
