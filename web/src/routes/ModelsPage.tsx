@@ -1,11 +1,42 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Button, EmptyState, ErrorState, Input, Pagination, Skeleton } from '@/components/ui';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Input,
+  Pagination,
+  Select,
+  Skeleton,
+} from '@/components/ui';
 import { Page } from '@/components/layout/page';
 import { listModels, type Model } from '@/api';
 
 const PAGE_SIZE = 50;
+
+const STATUSES = ['all', 'active', 'candidate', 'unverified', 'deprecated'] as const;
+type StatusFilter = (typeof STATUSES)[number];
+
+const STATUS_OPTIONS = [
+  { value: 'all', label: '全部' },
+  { value: 'active', label: '可用' },
+  { value: 'candidate', label: '候选' },
+  { value: 'unverified', label: '未核实' },
+  { value: 'deprecated', label: '已退役' },
+] as const;
+
+const STATUS_LABELS: Record<Model['status'], string> = {
+  active: '可用',
+  candidate: '候选',
+  unverified: '未核实',
+  deprecated: '已退役',
+};
+
+/** URL 是用户能改的：未知状态一律按「全部」，不报错。 */
+function readStatus(raw: string | null): StatusFilter {
+  return (STATUSES as readonly string[]).includes(raw ?? '') ? (raw as StatusFilter) : 'all';
+}
 
 function matches(model: Model, q: string): boolean {
   if (q === '') return true;
@@ -13,22 +44,24 @@ function matches(model: Model, q: string): boolean {
   return (
     model.name.toLowerCase().includes(needle) ||
     model.slug.toLowerCase().includes(needle) ||
-    model.vendor.toLowerCase().includes(needle)
+    model.vendor.toLowerCase().includes(needle) ||
+    model.aliases.some((alias) => alias.toLowerCase().includes(needle))
   );
 }
 
 export function ModelsPage() {
   const [params, setParams] = useSearchParams();
   const q = (params.get('q') ?? '').trim();
+  const status = readStatus(params.get('status'));
   const page = Math.max(1, Number(params.get('page')) || 1);
   const [draft, setDraft] = useState(q);
 
   useEffect(() => setDraft(q), [q]);
 
   const query = useQuery({
-    queryKey: ['models', 'active'],
+    queryKey: ['models', status],
     queryFn: async (): Promise<Model[]> => {
-      const response = await listModels({ status: 'active' });
+      const response = status === 'all' ? await listModels() : await listModels({ status });
       if (response.status !== 200) throw new Error('模型目录加载失败（' + response.status + '）');
       return response.data.items;
     },
@@ -45,7 +78,24 @@ export function ModelsPage() {
   function submit(event: FormEvent) {
     event.preventDefault();
     const next = new URLSearchParams();
+    if (status !== 'all') next.set('status', status);
     if (draft.trim() !== '') next.set('q', draft.trim());
+    setParams(next);
+  }
+
+  function changeStatus(next: string) {
+    const nextParams = new URLSearchParams(params);
+    if (next === 'all') nextParams.delete('status');
+    else nextParams.set('status', next);
+    nextParams.delete('page');
+    setParams(nextParams);
+  }
+
+  function clearSearch() {
+    const next = new URLSearchParams(params);
+    next.delete('q');
+    next.delete('page');
+    setDraft('');
     setParams(next);
   }
 
@@ -56,17 +106,41 @@ export function ModelsPage() {
     setParams(next, { replace: true });
   }
 
+  const emptyTitle = q
+    ? '没有匹配的模型'
+    : status === 'all'
+      ? '模型目录还是空的'
+      : '这个状态下还没有模型';
+  const emptyDescription = q
+    ? '换一个关键词试试。'
+    : status === 'all'
+      ? '模型目录同步后会出现在这里。'
+      : '该状态下暂时没有登记模型，可以切换到其他状态看看。';
+
   return (
     <Page title="模型目录" description="站内登记的模型档案：厂商、状态与引用它的作品。按名字排序。">
-      <form className="mt-6 flex max-w-xl items-end gap-2" onSubmit={submit} role="search">
-        <label className="flex flex-1 flex-col gap-1 text-sm">
+      <form
+        className="mt-6 flex max-w-3xl flex-wrap items-end gap-2"
+        onSubmit={submit}
+        role="search"
+      >
+        <div className="flex w-36 flex-col gap-1 text-sm">
+          状态
+          <Select
+            value={status}
+            options={STATUS_OPTIONS}
+            onChange={changeStatus}
+            ariaLabel="状态"
+          />
+        </div>
+        <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
           关键词
           <Input
             fullWidth
             type="search"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="模型名、slug 或厂商"
+            placeholder="模型名、别名、slug 或厂商"
             maxLength={100}
             aria-label="搜索模型"
           />
@@ -75,13 +149,7 @@ export function ModelsPage() {
           搜索
         </Button>
         {q !== '' ? (
-          <Button
-            type="button"
-            onClick={() => {
-              setDraft('');
-              setParams(new URLSearchParams());
-            }}
-          >
+          <Button type="button" onClick={clearSearch}>
             清除
           </Button>
         ) : null}
@@ -106,10 +174,7 @@ export function ModelsPage() {
 
       {query.data && filtered.length === 0 ? (
         <div className="mt-6">
-          <EmptyState
-            title={q ? '没有匹配的模型' : '模型目录还是空的'}
-            description={q ? '换一个关键词试试。' : '模型目录同步后会出现在这里。'}
-          />
+          <EmptyState title={emptyTitle} description={emptyDescription} />
         </div>
       ) : null}
 
@@ -122,22 +187,34 @@ export function ModelsPage() {
                 className="flex flex-wrap items-center justify-between gap-2 py-3"
               >
                 <div className="min-w-0">
-                  <Link
-                    className="font-medium text-gray-900 underline-offset-2 hover:underline"
-                    to={'/models/' + model.slug}
-                  >
-                    {model.name}
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      className="font-medium text-gray-900 underline-offset-2 hover:underline"
+                      to={'/models/' + model.slug}
+                    >
+                      {model.name}
+                    </Link>
+                    <span className="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-600">
+                      {STATUS_LABELS[model.status]}
+                    </span>
+                  </div>
                   <p className="m-0 mt-0.5 text-xs text-gray-500">
                     {model.vendor || '厂商未标注'} · {model.slug}
                   </p>
                 </div>
-                <Link
-                  className="text-sm underline"
-                  to={'/demos?model=' + encodeURIComponent(model.slug)}
-                >
-                  相关作品
-                </Link>
+                <div className="flex flex-wrap items-center gap-3">
+                  {model.status === 'deprecated' && model.mergedIntoSlug !== '' ? (
+                    <Link className="text-sm underline" to={'/models/' + model.mergedIntoSlug}>
+                      已并入 {model.mergedIntoSlug}
+                    </Link>
+                  ) : null}
+                  <Link
+                    className="text-sm underline"
+                    to={'/demos?model=' + encodeURIComponent(model.slug)}
+                  >
+                    相关作品
+                  </Link>
+                </div>
               </li>
             ))}
           </ul>
