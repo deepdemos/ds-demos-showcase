@@ -193,6 +193,7 @@ const (
 // Defines values for ErrorCode.
 const (
 	AppealPending        ErrorCode = "appeal_pending"
+	ConfirmRequired      ErrorCode = "confirm_required"
 	Conflict             ErrorCode = "conflict"
 	DerivativePurged     ErrorCode = "derivative_purged"
 	EmailNotVerified     ErrorCode = "email_not_verified"
@@ -408,6 +409,23 @@ const (
 const (
 	ReviewResultModerationStateApproved ReviewResultModerationState = "approved"
 	ReviewResultModerationStateRejected ReviewResultModerationState = "rejected"
+)
+
+// Defines values for SetAdminUserRoleRequestConfirm.
+const (
+	SetAdminUserRoleRequestConfirmTrue SetAdminUserRoleRequestConfirm = true
+)
+
+// Defines values for SetAdminUserStatusRequestConfirm.
+const (
+	SetAdminUserStatusRequestConfirmTrue SetAdminUserStatusRequestConfirm = true
+)
+
+// Defines values for SetAdminUserStatusRequestStatus.
+const (
+	AdminUserBan     SetAdminUserStatusRequestStatus = "banned"
+	AdminUserRestore SetAdminUserStatusRequestStatus = "active"
+	AdminUserSuspend SetAdminUserStatusRequestStatus = "suspended"
 )
 
 // Defines values for SiteSettingValueType.
@@ -675,6 +693,34 @@ type AdminModelRow struct {
 // AdminSettingsList defines model for AdminSettingsList.
 type AdminSettingsList struct {
 	Items []SiteSettingItem `json:"items"`
+}
+
+// AdminUser defines model for AdminUser.
+type AdminUser struct {
+	DisplayName string `json:"displayName"`
+
+	// Id 账号 ID（accounts.id）
+	Id int64 `json:"id"`
+
+	// PreviousStatus 解除本次限制应恢复到的状态，见标准对象 §ST-1。
+	PreviousStatus *string `json:"previousStatus"`
+	Role           string  `json:"role"`
+
+	// Status 账号状态取值域，见标准对象 §ST-1
+	Status AccountStatus `json:"status"`
+
+	// StatusReason 最近一条账号状态变更的审计理由，无审计时为空。
+	StatusReason *string   `json:"statusReason"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+	Username     string    `json:"username"`
+}
+
+// AdminUserList defines model for AdminUserList.
+type AdminUserList struct {
+	Items    []AdminUser `json:"items"`
+	Page     int         `json:"page"`
+	PageSize int         `json:"pageSize"`
+	Total    int64       `json:"total"`
 }
 
 // AppealDecision defines model for AppealDecision.
@@ -2759,6 +2805,39 @@ type RevisionList struct {
 	Items []DemoRevision `json:"items"`
 }
 
+// SetAdminUserRoleRequest defines model for SetAdminUserRoleRequest.
+type SetAdminUserRoleRequest struct {
+	// Confirm 必须明确传 true。
+	Confirm SetAdminUserRoleRequestConfirm `json:"confirm"`
+
+	// Reason 去掉首尾空白后仍须非空。
+	Reason string `json:"reason"`
+
+	// Role roles 中登记的角色键。
+	Role string `json:"role"`
+}
+
+// SetAdminUserRoleRequestConfirm 必须明确传 true。
+type SetAdminUserRoleRequestConfirm bool
+
+// SetAdminUserStatusRequest defines model for SetAdminUserStatusRequest.
+type SetAdminUserStatusRequest struct {
+	// Confirm 必须明确传 true。
+	Confirm SetAdminUserStatusRequestConfirm `json:"confirm"`
+
+	// Reason 去掉首尾空白后仍须非空。
+	Reason string `json:"reason"`
+
+	// Status active 表示解除一层限制，其他值表示施加或改判限制。
+	Status SetAdminUserStatusRequestStatus `json:"status"`
+}
+
+// SetAdminUserStatusRequestConfirm 必须明确传 true。
+type SetAdminUserStatusRequestConfirm bool
+
+// SetAdminUserStatusRequestStatus active 表示解除一层限制，其他值表示施加或改判限制。
+type SetAdminUserStatusRequestStatus string
+
 // SiteSettingItem defines model for SiteSettingItem.
 type SiteSettingItem struct {
 	// DefaultValue 注册表默认值
@@ -2996,6 +3075,15 @@ type ListDemoReviewQueueParamsState string
 
 // ReviewEntityParamsKind defines parameters for ReviewEntity.
 type ReviewEntityParamsKind string
+
+// ListAdminUsersParams defines parameters for ListAdminUsers.
+type ListAdminUsersParams struct {
+	Page     *int `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Q 用户名或显示名的子串，忽略大小写和首尾空白。
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
 
 // ListDemosParams defines parameters for ListDemos.
 type ListDemosParams struct {
@@ -3422,6 +3510,12 @@ type ReviewEntityJSONRequestBody = ReviewDecision
 
 // UpdateAdminSettingsJSONRequestBody defines body for UpdateAdminSettings for application/json ContentType.
 type UpdateAdminSettingsJSONRequestBody = UpdateAdminSettingsRequest
+
+// SetAdminUserRoleJSONRequestBody defines body for SetAdminUserRole for application/json ContentType.
+type SetAdminUserRoleJSONRequestBody = SetAdminUserRoleRequest
+
+// SetAdminUserStatusJSONRequestBody defines body for SetAdminUserStatus for application/json ContentType.
+type SetAdminUserStatusJSONRequestBody = SetAdminUserStatusRequest
 
 // PostAuthEmailCodeJSONRequestBody defines body for PostAuthEmailCode for application/json ContentType.
 type PostAuthEmailCodeJSONRequestBody = EmailCodeRequest
