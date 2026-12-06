@@ -95,6 +95,9 @@ export function checkDockerDeploy({ compose, apiDockerfile, webDockerfile }) {
   if (!/nginx\.conf\.template/.test(webDockerfile)) {
     problems.push('web 镜像没有把 nginx.conf.template 放进 templates 目录（上游地址会写死）');
   }
+  if (!/\/usr\/share\/nginx\/html\/labs/.test(webDockerfile)) {
+    problems.push('web 镜像没有把 labs 产物装进 /usr/share/nginx/html/labs');
+  }
 
   return { ok: problems.length === 0, problems };
 }

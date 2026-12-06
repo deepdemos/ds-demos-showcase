@@ -44,6 +44,7 @@ ENTRYPOINT ["/app/entrypoint.sh"]
 const goodWeb = `
 FROM nginx:1.27-alpine
 COPY deploy/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=labs-build /src/labs/dist /usr/share/nginx/html/labs
 `;
 
 const run = (over = {}) =>
@@ -115,6 +116,15 @@ test('web 镜像没把模板放进 templates → 红（上游地址会写死）'
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('nginx.conf.template')),
+    r.problems.join('; '),
+  );
+});
+
+test('web 镜像没装配 labs 产物 → 红（/labs/index.html 会缺失）', () => {
+  const r = run({ webDockerfile: goodWeb.replace('/usr/share/nginx/html/labs', '/tmp/nope') });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('/usr/share/nginx/html/labs')),
     r.problems.join('; '),
   );
 });

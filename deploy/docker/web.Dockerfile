@@ -20,6 +20,18 @@ COPY web/ ./
 # 构建前先做 typecheck（package.json 的 build 里已经带了），失败就不出镜像。
 RUN pnpm build
 
+FROM node:24-alpine AS labs-build
+
+RUN corepack enable && corepack prepare pnpm@11.21.0 --activate
+
+WORKDIR /src/labs
+
+COPY frontends/labs/package.json frontends/labs/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY frontends/labs/ ./
+RUN pnpm build
+
 FROM nginx:1.27-alpine
 
 # 官方镜像会把这个目录里的 *.template 用 envsubst 渲染到 conf.d，
@@ -27,6 +39,7 @@ FROM nginx:1.27-alpine
 COPY deploy/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY deploy/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=build /src/web/dist /usr/share/nginx/html
+COPY --from=labs-build /src/labs/dist /usr/share/nginx/html/labs
 
 ENV API_UPSTREAM=api:8080
 
