@@ -659,7 +659,7 @@ export const getListDemosUrl = (params?: ListDemosParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
-    const explodeParameters = ["genre","technique","subject","model"];
+    const explodeParameters = ["genre","technique","subject","model","author"];
 
     if (Array.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {

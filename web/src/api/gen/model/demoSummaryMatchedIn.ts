@@ -33,10 +33,11 @@
  */
 
 /**
- * 这条结果是因为**标题**命中搜索词，还是只有**简介**命中。
+ * 这条结果是因为**标题**、**简介**还是**分类文本**命中搜索词。
+ * 优先级依次为标题 → 简介 → 分类：多处同时命中时只报最靠前的一处。
  *
- * 没有搜索词时恒为 `title`。只匹配简介时，列表上显示的标题里看不到关键词，
- * 界面必须标出来——否则用户会以为「搜出来的东西不相关」。
+ * 没有搜索词时恒为 `title`。只匹配简介或分类时，列表上显示的标题里
+ * 看不到关键词，界面必须标出来——否则用户会以为「搜出来的东西不相关」。
  */
 export type DemoSummaryMatchedIn = typeof DemoSummaryMatchedIn[keyof typeof DemoSummaryMatchedIn];
 
@@ -44,4 +45,5 @@ export type DemoSummaryMatchedIn = typeof DemoSummaryMatchedIn[keyof typeof Demo
 export const DemoSummaryMatchedIn = {
   title: 'title',
   description: 'description',
+  classification: 'classification',
 } as const;

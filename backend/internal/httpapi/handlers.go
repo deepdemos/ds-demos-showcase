@@ -42,7 +42,7 @@ const (
 	// 分页口径与治理域 §P5 一致：默认 50，上限 200。
 	// maxSearchLen 与契约里 q 的 maxLength 保持一致。
 	maxSearchLen = 100
-	// maxFilterValues 与契约里四个筛选参数的 maxItems 保持一致。
+	// maxFilterValues 与契约里筛选参数的 maxItems 保持一致。
 	maxFilterValues = 50
 	defaultPageSize = 50
 	maxPageSize     = 200
