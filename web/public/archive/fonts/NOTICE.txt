@@ -9,8 +9,7 @@ Font shards are copied byte-for-byte from that package. CSS family names,
 weight mappings and URLs are adapted for the existing interface.
 Upstream copyright: Copyright © 2020-2023 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
 Upstream project: https://github.com/mobeicanyue/misans-webfont
-Package source, integrity and file hashes in repository: misans-webfont-4.3.1/source.json (build metadata omitted from release)
-Upstream README in repository: misans-webfont-4.3.1/UPSTREAM-README.md
+Upstream package metadata and README are not mirrored in this public directory; see the upstream repository for package documentation.
 Font license: MiSans-license.pdf (retained separately from upstream tooling license).
 
-Production retains the complete Regular (400), Demibold (600), and Bold (700) glyph sets. Unreferenced Light shards were removed from the repository; source metadata is excluded from builds and retained font bytes remain unchanged.
+This directory retains the complete Regular (400, 188 shards), Demibold (600, 188 shards), and Bold (700, 189 shards) .woff2 sets (565 shards total). Unreferenced Light shards and upstream build metadata are omitted, and retained font bytes remain unchanged.
