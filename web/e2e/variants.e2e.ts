@@ -74,3 +74,13 @@ test('从 labs 切回默认版，URL 仍不变', async ({ app, screen, browser }
   expect(html).toContain('id="root"');
   expect(html).not.toContain('/labs/assets/');
 });
+
+test('兜底页不读 SPA，仍能切回默认版', async ({ app, screen }) => {
+  await app.open('/_frontend');
+
+  await expect(screen.getByRole('heading', { name: '这套前端暂时不可用' })).toBeVisible();
+  await expect(screen.getByRole('link', { name: '切回默认版' })).toHaveAttribute(
+    'href',
+    '/_frontend/classic?next=/',
+  );
+});

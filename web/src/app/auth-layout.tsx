@@ -1,4 +1,4 @@
-import { Link, Outlet } from 'react-router';
+import { Link, Outlet, useLocation } from 'react-router';
 import { RouteTitle } from './RouteTitle';
 
 /**
@@ -8,6 +8,7 @@ import { RouteTitle } from './RouteTitle';
  * 一次无意义的跳转。保留品牌与“回作品库”一条退路。
  */
 export function AUTH() {
+  const location = useLocation();
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-gray-900">
       <RouteTitle />
@@ -32,6 +33,14 @@ export function AUTH() {
           <Link className="underline" to="/community-guidelines">
             社区规范
           </Link>
+          <a
+            className="underline"
+            href={
+              '/_frontend/classic?next=' + encodeURIComponent(location.pathname + location.search)
+            }
+          >
+            切回默认版
+          </a>
         </div>
       </footer>
     </div>

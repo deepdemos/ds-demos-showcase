@@ -13,7 +13,8 @@
  *
  * 前端 location 生成器按源清单里的每个 enabled 变种各生成一份：默认版占 /，
  * 非默认变种占自己的 artifactRoot；cookie 判定表把已声明路由交给变种文档，
- * 未声明路由与缺失的变种文档回退默认版；资源段仍各自 404，不参与回退。
+ * 未声明路由、缺失的变种文档与 enabled=false 的变种回退默认版；资源段仍各自 404，不参与回退。
+ * 回退时由 @spa_document_fallback 下发一条短时提示 cookie；/_frontend 是独立静态兜底页。
  * build-meta 登记所有启用变种的构建产物；#671 起 labs 也由 frontends/labs 独立构建，
  * 镜像必须把每个 dist 装到对应 artifactRoot。
  *
@@ -34,7 +35,7 @@ import {
 
 export const BUILD_META = join(ROOT, 'deploy', 'variants', 'build-meta.json');
 
-const COMPILER_VERSION = 'edge-compiler/3';
+const COMPILER_VERSION = 'edge-compiler/4';
 
 /**
  * 两份部署目标的差异只允许出现在这些字段：上游、站点根、TLS/80、安全头 include。
@@ -119,10 +120,10 @@ function renderVariantCookieMap(variants) {
   const names = VARIANT_COOKIE_NAMES.map(escapeMapRegex).join('|');
   const entries = variants
     .filter((variant) => !variant.default)
-    .map(
-      (variant) =>
-        `    "~*(?:^|;\\s*)(?:${names})=${escapeMapRegex(variant.variantId)}(?:;|$)" "${variant.variantId}";`,
-    );
+    .map((variant) => {
+      const value = variant.enabled ? variant.variantId : `${variant.variantId}!`;
+      return `    "~*(?:^|;\\s*)(?:${names})=${escapeMapRegex(variant.variantId)}(?:;|$)" "${value}";`;
+    });
   return `map $http_cookie $variant_cookie {
     default "";
 ${entries.join('\n')}
@@ -136,6 +137,11 @@ ${entries.join('\n')}
 function renderVariantDocumentMap(variants) {
   const entries = [];
   for (const variant of variants.filter((item) => !item.default)) {
+    if (!variant.enabled) {
+      // 下线变种的 cookie 全部落兜底文档；即使产物还在，也不再提供它的任何路由。
+      entries.push(`    "~^${variant.variantId}!:" @spa_document_fallback;`);
+      continue;
+    }
     for (const route of variant.routes) {
       const source = compilePattern(route).regexp.source.replace(/^\^/, '');
       entries.push(`    "~^${variant.variantId}:${source}" @spa_document_${variant.variantId};`);
@@ -147,10 +153,23 @@ ${entries.join('\n')}
 }`;
 }
 
+/** 下线变种回退时写一条可被默认版读到的短时 cookie；默认版弹提示后自己删掉。 */
+function renderVariantNoticeMap(variants) {
+  const entries = variants
+    .filter((variant) => !variant.default && !variant.enabled)
+    .map((variant) => `    "~^${escapeMapRegex(variant.variantId)}!$" "${variant.variantId}";`);
+  return `map $variant_cookie $variant_fallback_notice {
+    default "";
+${entries.join('\n')}
+}`;
+}
+
 function renderVariantMaps(variants) {
   return `${renderVariantCookieMap(variants)}
 
-${renderVariantDocumentMap(variants)}`;
+${renderVariantDocumentMap(variants)}
+
+${renderVariantNoticeMap(variants)}`;
 }
 
 /** 生成单个变种的前端 location 块；两份 nginx 配置共用同一份文本。 */
@@ -174,7 +193,7 @@ function renderVariantFrontend(target, variant, layoutEntry) {
         include ${target.securityInclude};
         add_header Cache-Control "no-cache" always;
         add_header Vary "Cookie" always;
-        try_files ${documentPath} =404;
+        try_files /__spa_document_missing__ $spa_document_fallback;
     }`
     : `    # 变种文档：直接访问 ${root} 与 ${documentPath}，以及 SPA 回退，都拿同一组头。
     # 产物缺失时回退默认版文档；资源段另走 404，不参与回退。
@@ -219,22 +238,47 @@ ${directLocations}
 
 /** 生成与部署目标无关的前端 location 块；默认版最后渲染，保证 location / 兜底。 */
 function renderFrontend(target, variants, layout) {
-  const defaultVariant = variants.find((variant) => variant.default);
+  const enabledVariants = variants.filter((variant) => variant.enabled);
+  const defaultVariant = enabledVariants.find((variant) => variant.default);
   if (!defaultVariant) throw new Error('源清单里没有启用的默认变种');
   const defaultEntry = layout[defaultVariant.variantId];
-
-  const blocks = variants
+  const blocks = enabledVariants
     .filter((variant) => !variant.default)
     .map((variant) => renderVariantFrontend(target, variant, layout[variant.variantId]));
   blocks.push(renderVariantFrontend(target, defaultVariant, defaultEntry));
 
-  // 裸 /_frontend 必须精确命中；location /_frontend/ 不会匹配它。
-  // 真正的切换端点与兜底页分别在 #672 / #675，这里先挡住 SPA 兜底。
+  // 下线变种的资源前缀仍然必须存在且 404；否则会掉进默认版 SPA，
+  // 让一个本应下线的 /labs/assets/x.js 返回 HTML。
+  const enabledAssets = new Set(enabledVariants.map((variant) => layout[variant.variantId].assetsPrefix));
+  for (const variant of variants.filter((item) => !item.enabled)) {
+    const entry = layout[variant.variantId];
+    if (!entry || enabledAssets.has(entry.assetsPrefix)) continue;
+    blocks.push(`    # 下线变种（${variant.variantId}）：产物保留一个发布周期，但资源不再可达。
+    location ${entry.assetsPrefix} {
+        include ${target.securityInclude};
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }`);
+  }
+
+  // 下线变种的文档回退：默认版 HTML + 一条短时提示 cookie（默认版 UI 读取后删除）。
+  blocks.push(`    location @spa_document_fallback {
+        include ${target.securityInclude};
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        add_header Set-Cookie "dd_variant_fallback=$variant_fallback_notice; Path=/; Max-Age=60; SameSite=Lax" always;
+        try_files /index.html =404;
+    }`);
+
+  // 独立兜底页：不读 SPA、不依赖任何 JS；即使变种脚本整体崩掉也能回到默认版。
+  // 裸 /_frontend 必须精确命中；/_frontend/<id> 仍由 #732 的切换端点接管。
   blocks.push(`    location = /_frontend {
         include ${target.securityInclude};
         add_header Cache-Control "no-store" always;
-        default_type text/plain;
-        return 200 "frontend variant switch endpoint is not enabled yet";
+        add_header X-Robots-Tag "noindex" always;
+        default_type text/html;
+        charset utf-8;
+        return 200 '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>前端不可用 · DeepDemos</title><h1>这套前端暂时不可用</h1><p>当前选择的变种没有启用，或它的页面脚本坏了。可以回到默认版继续浏览。</p><p><a href="/_frontend/classic?next=/">切回默认版</a></p></html>';
     }`);
 
   blocks.push(`    # ---- 前端：SPA 路由（默认版 / cookie 选择的变种）----
@@ -473,15 +517,17 @@ export function compileVariantEdge({ manifestText, layout = VARIANT_LAYOUT } = {
   if (enabledVariants.length === 0) throw new Error('源清单里没有启用的变种');
   const defaultVariant = enabledVariants.find((variant) => variant.default);
   if (!defaultVariant) throw new Error('源清单里没有启用的默认变种');
-  for (const variant of enabledVariants) {
+  for (const variant of variants) {
     if (!layout[variant.variantId]) throw new Error(`变种缺少产物布局：${variant.variantId}`);
-    // 让唯一匹配器先编译每个变种的 pattern；边缘规则不另写正则。
-    compiledRouteRegexes(variant);
+    if (variant.enabled) {
+      // 让唯一匹配器先编译每个启用变种的 pattern；边缘规则不另写正则。
+      compiledRouteRegexes(variant);
+    }
   }
 
-  const hostFrontend = renderFrontend(EDGE_TARGETS.host, enabledVariants, layout);
-  const dockerFrontend = renderFrontend(EDGE_TARGETS.docker, enabledVariants, layout);
-  const variantMaps = renderVariantMaps(enabledVariants);
+  const hostFrontend = renderFrontend(EDGE_TARGETS.host, variants, layout);
+  const dockerFrontend = renderFrontend(EDGE_TARGETS.docker, variants, layout);
+  const variantMaps = renderVariantMaps(variants);
   const meta = buildEdgeMeta({ manifestText, variants, layout });
   return {
     host: renderHostConfig(EDGE_TARGETS.host, hostFrontend, variantMaps),

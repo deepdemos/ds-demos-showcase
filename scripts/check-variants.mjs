@@ -92,11 +92,6 @@ export function checkVariants({ manifestText, pages, redirects, layout = VARIANT
     return { ok: false, problems: [`无法生成默认版源清单：${error.message}`] };
   }
 
-  const rendered = renderSourceManifest(expected);
-  if (manifestText !== rendered) {
-    problems.push('源清单与重新生成的结果不一致（请运行 node scripts/generate-variant-source.mjs）');
-  }
-
   let variants;
   try {
     variants = JSON.parse(manifestText);
@@ -105,6 +100,22 @@ export function checkVariants({ manifestText, pages, redirects, layout = VARIANT
   }
   if (!Array.isArray(variants)) {
     return { ok: false, problems: [...problems, '源清单必须是变种数组'] };
+  }
+
+  // enabled 是运维下线开关，不是从路由表推导出来的字段：允许清单把某个
+  // 非默认变种标成 false，其余字段仍必须与重新生成的结果逐字一致。
+  const enabledByVariant = new Map(
+    variants
+      .filter((variant) => variant && typeof variant === 'object' && typeof variant.enabled === 'boolean')
+      .map((variant) => [variant.variantId, variant.enabled]),
+  );
+  const expectedWithFlags = expected.map((variant) => ({
+    ...variant,
+    enabled: enabledByVariant.get(variant.variantId) ?? variant.enabled,
+  }));
+  const rendered = renderSourceManifest(expectedWithFlags);
+  if (manifestText !== rendered) {
+    problems.push('源清单与重新生成的结果不一致（请运行 node scripts/generate-variant-source.mjs）');
   }
 
   const seenIds = new Set();
@@ -177,6 +188,7 @@ export function checkVariants({ manifestText, pages, redirects, layout = VARIANT
     problems.push('缺少默认变种 classic');
   } else {
     if (classic.default !== true) problems.push('classic 必须是 default: true');
+    if (classic.enabled !== true) problems.push('classic 必须 enabled: true（默认版不能下线）');
     const expectedClassic = expected.find((entry) => entry.variantId === DEFAULT_VARIANT_ID);
     if (expectedClassic && !sameList(classic.routes ?? [], expectedClassic.routes)) {
       problems.push('classic 的 routes 必须等于默认版完整 URL 空间（pages 去 * + redirects.from）');

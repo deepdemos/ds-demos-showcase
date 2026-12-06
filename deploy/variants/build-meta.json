@@ -1,5 +1,5 @@
 {
-  "buildId": "sha256:83be8b42f892bbbc",
+  "buildId": "sha256:4f17d12ec8603a8e",
   "sourceManifestSha256": "88629559322c3d8d57c726258b8ac40774ca1313d0da309de716a39c11e12320",
   "note": "边沿配置覆盖所有启用变种；build-meta 登记每个启用变种的构建产物，镜像必须逐个装配。buildId 只落在产物旁元数据，不写入源清单。",
   "variants": {

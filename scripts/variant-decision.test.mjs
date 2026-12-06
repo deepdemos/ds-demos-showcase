@@ -63,7 +63,7 @@ function documentName(config, cookie, uri, artifactPresent) {
   const target = targetFor(config, cookie, uri);
   if (target === '@spa_document_labs' && !artifactPresent) return 'classic';
   if (target === '@spa_document_labs') return 'labs';
-  if (target === '@spa_document') return 'classic';
+  if (target === '@spa_document' || target === '@spa_document_fallback') return 'classic';
   throw new Error(`未知文档目标 ${target}`);
 }
 
@@ -149,6 +149,14 @@ test('判定表 8 行：cookie / 子集 / 缺产物 / 默认兜底 / 资源 404'
       `${row.name} 的判定不对`,
     );
   }
+});
+
+test('enabled=false 的 labs cookie 落兜底文档并写下线提示', () => {
+  assert.match(withoutLabsArtifact, /map \$variant_cookie \$variant_fallback_notice \{/);
+  assert.match(withoutLabsArtifact, /"~\^labs!\$" "labs";/);
+  assert.match(withoutLabsArtifact, /location @spa_document_fallback \{/);
+  assert.match(withoutLabsArtifact, /Set-Cookie "dd_variant_fallback=\$variant_fallback_notice/);
+  assert.match(withoutLabsArtifact, /location \/labs\/assets\/ \{[\s\S]*?try_files \$uri =404;/);
 });
 
 test('文档出口不是 3xx：fallback 必须 try_files 到文档', () => {

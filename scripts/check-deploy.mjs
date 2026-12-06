@@ -22,6 +22,7 @@
  *   3. cookie 判定表把 labs 的已声明路由映射到自己的文档，未声明路由落默认版；
  *      变种文档缺失时 `@spa_document_<id>` 回退 `@spa_document`，资源段仍 404；
  *   4. 每个变种的静态资源前缀各自 `Cache-Control: immutable` 且 `try_files $uri =404`；
+ *      `/_frontend/` 前缀代理 Go 切换端点，`/_frontend` 精确匹配独立静态 HTML（不落 SPA）；
  *   5. `location /` 的最后一项 `try_files` 必须是 cookie 判定表，不逐字匹配旧写法；
  *   6. 每个出现 `add_header` 的 location 都必须 include 安全头（否则会整体覆盖 server 级）；
  *   7. `client_max_body_size` 不小于契约允许的 200 MiB；
@@ -284,6 +285,29 @@ function checkEdgeConfig(config, label, variants) {
           }
         }
       }
+    }
+  }
+
+  const fallbackPage = find('= /_frontend');
+  if (!fallbackPage) {
+    problems.push(`${label} 没有精确 location = /_frontend（裸路径会掉进 SPA 兜底）`);
+  } else {
+    // 兜底页必须自己是一份静态 HTML，不能靠 SPA 客户端脚本渲染：变种脚本整体坏掉时
+    // 它仍要能回到默认版。否则「兜底」只是换了一套同样会白屏的 JS。
+    if (!/default_type\s+text\/html/.test(fallbackPage)) {
+      problems.push(`${label} 的 /_frontend 没有 default_type text/html`);
+    }
+    if (!/return\s+200\s+['"]<!doctype html/i.test(fallbackPage)) {
+      problems.push(`${label} 的 /_frontend 没有直接返回静态 HTML`);
+    }
+    if (!/X-Robots-Tag\s+"?noindex/i.test(fallbackPage)) {
+      problems.push(`${label} 的 /_frontend 没有 X-Robots-Tag noindex`);
+    }
+    if (!/href=\"\/_frontend\/classic\?next=\//.test(fallbackPage)) {
+      problems.push(`${label} 的 /_frontend 没有切回默认版的链接`);
+    }
+    if (/id=\"root\"/.test(fallbackPage)) {
+      problems.push(`${label} 的 /_frontend 依赖 SPA 根节点，脚本坏掉时会白屏`);
     }
   }
 

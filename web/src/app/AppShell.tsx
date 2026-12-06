@@ -207,6 +207,14 @@ export function AppShell() {
           <Link className="underline" to="/about">
             关于
           </Link>
+          <a
+            className="underline"
+            href={
+              '/_frontend/classic?next=' + encodeURIComponent(location.pathname + location.search)
+            }
+          >
+            切回默认版
+          </a>
           {import.meta.env.DEV ? (
             <Link className="underline" to="/dev-room">
               开发房间

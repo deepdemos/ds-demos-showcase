@@ -128,3 +128,23 @@ test('两份配置的非前端差异仅限上游、站点根、TLS/80 与安全�
   assert.match(artifacts.host, /listen 443 ssl;/);
   assert.doesNotMatch(artifacts.docker, /listen 443|ssl_certificate/);
 });
+
+test('enabled=false：资源仍 404，文档回落默认版并带提示 cookie，兜底页不读 SPA', () => {
+  const variants = JSON.parse(manifestText);
+  variants.find((variant) => variant.variantId === 'labs').enabled = false;
+  const disabled = compileVariantEdge({ manifestText: JSON.stringify(variants, null, 2) });
+
+  for (const config of [disabled.host, disabled.docker]) {
+    assert.match(config, /map \$variant_cookie \$variant_fallback_notice \{/);
+    assert.ok(config.includes(String.raw`"~^labs!$" "labs";`));
+    assert.match(config, /location @spa_document_fallback \{/);
+    assert.match(config, /Set-Cookie "dd_variant_fallback=\$variant_fallback_notice/);
+    assert.match(locationBody(config, VARIANT_LAYOUT.labs.assetsPrefix), /try_files \$uri =404;/);
+    const page = locationBody(config, '=\\s+\\/_frontend');
+    assert.match(page, /default_type text\/html/);
+    assert.match(page, /X-Robots-Tag "noindex"/);
+    assert.match(page, /href="\/_frontend\/classic\?next=\/"/);
+    assert.doesNotMatch(page, /id="root"/);
+  }
+  assert.equal(JSON.parse(disabled.meta).variants.labs, undefined);
+});

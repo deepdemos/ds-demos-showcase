@@ -122,3 +122,18 @@ test('真实仓库：清单覆盖 pages 去 * + redirects.from，且无 * / buil
   assert.ok(labs.routes.length > 0);
   assert.ok(labs.routes.length < classic.routes.length);
 });
+
+test('非默认变种 enabled=false 是合法下线状态', () => {
+  const variants = fixture();
+  variants[1].enabled = false;
+  const result = run(renderSourceManifest(variants));
+  assert.equal(result.ok, true, result.problems.join('; '));
+});
+
+test('默认变种不能 enabled=false', () => {
+  const variants = fixture();
+  variants[0].enabled = false;
+  const result = run(renderSourceManifest(variants));
+  assert.equal(result.ok, false);
+  assert.ok(result.problems.some((problem) => problem.includes('默认版不能下线')));
+});

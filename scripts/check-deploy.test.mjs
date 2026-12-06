@@ -52,6 +52,15 @@ server {
         try_files /index.html =404;
     }
 
+    location = /_frontend {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        add_header X-Robots-Tag "noindex" always;
+        default_type text/html;
+        charset utf-8;
+        return 200 '<!doctype html><html lang="zh-CN"><title>前端不可用</title><h1>这套前端暂时不可用</h1><a href="/_frontend/classic?next=/">切回默认版</a></html>';
+    }
+
     location / {
         include /etc/nginx/conf.d/deepdemos-security-headers.conf;
         add_header Cache-Control "no-cache" always;
