@@ -243,14 +243,18 @@ jobs:
             exit 1
           fi
           # 用部署同一份模板，而不是另写一份 nginx.conf：这样 CI 验的就是产物。
-          # 默认版挂到 `/`，labs 挂到 `/labs/`；nginx 容器共享宿主网络，API 仍在 8080。
+          # 两份产物先合成一个目录再挂一次：nginx 镜像的 rootfs 不为新挂载点
+          # 建目录（nested mount 会报 read-only file system），不能分别挂 `/` 与 `/labs/`。
+          rm -rf "$RUNNER_TEMP/site"
+          mkdir -p "$RUNNER_TEMP/site/labs"
+          cp -a web/dist/. "$RUNNER_TEMP/site/"
+          cp -a frontends/labs/dist/. "$RUNNER_TEMP/site/labs/"
           docker rm -f e2e-site >/dev/null 2>&1 || true
           docker run -d --name e2e-site --network host \
             -e API_UPSTREAM=127.0.0.1:8080 \
             -v "$PWD/deploy/docker/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro" \
             -v "$PWD/deploy/nginx/security-headers.conf:/etc/nginx/snippets/security-headers.conf:ro" \
-            -v "$PWD/web/dist:/usr/share/nginx/html:ro" \
-            -v "$PWD/frontends/labs/dist:/usr/share/nginx/html/labs:ro" \
+            -v "$RUNNER_TEMP/site:/usr/share/nginx/html:ro" \
             nginx:1.27-alpine
           for _ in $(seq 1 60); do
             if curl -fsS http://127.0.0.1/ >/dev/null && curl -fsS http://127.0.0.1/labs/index.html >/dev/null; then
