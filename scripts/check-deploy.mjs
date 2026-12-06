@@ -41,6 +41,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { COOKIE_SPEC, FRONTEND_SWITCH_GO, checkVariantsCookie } from './check-variants-cookie.mjs';
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const NGINX = join(ROOT, 'deploy', 'nginx', 'deepdemos.conf');
 export const HEADERS = join(ROOT, 'deploy', 'nginx', 'security-headers.conf');
@@ -49,7 +51,7 @@ export const UNIT = join(ROOT, 'deploy', 'systemd', 'deepdemos-api.service');
 /** 契约允许 200 MiB 的压缩包；nginx 侧不能比它小。 */
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
-const PROXY_PATHS = ['/api/', '/healthz', '/preview/', '/download/'];
+const PROXY_PATHS = ['/api/', '/healthz', '/preview/', '/download/', '/_frontend/'];
 
 const CSP_MUST = ['script-src', 'frame-ancestors', "object-src 'none'", "default-src 'self'"];
 const BARE_METAL_BINARIES = ['api', 'migrate', 'admin-grant'];
@@ -169,13 +171,17 @@ function main() {
     unit,
   });
   const docs = readOrExit(join(ROOT, 'docs', '部署.md'), '部署文档');
-  const problems = [...result.problems, ...checkBareMetalCommands(docs, unit)];
+  const cookieResult = checkVariantsCookie({
+    cookieSpecText: readOrExit(COOKIE_SPEC, '变种 Cookie 规范'),
+    goSource: readOrExit(FRONTEND_SWITCH_GO, 'Go 切换端点'),
+  });
+  const problems = [...result.problems, ...checkBareMetalCommands(docs, unit), ...cookieResult.problems];
   if (problems.length > 0) {
     console.error('部署门禁失败：');
     for (const p of problems) console.error(`  - ${p}`);
     process.exit(1);
   }
-  console.log('部署门禁通过（四段反代、SPA 回退、上传上限、安全头、服务单元、裸机命令）');
+  console.log('部署门禁通过（五段反代、SPA 回退、上传上限、安全头、服务单元、裸机命令、变种 Cookie）');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
