@@ -191,6 +191,12 @@ type ServerInterface interface {
 	// 移出收藏夹
 	// (DELETE /api/v1/collections/{id}/items/{slug})
 	RemoveCollectionItem(w http.ResponseWriter, r *http.Request, id int, slug string)
+	// 读取令牌主体的公开身份
+	// (GET /api/v1/demo-runtime/{slug}/identity)
+	GetDemoRuntimeIdentity(w http.ResponseWriter, r *http.Request, slug string)
+	// 签发作品运行令牌
+	// (POST /api/v1/demo-runtime/{slug}/token)
+	PostDemoRuntimeToken(w http.ResponseWriter, r *http.Request, slug string)
 	// 作品类型目录（含允许的上传形态）
 	// (GET /api/v1/demo-types)
 	ListDemoTypes(w http.ResponseWriter, r *http.Request)
@@ -683,6 +689,18 @@ func (_ Unimplemented) AddCollectionItem(w http.ResponseWriter, r *http.Request,
 // 移出收藏夹
 // (DELETE /api/v1/collections/{id}/items/{slug})
 func (_ Unimplemented) RemoveCollectionItem(w http.ResponseWriter, r *http.Request, id int, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 读取令牌主体的公开身份
+// (GET /api/v1/demo-runtime/{slug}/identity)
+func (_ Unimplemented) GetDemoRuntimeIdentity(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 签发作品运行令牌
+// (POST /api/v1/demo-runtime/{slug}/token)
+func (_ Unimplemented) PostDemoRuntimeToken(w http.ResponseWriter, r *http.Request, slug string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2629,6 +2647,68 @@ func (siw *ServerInterfaceWrapper) RemoveCollectionItem(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// GetDemoRuntimeIdentity operation middleware
+func (siw *ServerInterfaceWrapper) GetDemoRuntimeIdentity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, DemoRuntimeBearerScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDemoRuntimeIdentity(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostDemoRuntimeToken operation middleware
+func (siw *ServerInterfaceWrapper) PostDemoRuntimeToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostDemoRuntimeToken(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListDemoTypes operation middleware
 func (siw *ServerInterfaceWrapper) ListDemoTypes(w http.ResponseWriter, r *http.Request) {
 
@@ -4296,6 +4376,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/collections/{id}/items/{slug}", wrapper.RemoveCollectionItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/demo-runtime/{slug}/identity", wrapper.GetDemoRuntimeIdentity)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/demo-runtime/{slug}/token", wrapper.PostDemoRuntimeToken)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/demo-types", wrapper.ListDemoTypes)

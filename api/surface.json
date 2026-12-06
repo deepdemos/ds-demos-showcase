@@ -1378,6 +1378,34 @@
         "optional": false
       }
     },
+    "DemoRuntimeIdentity": {
+      "avatarUrl": {
+        "type": "string",
+        "optional": true
+      },
+      "displayName": {
+        "type": "string",
+        "optional": false
+      },
+      "sub": {
+        "type": "string",
+        "optional": false
+      },
+      "username": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "DemoRuntimeToken": {
+      "expiresAt": {
+        "type": "int64",
+        "optional": true
+      },
+      "token": {
+        "type": "string",
+        "optional": true
+      }
+    },
     "DemoSummary": {
       "classifications": {
         "type": "[]ClassificationRef",
@@ -3325,18 +3353,22 @@
     ],
     "ErrorCode": [
       "appeal_pending",
+      "capability_not_granted",
       "conflict",
       "derivative_purged",
       "email_not_verified",
       "forbidden",
       "invalid_param",
+      "missing_token",
       "not_found",
       "payload_too_large",
+      "quota_exceeded",
       "rate_limited",
       "restore_window_closed",
       "unauthorized",
       "unavailable",
-      "verification_required"
+      "verification_required",
+      "wrong_audience"
     ],
     "HealthzStatus": [
       "ok"
@@ -3843,6 +3875,16 @@
     "DELETE /api/v1/collections/{id}/items/{slug}": {
       "method": "RemoveCollectionItem",
       "pathParams": 2,
+      "params": null
+    },
+    "GET /api/v1/demo-runtime/{slug}/identity": {
+      "method": "GetDemoRuntimeIdentity",
+      "pathParams": 1,
+      "params": null
+    },
+    "POST /api/v1/demo-runtime/{slug}/token": {
+      "method": "PostDemoRuntimeToken",
+      "pathParams": 1,
       "params": null
     },
     "GET /api/v1/demo-types": {

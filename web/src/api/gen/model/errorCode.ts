@@ -53,4 +53,8 @@ export const ErrorCode = {
   restore_window_closed: 'restore_window_closed',
   derivative_purged: 'derivative_purged',
   appeal_pending: 'appeal_pending',
+  missing_token: 'missing_token',
+  wrong_audience: 'wrong_audience',
+  capability_not_granted: 'capability_not_granted',
+  quota_exceeded: 'quota_exceeded',
 } as const;

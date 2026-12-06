@@ -62,14 +62,15 @@ type Pinger interface {
 
 // Handler 实现 api.ServerInterface。
 type Handler struct {
-	pinger   Pinger
-	pool     *pgxpool.Pool        // 需要显式事务的写路径（申诉恢复）用它
-	queries  *store.Queries       // nil 表示未配置数据库
-	identity *identity.Service    // nil 表示身份域未接线
-	authz    *identity.Authorizer // nil 表示鉴权未接线（受保护端点回 503）
-	mailer   mailer.Mailer        // nil 表示不投递（验证码请求仍然返回 204）
-	demos    *demo.Service        // nil 表示作品域未接线
-	models   *model.Service       // nil 表示模型域未接线
+	pinger      Pinger
+	pool        *pgxpool.Pool        // 需要显式事务的写路径（申诉恢复）用它
+	queries     *store.Queries       // nil 表示未配置数据库
+	identity    *identity.Service    // nil 表示身份域未接线
+	authz       *identity.Authorizer // nil 表示鉴权未接线（受保护端点回 503）
+	mailer      mailer.Mailer        // nil 表示不投递（验证码请求仍然返回 204）
+	demos       *demo.Service        // nil 表示作品域未接线
+	models      *model.Service       // nil 表示模型域未接线
+	demoRuntime *demo.Runtime
 
 	// maxUploadBytes 是上传包的体积硬上限，用来给请求体套 MaxBytesReader。
 	maxUploadBytes int64

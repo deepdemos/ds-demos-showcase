@@ -127,6 +127,8 @@ export * from './demoRating';
 export * from './demoRatingInput';
 export * from './demoRevision';
 export * from './demoRevisionSource';
+export * from './demoRuntimeIdentity';
+export * from './demoRuntimeToken';
 export * from './demoSummary';
 export * from './demoSummaryMatchedIn';
 export * from './demoTimeline';

@@ -10,7 +10,8 @@ import (
 )
 
 const (
-	SessionCookieScopes = "sessionCookie.Scopes"
+	DemoRuntimeBearerScopes = "demoRuntimeBearer.Scopes"
+	SessionCookieScopes     = "sessionCookie.Scopes"
 )
 
 // Defines values for AccountStatus.
@@ -193,18 +194,22 @@ const (
 // Defines values for ErrorCode.
 const (
 	AppealPending        ErrorCode = "appeal_pending"
+	CapabilityNotGranted ErrorCode = "capability_not_granted"
 	Conflict             ErrorCode = "conflict"
 	DerivativePurged     ErrorCode = "derivative_purged"
 	EmailNotVerified     ErrorCode = "email_not_verified"
 	Forbidden            ErrorCode = "forbidden"
 	InvalidParam         ErrorCode = "invalid_param"
+	MissingToken         ErrorCode = "missing_token"
 	NotFound             ErrorCode = "not_found"
 	PayloadTooLarge      ErrorCode = "payload_too_large"
+	QuotaExceeded        ErrorCode = "quota_exceeded"
 	RateLimited          ErrorCode = "rate_limited"
 	RestoreWindowClosed  ErrorCode = "restore_window_closed"
 	Unauthorized         ErrorCode = "unauthorized"
 	Unavailable          ErrorCode = "unavailable"
 	VerificationRequired ErrorCode = "verification_required"
+	WrongAudience        ErrorCode = "wrong_audience"
 )
 
 // Defines values for HealthzStatus.
@@ -1494,6 +1499,21 @@ type DemoRevision struct {
 
 // DemoRevisionSource defines model for DemoRevision.Source.
 type DemoRevisionSource string
+
+// DemoRuntimeIdentity defines model for DemoRuntimeIdentity.
+type DemoRuntimeIdentity struct {
+	AvatarUrl   *string `json:"avatarUrl"`
+	DisplayName string  `json:"displayName"`
+	Sub         string  `json:"sub"`
+	Username    string  `json:"username"`
+}
+
+// DemoRuntimeToken defines model for DemoRuntimeToken.
+type DemoRuntimeToken struct {
+	// ExpiresAt 令牌到期时间（Unix 秒）
+	ExpiresAt *int64  `json:"expiresAt"`
+	Token     *string `json:"token"`
+}
 
 // DemoSummary defines model for DemoSummary.
 type DemoSummary struct {
