@@ -54,7 +54,8 @@ const (
 // 放开一个新的 kind 之前先确认两件事：它的 payload 形状收得住（见 normalizeProposalPayload），
 // 以及有人会去裁决它（否则提案会一直堆在 pending）。
 var submittableKinds = map[string]bool{
-	"new_benchmark": true,
+	"new_benchmark":      true,
+	"new_classification": true,
 }
 
 // benchmarkCategories 是 `benchmarks.category` 的取值域（模型域 §3.7）。
@@ -97,6 +98,26 @@ func (h *Handler) SubmitProposal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, api.InvalidParam, "payload 无法序列化")
 		return
+	}
+
+	// 只有 open 维度接受自助提案（TAG-003）。fixed 维度是闭集，必须由管理员先建值；
+	// 在这里拦下，比收一条注定被驳回的提案更早告诉提交人该找谁。
+	if kind == "new_classification" {
+		dimension, _ := payload["dimension"].(string)
+		mode, modeErr := h.queries.GetClassificationDimensionMode(ctx, dimension)
+		if errors.Is(modeErr, pgx.ErrNoRows) {
+			writeError(w, http.StatusBadRequest, api.InvalidParam, "维度不存在")
+			return
+		}
+		if modeErr != nil {
+			unavailable(w, modeErr)
+			return
+		}
+		if mode != "open" {
+			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam,
+				"这个维度是闭集，必须由管理员先建值")
+			return
+		}
 	}
 
 	// 撞车即拒（#515 决议第 6 条）：目录里已有同名 slug 或同主页域名的条目时，
@@ -239,9 +260,53 @@ func normalizeProposalPayload(kind string, raw map[string]interface{}) (map[stri
 	switch kind {
 	case "new_benchmark":
 		return normalizeBenchmarkPayload(raw)
+	case "new_classification":
+		return normalizeClassificationPayload(raw)
 	default:
 		return nil, "", fmt.Errorf("这个 kind 尚未开放提交")
 	}
+}
+
+// normalizeClassificationPayload 校验 `new_classification` 的形状。
+//
+// 与设计 §4.7 / G9 一致：payload 是 `{dimension, slug, label}`，
+// 去重键 `dimension:slug` 与批准执行器写进 `classifications` 的键同源。
+// `label` 缺省用 slug —— 执行器也是这个兜底，提交侧先补齐，审核员看到的形状才一致。
+func normalizeClassificationPayload(raw map[string]interface{}) (map[string]interface{}, string, error) {
+	allowed := map[string]bool{"dimension": true, "slug": true, "label": true}
+	for key := range raw {
+		if !allowed[key] {
+			return nil, "", fmt.Errorf("不认识的字段 %q（只接受 dimension / slug / label）", key)
+		}
+	}
+
+	dimension, err := requiredText(raw, "dimension", 16, "维度")
+	if err != nil {
+		return nil, "", err
+	}
+	switch dimension {
+	case "genre", "technique", "subject":
+	default:
+		return nil, "", fmt.Errorf("dimension 只能是 genre / technique / subject")
+	}
+
+	slug, err := requiredText(raw, "slug", 64, "slug")
+	if err != nil {
+		return nil, "", err
+	}
+	label, err := optionalText(raw, "label", proposalNameMax, "展示名")
+	if err != nil {
+		return nil, "", err
+	}
+	if label == "" {
+		label = slug
+	}
+
+	return map[string]interface{}{
+		"dimension": dimension,
+		"slug":      slug,
+		"label":     label,
+	}, dimension + ":" + slug, nil
 }
 
 // normalizeBenchmarkPayload 校验 new_benchmark 的形状（#525 的提交侧）。

@@ -11,6 +11,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countClassificationChildren = `-- name: CountClassificationChildren :one
+SELECT count(*)::int AS child_count
+FROM classifications
+WHERE parent_id = $1
+`
+
+// 含已退役的子项：只要还挂着 parent_id，父项就不能退役或合并掉。
+func (q *Queries) CountClassificationChildren(ctx context.Context, parentID pgtype.Int8) (int32, error) {
+	row := q.db.QueryRow(ctx, countClassificationChildren, parentID)
+	var child_count int32
+	err := row.Scan(&child_count)
+	return child_count, err
+}
+
 const deleteDemoClassifications = `-- name: DeleteDemoClassifications :exec
 DELETE FROM demo_classifications WHERE demo_id = $1
 `
@@ -20,6 +34,126 @@ DELETE FROM demo_classifications WHERE demo_id = $1
 func (q *Queries) DeleteDemoClassifications(ctx context.Context, demoID int64) error {
 	_, err := q.db.Exec(ctx, deleteDemoClassifications, demoID)
 	return err
+}
+
+const deleteDuplicateDemoClassificationRefs = `-- name: DeleteDuplicateDemoClassificationRefs :exec
+DELETE FROM demo_classifications AS source
+USING demo_classifications AS target
+WHERE source.classification_id = $1
+  AND target.classification_id = $2
+  AND target.demo_id = source.demo_id
+  AND target.dimension = source.dimension
+`
+
+type DeleteDuplicateDemoClassificationRefsParams struct {
+	ClassificationID   int64
+	ClassificationID_2 int64
+}
+
+// 合并去重：同一件作品同时挂着源项与目标项时，先删源行，
+// 否则下一步 UPDATE 会撞 demo_classifications 的主键。
+func (q *Queries) DeleteDuplicateDemoClassificationRefs(ctx context.Context, arg DeleteDuplicateDemoClassificationRefsParams) error {
+	_, err := q.db.Exec(ctx, deleteDuplicateDemoClassificationRefs, arg.ClassificationID, arg.ClassificationID_2)
+	return err
+}
+
+const getAdminClassification = `-- name: GetAdminClassification :one
+SELECT c.id, c.dimension, c.slug, c.label, c.description,
+       c.parent_id, c.merged_into_id, c.aliases, c.sort, c.status,
+       dm.sort AS dimension_sort,
+       (SELECT count(*) FROM demo_classifications dc
+        WHERE dc.classification_id = c.id)::int AS demo_count,
+       (SELECT count(*) FROM classifications child
+        WHERE child.parent_id = c.id)::int AS child_count
+FROM classifications c
+JOIN classification_dimensions dm ON dm.dimension = c.dimension
+WHERE c.id = $1
+`
+
+type GetAdminClassificationRow struct {
+	ID            int64
+	Dimension     string
+	Slug          string
+	Label         string
+	Description   string
+	ParentID      pgtype.Int8
+	MergedIntoID  pgtype.Int8
+	Aliases       []string
+	Sort          int32
+	Status        string
+	DimensionSort int32
+	DemoCount     int32
+	ChildCount    int32
+}
+
+// 与 ListAdminClassifications 同一列集：动作成功后按 id 回读，响应形状与列表项一致。
+func (q *Queries) GetAdminClassification(ctx context.Context, id int64) (GetAdminClassificationRow, error) {
+	row := q.db.QueryRow(ctx, getAdminClassification, id)
+	var i GetAdminClassificationRow
+	err := row.Scan(
+		&i.ID,
+		&i.Dimension,
+		&i.Slug,
+		&i.Label,
+		&i.Description,
+		&i.ParentID,
+		&i.MergedIntoID,
+		&i.Aliases,
+		&i.Sort,
+		&i.Status,
+		&i.DimensionSort,
+		&i.DemoCount,
+		&i.ChildCount,
+	)
+	return i, err
+}
+
+const getClassificationDimensionMode = `-- name: GetClassificationDimensionMode :one
+SELECT mode
+FROM classification_dimensions
+WHERE dimension = $1
+`
+
+// 提案入口用它判断维度是否开放。`fixed` 维度不接受自助提案；
+// 未登记维度在 SQL 层就是 ErrNoRows，调用方按 400 处理。
+func (q *Queries) GetClassificationDimensionMode(ctx context.Context, dimension string) (string, error) {
+	row := q.db.QueryRow(ctx, getClassificationDimensionMode, dimension)
+	var mode string
+	err := row.Scan(&mode)
+	return mode, err
+}
+
+const getClassificationForUpdate = `-- name: GetClassificationForUpdate :one
+SELECT id, dimension, slug, label, status, parent_id, merged_into_id
+FROM classifications
+WHERE id = $1
+FOR UPDATE
+`
+
+type GetClassificationForUpdateRow struct {
+	ID           int64
+	Dimension    string
+	Slug         string
+	Label        string
+	Status       string
+	ParentID     pgtype.Int8
+	MergedIntoID pgtype.Int8
+}
+
+// 单个动作（改名 / 退役）锁一行，读的列只够做判定。
+func (q *Queries) GetClassificationForUpdate(ctx context.Context, id int64) (GetClassificationForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getClassificationForUpdate, id)
+	var i GetClassificationForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Dimension,
+		&i.Slug,
+		&i.Label,
+		&i.Status,
+		&i.ParentID,
+		&i.MergedIntoID,
+	)
+	return i, err
 }
 
 const getClassificationsBySlugs = `-- name: GetClassificationsBySlugs :many
@@ -80,6 +214,72 @@ type InsertDemoClassificationParams struct {
 func (q *Queries) InsertDemoClassification(ctx context.Context, arg InsertDemoClassificationParams) error {
 	_, err := q.db.Exec(ctx, insertDemoClassification, arg.DemoID, arg.Dimension, arg.ClassificationID)
 	return err
+}
+
+const listAdminClassifications = `-- name: ListAdminClassifications :many
+SELECT c.id, c.dimension, c.slug, c.label, c.description,
+       c.parent_id, c.merged_into_id, c.aliases, c.sort, c.status,
+       dm.sort AS dimension_sort,
+       (SELECT count(*) FROM demo_classifications dc
+        WHERE dc.classification_id = c.id)::int AS demo_count,
+       (SELECT count(*) FROM classifications child
+        WHERE child.parent_id = c.id)::int AS child_count
+FROM classifications c
+JOIN classification_dimensions dm ON dm.dimension = c.dimension
+ORDER BY dm.sort, c.sort, c.dimension, c.slug
+`
+
+type ListAdminClassificationsRow struct {
+	ID            int64
+	Dimension     string
+	Slug          string
+	Label         string
+	Description   string
+	ParentID      pgtype.Int8
+	MergedIntoID  pgtype.Int8
+	Aliases       []string
+	Sort          int32
+	Status        string
+	DimensionSort int32
+	DemoCount     int32
+	ChildCount    int32
+}
+
+// 管理端全量词表。与 ListClassifications 的差别只有两处：
+// 1) 不按 status 过滤——退役、合并后的行都要看得见；
+// 2) demo_count 数**全部**引用（含未发布 / 下架），因为合并要搬的就是这些行。
+func (q *Queries) ListAdminClassifications(ctx context.Context) ([]ListAdminClassificationsRow, error) {
+	rows, err := q.db.Query(ctx, listAdminClassifications)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAdminClassificationsRow{}
+	for rows.Next() {
+		var i ListAdminClassificationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Dimension,
+			&i.Slug,
+			&i.Label,
+			&i.Description,
+			&i.ParentID,
+			&i.MergedIntoID,
+			&i.Aliases,
+			&i.Sort,
+			&i.Status,
+			&i.DimensionSort,
+			&i.DemoCount,
+			&i.ChildCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listClassifications = `-- name: ListClassifications :many
@@ -286,4 +486,120 @@ func (q *Queries) ListDimensions(ctx context.Context) ([]ListDimensionsRow, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockClassificationsForUpdate = `-- name: LockClassificationsForUpdate :many
+SELECT id, dimension, slug, label, status, parent_id, merged_into_id
+FROM classifications
+WHERE id = ANY($1::bigint[])
+ORDER BY id
+FOR UPDATE
+`
+
+type LockClassificationsForUpdateRow struct {
+	ID           int64
+	Dimension    string
+	Slug         string
+	Label        string
+	Status       string
+	ParentID     pgtype.Int8
+	MergedIntoID pgtype.Int8
+}
+
+// 合并要同时锁住源与目标。按 id 排序加锁，两个反向合并请求不会互相等待成死锁。
+func (q *Queries) LockClassificationsForUpdate(ctx context.Context, dollar_1 []int64) ([]LockClassificationsForUpdateRow, error) {
+	rows, err := q.db.Query(ctx, lockClassificationsForUpdate, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockClassificationsForUpdateRow{}
+	for rows.Next() {
+		var i LockClassificationsForUpdateRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Dimension,
+			&i.Slug,
+			&i.Label,
+			&i.Status,
+			&i.ParentID,
+			&i.MergedIntoID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mergeClassification = `-- name: MergeClassification :exec
+UPDATE classifications
+SET status = 'deprecated',
+    merged_into_id = $2,
+    updated_at = now()
+WHERE id = $1
+  AND status = 'active'
+`
+
+type MergeClassificationParams struct {
+	ID           int64
+	MergedIntoID pgtype.Int8
+}
+
+// 软删：源行保留，`merged_into_id` 就是「它去了哪」的唯一线索。
+func (q *Queries) MergeClassification(ctx context.Context, arg MergeClassificationParams) error {
+	_, err := q.db.Exec(ctx, mergeClassification, arg.ID, arg.MergedIntoID)
+	return err
+}
+
+const moveDemoClassificationRefs = `-- name: MoveDemoClassificationRefs :exec
+UPDATE demo_classifications
+SET classification_id = $2
+WHERE classification_id = $1
+`
+
+type MoveDemoClassificationRefsParams struct {
+	ClassificationID   int64
+	ClassificationID_2 int64
+}
+
+// 合并迁关联：源项的历史引用整体改指目标项，作品本身不动。
+func (q *Queries) MoveDemoClassificationRefs(ctx context.Context, arg MoveDemoClassificationRefsParams) error {
+	_, err := q.db.Exec(ctx, moveDemoClassificationRefs, arg.ClassificationID, arg.ClassificationID_2)
+	return err
+}
+
+const renameClassification = `-- name: RenameClassification :exec
+UPDATE classifications
+SET label = $2,
+    updated_at = now()
+WHERE id = $1
+`
+
+type RenameClassificationParams struct {
+	ID    int64
+	Label string
+}
+
+// 只改展示名；slug 是不可变键，改名不能让链接失效。
+func (q *Queries) RenameClassification(ctx context.Context, arg RenameClassificationParams) error {
+	_, err := q.db.Exec(ctx, renameClassification, arg.ID, arg.Label)
+	return err
+}
+
+const retireClassification = `-- name: RetireClassification :exec
+UPDATE classifications
+SET status = 'deprecated',
+    updated_at = now()
+WHERE id = $1
+  AND status = 'active'
+`
+
+// 退役只改状态，不动引用：详情页仍要显示历史值（TAG-008）。
+func (q *Queries) RetireClassification(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, retireClassification, id)
+	return err
 }

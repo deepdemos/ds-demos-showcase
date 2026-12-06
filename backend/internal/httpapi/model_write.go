@@ -393,9 +393,10 @@ const (
 //
 // 写成表而不是由调用点传字符串：句子只由键决定，调用点就没有「顺手编一句」的机会。
 var permissionAction = map[string]string{
-	permModelImport: "模型导入",
-	permModelCreate: "新建模型",
-	permModelGovern: "模型治理",
+	permModelImport:        "模型导入",
+	permModelCreate:        "新建模型",
+	permModelGovern:        "模型治理",
+	permClassificationEdit: "分类词表管理",
 }
 
 // requirePermission 是模型域写路径唯一的鉴权点：认人 → 查键 → 摊成 actor。
