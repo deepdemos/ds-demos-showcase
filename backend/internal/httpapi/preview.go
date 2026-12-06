@@ -141,9 +141,7 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 审核状态描述当前版本。复审期间继续按对外版本与渠道判断公开预览。
-	published := row.LifecycleState == "published" &&
-		row.HasPublishedRevision &&
-		row.HasVisibleChannel
+	published := row.HasPublicPreview
 	privilegedView := p.mayPreviewDraft(ctx, r, row.AuthorSub)
 	if !published && !privilegedView {
 		previewError(w, r, http.StatusNotFound, previewMissingDetail)

@@ -42,6 +42,15 @@
         }
       }
     ],
+    "GET /api/v1/demo-runtime/{slug}/identity": [
+      {
+        "case": "缺少有效令牌、作品不匹配、未授予能力和配额用尽分别返回网关错误",
+        "test": {
+          "file": "backend/internal/httpapi/demo_runtime_integration_test.go",
+          "name": "TestIntegrationDemoRuntime"
+        }
+      }
+    ],
     "GET /api/v1/demos": [
       {
         "case": "pageSize 超过上限返回 400，不静默截断成上限值",
@@ -255,6 +264,15 @@
         "test": {
           "file": "backend/internal/httpapi/verifyemail_integration_test.go",
           "name": "TestIntegrationVerifyResendAlwaysNoContent"
+        }
+      }
+    ],
+    "POST /api/v1/demo-runtime/{slug}/token": [
+      {
+        "case": "跨源签发请求、草稿及包含未实现能力的作品无法获得令牌",
+        "test": {
+          "file": "backend/internal/httpapi/demo_runtime_integration_test.go",
+          "name": "TestIntegrationDemoRuntime"
         }
       }
     ],
