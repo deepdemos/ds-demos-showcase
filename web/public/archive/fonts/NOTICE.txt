@@ -1,0 +1,16 @@
+MiSans by Xiaomi / 小米科技有限责任公司
+Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+
+Official source: https://hyperos.mi.com/font/download
+Archive: https://hyperos.mi.com/font-download/MiSans.zip
+The application now uses third-party split webfonts from misans-webfont@4.3.1
+(font Version 4.003), distributed with this application for on-demand loading.
+Font shards are copied byte-for-byte from that package. CSS family names,
+weight mappings and URLs are adapted for the existing interface.
+Upstream copyright: Copyright © 2020-2023 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+Upstream project: https://github.com/mobeicanyue/misans-webfont
+Package source, integrity and file hashes in repository: misans-webfont-4.3.1/source.json (build metadata omitted from release)
+Upstream README in repository: misans-webfont-4.3.1/UPSTREAM-README.md
+Font license: MiSans-license.pdf (retained separately from upstream tooling license).
+
+Production retains the complete Regular (400), Demibold (600), and Bold (700) glyph sets. Unreferenced Light shards were removed from the repository; source metadata is excluded from builds and retained font bytes remain unchanged.
