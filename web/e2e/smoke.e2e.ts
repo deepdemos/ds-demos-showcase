@@ -123,11 +123,37 @@ test('不存在的模型给出「没有这个模型」而不是白屏', async ({
   await expect(screen.getByText('没有这个模型')).toBeVisible();
 });
 
-test('探索页给出热门与最新两段', async ({ app, screen }) => {
+test('探索页从三维档案进入文本详情并可打开原作品', async ({ app, browser, screen }) => {
   await app.open('/explore');
   await expect(screen.getByRole('heading', { name: '探索' })).toBeVisible();
-  await expect(screen.getByRole('heading', { name: '正在热门' })).toBeVisible();
-  await expect(screen.getByRole('heading', { name: '刚刚上架' })).toBeVisible();
+  await expect(screen.getByRole('link', { name: '作品库' }).first()).toBeVisible();
+
+  const scene = browser.locator('#three-scene');
+  const visibleTitle = browser.locator('#clean-title-text');
+  await expect(scene).toBeVisible({ timeout: 30_000 });
+  await expect(visibleTitle).toHaveText(/\S/, { timeout: 30_000 });
+
+  // 聚焦场景后按 Enter 进入当前作品的 detail mode；不依赖种子作品标题。
+  await scene.focus();
+  await scene.press('Enter');
+  await expect(browser.locator('#stage')).toHaveAttribute('data-mode', 'detail');
+
+  // detail-access 默认被视觉裁到 1px；先按公开键盘路径移入焦点，面板随 focus-within 展开。
+  await scene.press('Tab');
+  const detailToggle = screen.getByRole('button', { name: '查看详情' });
+  await expect(detailToggle).toBeFocused();
+  await detailToggle.press('Enter');
+  await expect(screen.getByRole('heading', { name: '描述' })).toBeVisible();
+  await expect(screen.getByRole('heading', { name: '第一轮提示词' })).toBeVisible();
+  await expect(screen.getByRole('heading', { name: '档案记录' })).toBeVisible();
+
+  const sourceLink = screen.getByRole('link', { name: '打开原作品 ↗' });
+  const sourceHref = await sourceLink.getAttribute('href');
+  expect(sourceHref).toMatch(/^https?:\/\/.+\/demos\//);
+  const sourceUrl = new URL(sourceHref ?? '');
+  await app.open(`${sourceUrl.pathname}${sourceUrl.search}${sourceUrl.hash}`);
+  await expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(screen.getByRole('heading', { name: '预览' })).toBeVisible();
 });
 
 test('模型目录列出种子模型并进入详情', async ({ app, screen }) => {

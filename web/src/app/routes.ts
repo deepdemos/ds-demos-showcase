@@ -103,11 +103,12 @@ export const pages: readonly PageEntry[] = [
     id: 'explore',
     path: '/explore',
     title: '探索',
-    description: '热门、最新与模型目录的入口。',
+    description: '以档案场景浏览公开作品。',
     group: 'public',
     access: { kind: 'public' },
     width: 'wide',
     availability: 'ready',
+    chrome: 'full',
     nav: { area: 'primary', label: '探索', order: 15 },
   },
   {
