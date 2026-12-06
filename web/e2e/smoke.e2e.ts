@@ -67,7 +67,7 @@ test('未登录访问投稿页会被送回登录页', async ({ app, screen }) =>
  * 预览的失败分支从 2026-11-09 起返回的是自己的中文 HTML 页（PR #359），
  * 那是后端答的，不是 SPA 兜的。
  */
-test('dev 代理把 /preview 交给后端，而不是落回前端 SPA', async ({ app, browser }) => {
+test('代理把 /preview 交给后端，而不是落回前端 SPA', async ({ app, browser }) => {
   await app.open('/');
 
   const response = await browser.evaluate(async () => {
@@ -81,7 +81,9 @@ test('dev 代理把 /preview 交给后端，而不是落回前端 SPA', async ({
     };
   });
 
-  expect(response.nosniff).toBe('nosniff');
+  // nginx 的 server 级安全头与后端自己的 nosniff 会合并成 "nosniff, nosniff"；
+  // 这里只要求存在（两产物站点走真 nginx，不再是单个 vite 代理）。
+  expect(response.nosniff).toContain('nosniff');
   // 只有后端会带 sandbox 这条 CSP；SPA 的 index.html 不带。
   expect(response.csp).toContain('sandbox');
   // 后端答的是自己那张失败页，不是前端壳（SPA 的 index.html 里有 id="root"）。
@@ -143,8 +145,9 @@ test('关于页说明数据口径', async ({ app, screen }) => {
   await expect(screen.getByRole('heading', { name: '数据与排序' })).toBeVisible();
 });
 
-test('DEV 页面清单列出 fixture', async ({ app, screen }) => {
+test('生产构建不注册 DEV 页面清单', async ({ app, screen }) => {
+  // 两产物站点跑的是 `vite build` 产物；`devRoutes` 在 PROD 下整段为空。
+  // DEV 页面清单本身由 `PagesListPage.test.tsx` 覆盖，这里只锁生产出口。
   await app.open('/dev-room/pages');
-  await expect(screen.getByRole('heading', { name: '页面清单' })).toBeVisible();
-  await expect(screen.getByRole('link', { name: '第三方基准' })).toBeVisible();
+  await expect(screen.getByRole('heading', { name: '404' })).toBeVisible();
 });
