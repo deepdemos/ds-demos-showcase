@@ -44,6 +44,11 @@ func NewRouter(si api.ServerInterface, preview *Preview, download *Download) htt
 	router.Method("GET", modelViewerPath, http.HandlerFunc(servePreviewAssets))
 	router.Method("HEAD", modelViewerPath, http.HandlerFunc(servePreviewAssets))
 
+	// 前端变种切换端点同样不是契约端点（下发 Set-Cookie + 302 相对跳转，不返回 JSON）。
+	frontendSwitch := NewFrontendSwitch(true)
+	router.Method("GET", "/_frontend/{id}", frontendSwitch)
+	router.Method("HEAD", "/_frontend/{id}", frontendSwitch)
+
 	return api.HandlerFromMux(si, router)
 }
 
