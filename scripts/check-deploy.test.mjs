@@ -23,6 +23,7 @@ server {
     location = /healthz { proxy_pass http://deepdemos_api; }
     location /preview/ { proxy_pass http://deepdemos_api; }
     location /download/ { proxy_pass http://deepdemos_api; }
+    location /_frontend/ { proxy_pass http://deepdemos_api; }
 
     location /assets/ {
         include /etc/nginx/conf.d/deepdemos-security-headers.conf;
@@ -49,13 +50,6 @@ server {
         add_header Cache-Control "no-cache" always;
         add_header Vary "Cookie" always;
         try_files /index.html =404;
-    }
-
-    location = /_frontend {
-        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
-        add_header Cache-Control "no-store" always;
-        default_type text/plain;
-        return 200 "frontend variant switch endpoint is not enabled yet";
     }
 
     location / {
@@ -176,6 +170,15 @@ test('少了 /api/ 反代段 → 红，并点出是哪个前缀', () => {
   );
 });
 
+test('少了 /_frontend/ 反代段 → 红，并点出是哪个前缀', () => {
+  const r = run({ nginx: goodNginx.replace('location /_frontend/ { proxy_pass http://deepdemos_api; }', '') });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('/_frontend/')),
+    r.problems.join('; '),
+  );
+});
+
 test('location / 不再回退到判定表 → 红（刷新深链会 404）', () => {
   const r = run({ nginx: goodNginx.replace('try_files $uri $uri/ $spa_document_fallback;', 'try_files $uri =404;') });
   assert.equal(r.ok, false);
@@ -201,15 +204,6 @@ test('静态资源没有 immutable → 红', () => {
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('immutable')),
-    r.problems.join('; '),
-  );
-});
-
-test('缺少精确 /_frontend → 红（裸路径会掉进 SPA）', () => {
-  const r = run({ nginx: goodNginx.replace('location = /_frontend', 'location /_frontend') });
-  assert.equal(r.ok, false);
-  assert.ok(
-    r.problems.some((p) => p.includes('/_frontend')),
     r.problems.join('; '),
   );
 });
@@ -321,8 +315,8 @@ test('容器配置丢 Vary → 容器红、宿主绿', () => {
 
 test('新增 location 只要出现 add_header 就必须 include 安全头', () => {
   const brokenHost = goodNginx.replace(
-    '    location = /_frontend {',
-    '    location = /new/ { add_header X-Test "1"; }\n\n    location = /_frontend {',
+    '    location /_frontend/ {',
+    '    location = /new/ { add_header X-Test "1"; }\n\n    location /_frontend/ {',
   );
   const r = checkDeploy({
     nginx: brokenHost,

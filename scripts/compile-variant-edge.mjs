@@ -252,10 +252,17 @@ function renderFrontend(target, variants, layout) {
 function renderHostConfig(target, frontend, variantMaps) {
   return `# DeepDemos Showcase —— 生产反向代理与静态站（由 scripts/compile-variant-edge.mjs 生成）
 #
+# 放这里：/etc/nginx/conf.d/deepdemos.conf（Debian/Ubuntu 的 sites-available 亦可，
+# 记得软链到 sites-enabled）。
+#
 # 生成输入：deploy/variants/source-manifest.json + scripts/variants-config.mjs 的 VARIANT_LAYOUT
 # 前端 location 覆盖源清单里所有 enabled 变种；文档产物缺失时回退默认版，资源段保持 404。
-# 本机没有装 nginx，这份配置没有在本机执行过；部署机上必须先 nginx -t。
+# 本机没有装 nginx，这份配置没有在本机执行过；部署机上必须先 \`nginx -t\`。
 # 静态门禁 scripts/check-deploy.mjs 只证明结构与关键字还在，证明不了语法与行为。
+#
+# 三条路由分工：
+#   /api/ /healthz /preview/ /download/ /_frontend/  → Go 服务
+#   其余                                             → web/dist 的静态文件，找不到就回 index.html（SPA 路由）
 
 ${variantMaps}
 
@@ -351,6 +358,18 @@ server {
         proxy_read_timeout 300s;
     }
 
+    # ---- 后端：前端变种切换（非契约端点，写 cookie 后 302 相对跳转）----
+    location /_frontend/ {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
+    }
+
 ${frontend}
 }
 `;
@@ -429,6 +448,18 @@ server {
         proxy_set_header If-Range $http_if_range;
         proxy_request_buffering off;
         proxy_read_timeout 300s;
+    }
+
+    # ---- 后端：前端变种切换（非契约端点，写 cookie 后 302 相对跳转）----
+    location /_frontend/ {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
     }
 
 ${frontend}

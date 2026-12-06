@@ -15,14 +15,13 @@
  * 只判「结构还在」：
  *
  *   1. 宿主 `deploy/nginx/deepdemos.conf` 与容器 `deploy/docker/nginx.conf.template`
- *      四段反代（/api/ /healthz /preview/ /download/）都在；
+ *      五段反代（/api/ /healthz /preview/ /download/ /_frontend/）都在；
  *   2. 每个启用变种都有文档出口：默认版 `/`、`/index.html`、`@spa_document`，
  *      非默认变种 `artifactRoot` / `artifactRoot/index.html` / `@spa_document_<id>`，
  *      且都带 `Cache-Control: no-cache` + `Vary: Cookie`（内部重定向不能绕过缓存头）；
  *   3. cookie 判定表把 labs 的已声明路由映射到自己的文档，未声明路由落默认版；
  *      变种文档缺失时 `@spa_document_<id>` 回退 `@spa_document`，资源段仍 404；
- *   4. 每个变种的静态资源前缀各自 `Cache-Control: immutable` 且 `try_files $uri =404`，
- *      `/_frontend` 是精确匹配；
+ *   4. 每个变种的静态资源前缀各自 `Cache-Control: immutable` 且 `try_files $uri =404`；
  *   5. `location /` 的最后一项 `try_files` 必须是 cookie 判定表，不逐字匹配旧写法；
  *   6. 每个出现 `add_header` 的 location 都必须 include 安全头（否则会整体覆盖 server 级）；
  *   7. `client_max_body_size` 不小于契约允许的 200 MiB；
@@ -52,6 +51,7 @@ import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_VARIANT_ID, SOURCE_MANIFEST, VARIANT_LAYOUT } from './variants-config.mjs';
 import { compilePattern } from './variant-matcher.mjs';
+import { COOKIE_SPEC, FRONTEND_SWITCH_GO, checkVariantsCookie } from './check-variants-cookie.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const NGINX = join(ROOT, 'deploy', 'nginx', 'deepdemos.conf');
@@ -62,7 +62,7 @@ export const UNIT = join(ROOT, 'deploy', 'systemd', 'deepdemos-api.service');
 /** 契约允许 200 MiB 的压缩包；nginx 侧不能比它小。 */
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
-const PROXY_PATHS = ['/api/', '/healthz', '/preview/', '/download/'];
+const PROXY_PATHS = ['/api/', '/healthz', '/preview/', '/download/', '/_frontend/'];
 
 const CSP_MUST = ['script-src', 'frame-ancestors', "object-src 'none'", "default-src 'self'"];
 const BARE_METAL_BINARIES = ['api', 'migrate', 'admin-grant'];
@@ -287,10 +287,6 @@ function checkEdgeConfig(config, label, variants) {
     }
   }
 
-  if (!find('= /_frontend')) {
-    problems.push(`${label} 没有精确 location = /_frontend（裸路径会掉进 SPA 兜底）`);
-  }
-
   // add_header 在 location 里会整体覆盖 server 级；只要出现 add_header，就必须重新 include。
   for (const { selector, body } of blocks) {
     if (/\badd_header\b/.test(body) && !SECURITY_INCLUDE.test(body)) {
@@ -370,13 +366,17 @@ function main() {
     variants,
   });
   const docs = readOrExit(join(ROOT, 'docs', '部署.md'), '部署文档');
-  const problems = [...result.problems, ...checkBareMetalCommands(docs, unit)];
+  const cookieResult = checkVariantsCookie({
+    cookieSpecText: readOrExit(COOKIE_SPEC, '变种 Cookie 规范'),
+    goSource: readOrExit(FRONTEND_SWITCH_GO, 'Go 切换端点'),
+  });
+  const problems = [...result.problems, ...checkBareMetalCommands(docs, unit), ...cookieResult.problems];
   if (problems.length > 0) {
     console.error('部署门禁失败：');
     for (const p of problems) console.error(`  - ${p}`);
     process.exit(1);
   }
-  console.log('部署门禁通过（两份边缘配置、四段反代、SPA 回退、上传上限、安全头、服务单元、裸机命令）');
+  console.log('部署门禁通过（两份边缘配置、五段反代、SPA 回退、上传上限、安全头、服务单元、裸机命令、变种 Cookie）');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
