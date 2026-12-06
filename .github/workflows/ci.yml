@@ -221,6 +221,9 @@ jobs:
           export PORT=8080
           export IP_HASH_SECRET=e2e-ci
           export VERIFICATION_SECRET=e2e-ci
+          # e2e 站点是 http://127.0.0.1：生产默认的 __Host- Secure cookie
+          # 在明文 origin 上不会被浏览器带回，切换用例会永远落默认版。
+          export VARIANT_COOKIE_SECURE=0
           # 邮件正文写进日志：闭环用例要从里面取验证码。CI 没有 SMTP，
           # 而库里只有 HMAC 哈希——不打开这个开关，注册那条路在 CI 里走不完。
           export MAIL_LOG_CODES=1
