@@ -1,128 +1,145 @@
-import { useEffect, useRef, useState } from 'react';
-import { DETAIL_DOM_HEIGHT, DETAIL_DOM_WIDTH } from './archive/detail-card-projection';
-import type { createArchiveScene, ArchiveFrameStats } from './archive/scene';
+import { Component, lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
+import type { ArchiveShowcaseProps as UpstreamArchiveShowcaseProps } from './archive';
+import startupStyles from './archive/components/archive-showcase/ArchiveStartupOverlay.module.css';
+import { Button } from './button';
+import { EmptyState } from './empty-state';
 
-export type { ArchiveFrameStats } from './archive/scene';
+export type { ArchiveDatasetInput, ArchiveRecord, ArchiveRecordInput } from './archive';
 
-type ArchiveScene = ReturnType<typeof createArchiveScene>;
+function createArchiveShowcaseLazy() {
+  return lazy(async () => {
+    const module = await import('./archive');
+    return { default: module.ArchiveShowcase };
+  });
+}
 
-export interface ArchiveShowcaseProps {
-  title: string;
-  description: string;
-  rotation: number;
-  zoom: number;
-  onFrameStats?: (stats: ArchiveFrameStats) => void;
-  modelUrl?: string;
+export type ArchiveShowcaseProps = Omit<UpstreamArchiveShowcaseProps, 'onError'> & {
+  loading?: boolean;
+  containerClassName?: string;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  onError?: (error: unknown) => void;
+};
+
+interface ArchiveErrorBoundaryProps {
+  children: ReactNode;
+  fallback: ReactNode;
+  onError: (error: unknown) => void;
+}
+
+class ArchiveErrorBoundary extends Component<ArchiveErrorBoundaryProps, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+function ArchiveLoadingFallback({ reducedMotion = false }: { reducedMotion?: boolean }) {
+  const classes = [startupStyles.loading, reducedMotion ? startupStyles.reduceMotion : '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <div className={classes} role="status" aria-label="正在加载档案场景" data-entry="loading">
+      <div
+        className={`loading-mark ${startupStyles.loadingMark}`}
+        role="img"
+        aria-label="DeepDemos — AI Demo Archive"
+      >
+        <span className={`loading-wordmark ${startupStyles.loadingWordmark}`}>DEEPDEMOS</span>
+        <span className={`loading-subtitle ${startupStyles.loadingSubtitle}`}>AI DEMO ARCHIVE</span>
+      </div>
+      <span className={startupStyles.loadingLabel}>CONNECTING TO DEEPDEMOS</span>
+      <i className={startupStyles.loadingBar} aria-hidden="true" />
+    </div>
+  );
+}
+
+function ArchiveRuntimeFallback({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div
+      className="flex min-h-[480px] flex-col items-center justify-center bg-[#f3eee5] px-6 text-center text-[#171410]"
+      role="alert"
+    >
+      <p className="m-0 text-base font-semibold text-[#171410]">档案场景不可用</p>
+      <p className="m-0 mt-2 max-w-md text-sm text-[#5c5246]">
+        场景资源加载失败或当前浏览器不支持 WebGL。可以重试，或前往作品库。
+      </p>
+      <div className="mt-4 flex items-center gap-4 text-sm">
+        <Button onClick={onRetry}>重试</Button>
+        <a className="text-[#5c5246] underline underline-offset-4" href="/demos">
+          返回作品库
+        </a>
+      </div>
+    </div>
+  );
 }
 
 export function ArchiveShowcase({
-  title,
-  description,
-  rotation,
-  zoom,
-  onFrameStats,
-  modelUrl,
+  records,
+  loading = false,
+  containerClassName = '',
+  emptyTitle = '暂无作品',
+  emptyDescription = '公开作品加载后会出现在这里。',
+  onError,
+  ...props
 }: ArchiveShowcaseProps) {
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const readingRef = useRef<HTMLElement>(null);
-  const sceneRef = useRef<ArchiveScene | null>(null);
-  const poseRef = useRef({ rotation, zoom });
-  const [unavailable, setUnavailable] = useState(false);
+  const [LazyArchiveShowcase, setLazyArchiveShowcase] = useState(createArchiveShowcaseLazy);
+  const [runtimeFailed, setRuntimeFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    const canvas = canvasRef.current;
-    const reading = readingRef.current;
-    if (!viewport || !canvas || !reading) return;
+  const retry = useCallback(() => {
+    setLazyArchiveShowcase(() => createArchiveShowcaseLazy());
+    setRuntimeFailed(false);
+    setAttempt((value) => value + 1);
+  }, []);
 
-    const publishProjection = (matrix: string | null) => {
-      if (matrix === null) {
-        reading.style.removeProperty('--archive-reading-transform');
-        reading.style.removeProperty('--archive-reading-visibility');
-        return;
-      }
-      reading.style.setProperty('--archive-reading-transform', matrix);
-      reading.style.setProperty('--archive-reading-visibility', 'visible');
-      setUnavailable(false);
-    };
-    const showFallback = () => {
-      publishProjection(null);
-      setUnavailable(true);
-    };
+  const handleSceneError = useCallback(
+    (error: unknown) => {
+      setRuntimeFailed(true);
+      onError?.(error);
+    },
+    [onError],
+  );
 
-    // three 走动态 import：只有组件真正挂载时才下载 3D 引擎，首屏不为它付体积。
-    let scene: ArchiveScene | null = null;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const { createArchiveScene: createScene } = await import('./archive/scene');
-        if (cancelled) return;
-        scene = createScene(viewport, canvas, publishProjection, showFallback, modelUrl);
-        sceneRef.current = scene;
-        scene.setPose(poseRef.current);
-        scene.start();
-      } catch {
-        if (!cancelled) showFallback();
-      }
-    })();
+  if (runtimeFailed) {
+    return <ArchiveRuntimeFallback onRetry={retry} />;
+  }
 
-    return () => {
-      cancelled = true;
-      sceneRef.current = null;
-      scene?.dispose();
-    };
-  }, [modelUrl]);
+  if (!loading && records.length === 0) {
+    return <EmptyState title={emptyTitle} description={emptyDescription} />;
+  }
 
-  useEffect(() => {
-    poseRef.current = { rotation, zoom };
-    sceneRef.current?.setPose(poseRef.current);
-  }, [rotation, zoom, modelUrl]);
+  const reducedMotion = Boolean(props.reducedMotion);
+  const wrapperClassName = `relative overflow-hidden ${containerClassName || 'min-h-[480px]'}`;
 
-  useEffect(() => {
-    if (!onFrameStats || unavailable) return;
-    const timer = window.setInterval(() => {
-      const stats = sceneRef.current?.getStats();
-      if (stats) onFrameStats(stats);
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [onFrameStats, unavailable]);
+  if (loading) {
+    return (
+      <div className={wrapperClassName}>
+        <ArchiveLoadingFallback reducedMotion={reducedMotion} />
+      </div>
+    );
+  }
 
   return (
-    <div
-      ref={viewportRef}
-      className={`relative h-64 min-w-0 bg-gray-100 ${unavailable ? 'overflow-auto' : 'overflow-hidden'}`}
-    >
-      <canvas
-        ref={canvasRef}
-        className={`absolute inset-0 h-full w-full ${unavailable ? 'invisible' : ''}`}
-        aria-hidden="true"
-      />
-      {unavailable && (
-        <p role="status" className="px-4">
-          三维场景暂不可用，已显示档案内容。
-        </p>
-      )}
-      <article
-        ref={readingRef}
-        className={
-          unavailable
-            ? 'p-4 text-gray-900'
-            : 'absolute left-0 top-0 origin-top-left overflow-auto p-6 text-gray-900 [visibility:var(--archive-reading-visibility,hidden)]'
-        }
-        style={
-          unavailable
-            ? undefined
-            : {
-                width: DETAIL_DOM_WIDTH,
-                height: DETAIL_DOM_HEIGHT,
-                transform: 'var(--archive-reading-transform, none)',
-              }
-        }
+    <div className={wrapperClassName}>
+      <ArchiveErrorBoundary
+        key={attempt}
+        fallback={<ArchiveRuntimeFallback onRetry={retry} />}
+        onError={handleSceneError}
       >
-        <h3 className="text-xl font-medium">{title}</h3>
-        <p className="whitespace-pre-wrap">{description}</p>
-      </article>
+        <Suspense fallback={<ArchiveLoadingFallback reducedMotion={reducedMotion} />}>
+          <LazyArchiveShowcase {...props} records={records} onError={handleSceneError} />
+        </Suspense>
+      </ArchiveErrorBoundary>
     </div>
   );
 }

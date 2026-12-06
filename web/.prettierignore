@@ -4,3 +4,5 @@ pnpm-lock.yaml
 src/api/gen
 # e2e 运行产物（报告、trace、截图），格式与我们无关
 .e2e
+# vendor-fonts 生成的字符分片声明，保留紧凑格式与完整 unicode-range
+src/components/ui/archive/fonts.css

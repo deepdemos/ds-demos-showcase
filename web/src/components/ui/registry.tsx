@@ -1,11 +1,9 @@
 import type { ReactNode } from 'react';
-import { ArchiveShowcaseDefaultDemo } from './archive-showcase.demo';
 import {
-  ArchiveBrowserDefaultDemo,
-  ArchiveBrowserEmptyDemo,
-  ArchiveBrowserFailureDemo,
-  ArchiveBrowserInvalidDemo,
-} from './archive-browser.demo';
+  ArchiveShowcaseDefaultDemo,
+  ArchiveShowcaseEmptyDemo,
+  ArchiveShowcaseReducedMotionDemo,
+} from './archive-showcase.demo';
 import {
   ButtonDangerDemo,
   ButtonDefaultDemo,
@@ -75,44 +73,28 @@ export interface ControlSpec {
 
 export const controls: ControlSpec[] = [
   {
-    id: 'archive-browser/default',
-    component: 'ArchiveBrowser',
-    name: '多档案浏览',
-    category: 'display',
-    description: '多卡选择、键盘切换、分页、排序和数据更新。',
-    Demo: ArchiveBrowserDefaultDemo,
-  },
-  {
-    id: 'archive-browser/empty',
-    component: 'ArchiveBrowser',
-    name: '空档案列表',
-    category: 'display',
-    description: '无档案时的展示。',
-    Demo: ArchiveBrowserEmptyDemo,
-  },
-  {
-    id: 'archive-browser/model-error',
-    component: 'ArchiveBrowser',
-    name: '多档案模型失败',
-    category: 'display',
-    description: '模型不可用时保留档案文字与选择。',
-    Demo: ArchiveBrowserFailureDemo,
-  },
-  {
-    id: 'archive-browser/invalid',
-    component: 'ArchiveBrowser',
-    name: '无效档案输入',
-    category: 'display',
-    description: '重复或缺失 ID 的错误提示。',
-    Demo: ArchiveBrowserInvalidDemo,
-  },
-  {
     id: 'archive-showcase/default',
     component: 'ArchiveShowcase',
-    name: '档案展示',
+    name: '档案展示（默认）',
     category: 'display',
-    description: '验证档案纸卡投影和静止帧复用。',
+    description: '三维档案卡匣陈列与详情展示控件。',
     Demo: ArchiveShowcaseDefaultDemo,
+  },
+  {
+    id: 'archive-showcase/empty',
+    component: 'ArchiveShowcase',
+    name: '档案展示（空态）',
+    category: 'display',
+    description: '无档案记录时的展示态。',
+    Demo: ArchiveShowcaseEmptyDemo,
+  },
+  {
+    id: 'archive-showcase/reduced-motion',
+    component: 'ArchiveShowcase',
+    name: '档案展示（减弱动效）',
+    category: 'display',
+    description: '遵循减弱动效偏好的展示态。',
+    Demo: ArchiveShowcaseReducedMotionDemo,
   },
   {
     id: 'button/default',
