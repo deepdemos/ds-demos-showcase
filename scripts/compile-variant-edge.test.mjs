@@ -68,9 +68,24 @@ test('文档回退 location 带 no-cache + Vary，且不动 /assets 的 immutabl
     assert.match(locationBody(config, '=\\s+\\/labs\\/'), /Cache-Control "no-cache"/);
     assert.match(locationBody(config, '=\\s+\\/labs\\/index\\.html'), /Vary "Cookie"/);
     const labsSpa = locationBody(config, '@spa_document_labs');
-    assert.match(labsSpa, /try_files \/labs\/index\.html =404;/);
+    assert.match(labsSpa, /try_files \/labs\/index\.html @spa_document;/);
     assert.match(labsSpa, /Vary "Cookie"/);
     assert.match(locationBody(config, '\\/labs\\/'), /try_files \$uri \$uri\/ @spa_document_labs/);
+    assert.match(locationBody(config, '=\\s+\\/'), /try_files \$uri \$spa_document_fallback;/);
+    assert.match(locationBody(config, '=\\s+\\/labs\\/'), /try_files \/labs\/index\.html @spa_document;/);
+    const spaPrefixes = [...config.matchAll(/location \/\s*\{([\s\S]*?)\}/g)].map((match) => match[1]);
+    assert.ok(spaPrefixes.some((body) => body.includes('try_files $uri $uri/ $spa_document_fallback;')));
+  }
+});
+
+test('cookie 判定表覆盖 labs 子集，未声明路由落默认版', () => {
+  for (const config of [artifacts.host, artifacts.docker]) {
+    assert.match(config, /map \$http_cookie \$variant_cookie \{/);
+    assert.match(config, /__Host-dd_variant\|dd_variant/);
+    assert.ok(config.includes(String.raw`"~^labs:\/demos\/([^/]+)$" @spa_document_labs;`));
+    assert.match(config, /map "\$variant_cookie:\$uri" \$spa_document_fallback \{/);
+    assert.match(config, /default @spa_document;/);
+    assert.ok(!config.includes(String.raw`"~^labs:\/rankings`));
   }
 });
 

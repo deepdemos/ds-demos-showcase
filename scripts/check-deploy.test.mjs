@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { checkBareMetalCommands, checkDeploy, parseBodySize, MAX_UPLOAD_BYTES } from './check-deploy.mjs';
+import { compileVariantEdge } from './compile-variant-edge.mjs';
+import { loadSourceManifest } from './variants-config.mjs';
 
 /**
  * 部署门禁的自测。
@@ -56,7 +58,12 @@ server {
         return 200 "frontend variant switch endpoint is not enabled yet";
     }
 
-    location / { try_files $uri $uri/ @spa_document; }
+    location / {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files $uri $uri/ $spa_document_fallback;
+    }
 }
 `;
 
@@ -169,8 +176,8 @@ test('少了 /api/ 反代段 → 红，并点出是哪个前缀', () => {
   );
 });
 
-test('location / 不再回退到 @spa_document → 红（刷新深链会 404）', () => {
-  const r = run({ nginx: goodNginx.replace('try_files $uri $uri/ @spa_document;', 'try_files $uri =404;') });
+test('location / 不再回退到判定表 → 红（刷新深链会 404）', () => {
+  const r = run({ nginx: goodNginx.replace('try_files $uri $uri/ $spa_document_fallback;', 'try_files $uri =404;') });
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('最后回退项')),
@@ -347,6 +354,97 @@ test('启用变种缺少自己的文档出口 → 红', () => {
   );
   assert.ok(
     r.problems.some((p) => p.includes('容器配置') && p.includes('labs') && p.includes('文档出口')),
+    r.problems.join('; '),
+  );
+});
+
+// ── 真实生成配置：cookie 判定表与子集回退 ──────────────────────────────────
+
+const manifestText = loadSourceManifest();
+const variants = JSON.parse(manifestText);
+const artifacts = compileVariantEdge({ manifestText });
+
+test('真实生成配置：两份边缘配置与源清单一起绿', () => {
+  const r = checkDeploy({
+    nginx: artifacts.host,
+    dockerNginx: artifacts.docker,
+    headers: goodHeaders,
+    unit: goodUnit,
+    variants,
+  });
+  assert.equal(r.ok, true, r.problems.join('; '));
+});
+
+test('URL 判定表缺一条 labs 路由 → 红，并点出路由', () => {
+  const brokenHost = artifacts.host.replace(
+    '    "~^labs:\\/demos\\/([^/]+)$" @spa_document_labs;\n',
+    '',
+  );
+  assert.notEqual(brokenHost, artifacts.host);
+  const r = checkDeploy({
+    nginx: brokenHost,
+    dockerNginx: artifacts.docker,
+    headers: goodHeaders,
+    unit: goodUnit,
+    variants,
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('宿主配置') && p.includes('/demos/:slug') && p.includes('URL 判定表')),
+    r.problems.join('; '),
+  );
+});
+
+test('labs 文档缺失时不再回退默认版 → 红', () => {
+  const brokenHost = artifacts.host.replace(
+    '        try_files /labs/index.html @spa_document;\n    }\n\n    # 变种 SPA 路由',
+    '        try_files /labs/index.html =404;\n    }\n\n    # 变种 SPA 路由',
+  );
+  assert.notEqual(brokenHost, artifacts.host);
+  const r = checkDeploy({
+    nginx: brokenHost,
+    dockerNginx: artifacts.docker,
+    headers: goodHeaders,
+    unit: goodUnit,
+    variants,
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('文档缺失时必须回退 @spa_document')),
+    r.problems.join('; '),
+  );
+});
+
+test('cookie 判定表缺开发 cookie 名 → 红', () => {
+  const brokenHost = artifacts.host.replace('(?:__Host-dd_variant|dd_variant)', '(?:__Host-dd_variant)');
+  assert.notEqual(brokenHost, artifacts.host);
+  const r = checkDeploy({
+    nginx: brokenHost,
+    dockerNginx: artifacts.docker,
+    headers: goodHeaders,
+    unit: goodUnit,
+    variants,
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('cookie 判定表') && p.includes('生产/开发')),
+    r.problems.join('; '),
+  );
+});
+
+test('URL 判定表默认不回退默认版 → 红', () => {
+  const brokenHost = artifacts.host.replace('    default @spa_document;', '    default @spa_document_labs;');
+  assert.notEqual(brokenHost, artifacts.host);
+  const r = checkDeploy({
+    nginx: brokenHost,
+    dockerNginx: artifacts.docker,
+    headers: goodHeaders,
+    unit: goodUnit,
+    variants,
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('默认必须落 @spa_document')),
     r.problems.join('; '),
   );
 });

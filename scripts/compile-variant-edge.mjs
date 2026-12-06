@@ -12,9 +12,10 @@
  *   - deploy/variants/build-meta.json  构建元数据（buildId 只在这里，不回写源清单）
  *
  * 前端 location 生成器按源清单里的每个 enabled 变种各生成一份：默认版占 /，
- * 非默认变种占自己的 artifactRoot；变种文档只回退到自己的 index，不落默认版。
+ * 非默认变种占自己的 artifactRoot；cookie 判定表把已声明路由交给变种文档，
+ * 未声明路由与缺失的变种文档回退默认版；资源段仍各自 404，不参与回退。
  * build-meta 登记所有启用变种的构建产物；#671 起 labs 也由 frontends/labs 独立构建，
- * 镜像必须把每个 dist 装到对应 artifactRoot，产物缺失时是 404，不会静默串到默认版。
+ * 镜像必须把每个 dist 装到对应 artifactRoot。
  *
  * pattern→边缘规则只使用 variant-matcher.compilePattern，不在本文件另写正则。
  */
@@ -33,7 +34,7 @@ import {
 
 export const BUILD_META = join(ROOT, 'deploy', 'variants', 'build-meta.json');
 
-const COMPILER_VERSION = 'edge-compiler/2';
+const COMPILER_VERSION = 'edge-compiler/3';
 
 /**
  * 两份部署目标的差异只允许出现在这些字段：上游、站点根、TLS/80、安全头 include。
@@ -103,6 +104,55 @@ export function buildEdgeMeta({ manifestText, variants = parseManifest(manifestT
   };
 }
 
+/** 转义 nginx map 正则里的字面量。 */
+function escapeMapRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * 生成 cookie 判定表：$variant_cookie 只认识启用变种的非默认 id，未知值留空。
+ * 名字与 #732 的 deploy/variants/cookie.json 一致；#732 合入后由它提供单一出处。
+ */
+const VARIANT_COOKIE_NAMES = ['__Host-dd_variant', 'dd_variant'];
+
+function renderVariantCookieMap(variants) {
+  const names = VARIANT_COOKIE_NAMES.map(escapeMapRegex).join('|');
+  const entries = variants
+    .filter((variant) => !variant.default)
+    .map(
+      (variant) =>
+        `    "~*(?:^|;\\s*)(?:${names})=${escapeMapRegex(variant.variantId)}(?:;|$)" "${variant.variantId}";`,
+    );
+  return `map $http_cookie $variant_cookie {
+    default "";
+${entries.join('\n')}
+}`;
+}
+
+/**
+ * 生成 URL 判定表：labs 声明的子集走 labs 文档，其余（包括未实现的路由）
+ * 落默认版文档。正则来自 variant-matcher，不在 nginx 里另写一套 pattern。
+ */
+function renderVariantDocumentMap(variants) {
+  const entries = [];
+  for (const variant of variants.filter((item) => !item.default)) {
+    for (const route of variant.routes) {
+      const source = compilePattern(route).regexp.source.replace(/^\^/, '');
+      entries.push(`    "~^${variant.variantId}:${source}" @spa_document_${variant.variantId};`);
+    }
+  }
+  return `map "$variant_cookie:$uri" $spa_document_fallback {
+    default @spa_document;
+${entries.join('\n')}
+}`;
+}
+
+function renderVariantMaps(variants) {
+  return `${renderVariantCookieMap(variants)}
+
+${renderVariantDocumentMap(variants)}`;
+}
+
 /** 生成单个变种的前端 location 块；两份 nginx 配置共用同一份文本。 */
 function renderVariantFrontend(target, variant, layoutEntry) {
   const assets = layoutEntry.assetsPrefix;
@@ -112,11 +162,12 @@ function renderVariantFrontend(target, variant, layoutEntry) {
   const directLocations = variant.default
     ? `    # 文档：直接访问 / 与 /index.html，以及 SPA 回退，都必须拿到同一组头。
     # 只给 location = /index.html 加 no-cache 不够：try_files 内部回退会重新进 location。
+    # 根文档由 cookie 判定表选变种；变种文档缺失时由 @spa_document 兜底。
     location = / {
         include ${target.securityInclude};
         add_header Cache-Control "no-cache" always;
         add_header Vary "Cookie" always;
-        try_files ${documentPath} =404;
+        try_files $uri $spa_document_fallback;
     }
 
     location = /index.html {
@@ -126,24 +177,25 @@ function renderVariantFrontend(target, variant, layoutEntry) {
         try_files ${documentPath} =404;
     }`
     : `    # 变种文档：直接访问 ${root} 与 ${documentPath}，以及 SPA 回退，都拿同一组头。
+    # 产物缺失时回退默认版文档；资源段另走 404，不参与回退。
     location = ${root} {
         include ${target.securityInclude};
         add_header Cache-Control "no-cache" always;
         add_header Vary "Cookie" always;
-        try_files ${documentPath} =404;
+        try_files ${documentPath} @spa_document;
     }
 
     location = ${documentPath} {
         include ${target.securityInclude};
         add_header Cache-Control "no-cache" always;
         add_header Vary "Cookie" always;
-        try_files ${documentPath} =404;
+        try_files ${documentPath} @spa_document;
     }`;
   const prefixLocation = variant.default
     ? ''
     : `
 
-    # 变种 SPA 路由：只回退到自己的文档，不落默认版。
+    # 变种 SPA 路由：先回退自己的文档，缺产物再由 @spa_document 回退默认版。
     location ${root} {
         try_files $uri $uri/ ${fallback};
     }`;
@@ -161,7 +213,7 @@ ${directLocations}
         include ${target.securityInclude};
         add_header Cache-Control "no-cache" always;
         add_header Vary "Cookie" always;
-        try_files ${documentPath} =404;
+        try_files ${documentPath}${variant.default ? ' =404' : ' @spa_document'};
     }${prefixLocation}`;
 }
 
@@ -185,20 +237,27 @@ function renderFrontend(target, variants, layout) {
         return 200 "frontend variant switch endpoint is not enabled yet";
     }`);
 
-  blocks.push(`    # ---- 前端：SPA 路由（默认版）----
+  blocks.push(`    # ---- 前端：SPA 路由（默认版 / cookie 选择的变种）----
+    # 未命中的 URL 交给判定表：labs 已实现的路径落 labs 文档，其余落默认版；
+    # 变种文档缺失时 @spa_document_labs 再回退 @spa_document。
     location / {
-        try_files $uri $uri/ @spa_document;
+        include ${target.securityInclude};
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files $uri $uri/ $spa_document_fallback;
     }`);
   return blocks.join('\n\n');
 }
 
-function renderHostConfig(target, frontend) {
+function renderHostConfig(target, frontend, variantMaps) {
   return `# DeepDemos Showcase —— 生产反向代理与静态站（由 scripts/compile-variant-edge.mjs 生成）
 #
 # 生成输入：deploy/variants/source-manifest.json + scripts/variants-config.mjs 的 VARIANT_LAYOUT
-# 前端 location 覆盖源清单里所有 enabled 变种；产物缺失时返回 404，不落默认版。
+# 前端 location 覆盖源清单里所有 enabled 变种；文档产物缺失时回退默认版，资源段保持 404。
 # 本机没有装 nginx，这份配置没有在本机执行过；部署机上必须先 nginx -t。
 # 静态门禁 scripts/check-deploy.mjs 只证明结构与关键字还在，证明不了语法与行为。
+
+${variantMaps}
 
 upstream deepdemos_api {
     # PORT 的默认值是 8080（backend/internal/platform/config/config.go）
@@ -297,12 +356,14 @@ ${frontend}
 `;
 }
 
-function renderDockerConfig(target, frontend) {
+function renderDockerConfig(target, frontend, variantMaps) {
   return `# 容器版 nginx（由 scripts/compile-variant-edge.mjs 生成）
 #
 # 与 deploy/nginx/deepdemos.conf 共用前端 location 生成器；差异只有上游、站点根、
 # TLS/80-only 与 security-headers include 路径。上游由官方镜像 envsubst。
-# 前端 location 覆盖源清单里所有 enabled 变种；产物缺失时返回 404，不落默认版。
+# 前端 location 覆盖源清单里所有 enabled 变种；文档产物缺失时回退默认版，资源段保持 404。
+
+${variantMaps}
 
 upstream deepdemos_api {
     server ${target.apiUpstream};
@@ -389,10 +450,11 @@ export function compileVariantEdge({ manifestText, layout = VARIANT_LAYOUT } = {
 
   const hostFrontend = renderFrontend(EDGE_TARGETS.host, enabledVariants, layout);
   const dockerFrontend = renderFrontend(EDGE_TARGETS.docker, enabledVariants, layout);
+  const variantMaps = renderVariantMaps(enabledVariants);
   const meta = buildEdgeMeta({ manifestText, variants, layout });
   return {
-    host: renderHostConfig(EDGE_TARGETS.host, hostFrontend),
-    docker: renderDockerConfig(EDGE_TARGETS.docker, dockerFrontend),
+    host: renderHostConfig(EDGE_TARGETS.host, hostFrontend, variantMaps),
+    docker: renderDockerConfig(EDGE_TARGETS.docker, dockerFrontend, variantMaps),
     meta: JSON.stringify(meta, null, 2) + '\n',
   };
 }

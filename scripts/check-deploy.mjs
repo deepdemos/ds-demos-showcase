@@ -19,15 +19,17 @@
  *   2. 每个启用变种都有文档出口：默认版 `/`、`/index.html`、`@spa_document`，
  *      非默认变种 `artifactRoot` / `artifactRoot/index.html` / `@spa_document_<id>`，
  *      且都带 `Cache-Control: no-cache` + `Vary: Cookie`（内部重定向不能绕过缓存头）；
- *   3. 每个变种的静态资源前缀各自 `Cache-Control: immutable` 且 `try_files $uri =404`，
+ *   3. cookie 判定表把 labs 的已声明路由映射到自己的文档，未声明路由落默认版；
+ *      变种文档缺失时 `@spa_document_<id>` 回退 `@spa_document`，资源段仍 404；
+ *   4. 每个变种的静态资源前缀各自 `Cache-Control: immutable` 且 `try_files $uri =404`，
  *      `/_frontend` 是精确匹配；
- *   4. `location /` 的最后一项 `try_files` 必须回退默认版文档，不逐字匹配旧写法；
- *   5. 每个出现 `add_header` 的 location 都必须 include 安全头（否则会整体覆盖 server 级）；
- *   6. `client_max_body_size` 不小于契约允许的 200 MiB；
- *   7. `deploy/nginx/security-headers.conf` 有 CSP、nosniff、Referrer-Policy，
+ *   5. `location /` 的最后一项 `try_files` 必须是 cookie 判定表，不逐字匹配旧写法；
+ *   6. 每个出现 `add_header` 的 location 都必须 include 安全头（否则会整体覆盖 server 级）；
+ *   7. `client_max_body_size` 不小于契约允许的 200 MiB；
+ *   8. `deploy/nginx/security-headers.conf` 有 CSP、nosniff、Referrer-Policy，
  *      且 CSP 含 `script-src 'self'`、`frame-ancestors`、`object-src 'none'`；
- *   8. `deploy/systemd/deepdemos-api.service` 有 EnvironmentFile 与 ExecStart。
- *   9. 裸机手册里的构建入口、安装产物、数据库命令和 ExecStart 对得上。
+ *   9. `deploy/systemd/deepdemos-api.service` 有 EnvironmentFile 与 ExecStart。
+ *   10. 裸机手册里的构建入口、安装产物、数据库命令和 ExecStart 对得上。
  *
  * # 它不能证明什么
  *
@@ -49,6 +51,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_VARIANT_ID, SOURCE_MANIFEST, VARIANT_LAYOUT } from './variants-config.mjs';
+import { compilePattern } from './variant-matcher.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const NGINX = join(ROOT, 'deploy', 'nginx', 'deepdemos.conf');
@@ -146,6 +149,16 @@ function documentPathFor(layoutEntry) {
   return `${root}index.html`;
 }
 
+/** 取配置里的 `map <key> <var> { ... }`。 */
+function mapBlocks(config) {
+  const blocks = [];
+  const pattern = /^[ \t]*map\s+([^{]+?)\s*\{([\s\S]*?)\}/gm;
+  for (const match of config.matchAll(pattern)) {
+    blocks.push({ key: match[1].trim(), body: match[2] });
+  }
+  return blocks;
+}
+
 /** 取 `location /` 的 try_files 最后一项；它必须是文档回退的具名 location。 */
 function tryFilesLastToken(body) {
   const match = body.match(/try_files\s+([^;]+);/);
@@ -197,11 +210,31 @@ function checkEdgeConfig(config, label, variants) {
     }
 
     const prefixSelector = isDefault ? '/' : root;
+    const expectedPrefixFallback = isDefault ? '$spa_document_fallback' : fallback;
     const prefixBody = find(prefixSelector, (body) => /try_files\s+/.test(body));
     if (!prefixBody) {
       problems.push(`${label} 的 location ${prefixSelector} 没有 SPA 回退（刷新深链会 404）`);
-    } else if (tryFilesLastToken(prefixBody) !== fallback) {
-      problems.push(`${label} 的 location ${prefixSelector} 最后回退项必须是 ${fallback}`);
+    } else if (tryFilesLastToken(prefixBody) !== expectedPrefixFallback) {
+      problems.push(`${label} 的 location ${prefixSelector} 最后回退项必须是 ${expectedPrefixFallback}`);
+    }
+
+    if (isDefault) {
+      if (!DOC_NO_CACHE.test(prefixBody ?? '')) {
+        problems.push(`${label} 的 location / 没有 Cache-Control "no-cache"（文档会被缓存成旧变种）`);
+      }
+      if (!DOC_VARY.test(prefixBody ?? '')) {
+        problems.push(`${label} 的 location / 没有 Vary: Cookie（CDN 会把一份文档发给所有变种）`);
+      }
+    } else {
+      const expectedTry = `try_files ${documentPath} @spa_document;`;
+      const ownDocument = find(`= ${root}`) || find(`= ${documentPath}`);
+      if (ownDocument && !ownDocument.replace(/\s+/g, ' ').includes(expectedTry)) {
+        problems.push(`${label} 的 ${root} 文档缺失时必须回退 @spa_document（不能 404）`);
+      }
+      const fallbackBody = find(fallback);
+      if (fallbackBody && !fallbackBody.replace(/\s+/g, ' ').includes(expectedTry)) {
+        problems.push(`${label} 的 ${fallback} 文档缺失时必须回退 @spa_document（不能 404）`);
+      }
     }
 
     const assets = find(layoutEntry.assetsPrefix);
@@ -213,6 +246,43 @@ function checkEdgeConfig(config, label, variants) {
       }
       if (!/try_files\s+\$uri\s+=404\s*;/.test(assets)) {
         problems.push(`${label} 的 ${layoutEntry.assetsPrefix} 必须 try_files $uri =404（缺失资源会落 SPA 文档）`);
+      }
+    }
+  }
+
+  const nonDefaultVariants = variants.filter((variant) => variant.default !== true);
+  if (nonDefaultVariants.length > 0) {
+    const maps = mapBlocks(config);
+    const cookieMap = maps.find((block) => /\$http_cookie/.test(block.key));
+    if (!cookieMap) {
+      problems.push(`${label} 没有 cookie → 变种的判定表（labs cookie 不会生效）`);
+    } else {
+      const coversProd = /(?:^|[:|(])__Host-dd_variant(?:[:|)])/.test(cookieMap.body);
+      const coversDev = /(?:^|[:|(])dd_variant(?:[:|)])/.test(cookieMap.body);
+      if (!coversProd || !coversDev) {
+        problems.push(`${label} 的 cookie 判定表没有同时覆盖生产/开发 cookie 名`);
+      }
+      for (const variant of nonDefaultVariants) {
+        if (!cookieMap.body.includes(`=${variant.variantId}`)) {
+          problems.push(`${label} 的 cookie 判定表没有 ${variant.variantId}`);
+        }
+      }
+    }
+
+    const documentMap = maps.find((block) => /\$spa_document_fallback/.test(block.key));
+    if (!documentMap) {
+      problems.push(`${label} 没有 URL → 文档的判定表（未实现路由无法回退默认版）`);
+    } else {
+      if (!/default\s+@spa_document\s*;/.test(documentMap.body)) {
+        problems.push(`${label} 的 URL 判定表默认必须落 @spa_document`);
+      }
+      for (const variant of nonDefaultVariants) {
+        for (const route of variant.routes) {
+          const source = compilePattern(route).regexp.source.replace(/^\^/, '');
+          if (!documentMap.body.includes(`"~^${variant.variantId}:${source}"`)) {
+            problems.push(`${label} 的 URL 判定表缺少 ${variant.variantId} 的 ${route}（会回退到默认版或 404）`);
+          }
+        }
       }
     }
   }
