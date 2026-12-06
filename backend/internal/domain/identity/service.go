@@ -72,11 +72,9 @@ func (s *Service) Me(ctx context.Context, sessionID string) (Account, error) {
 	if err != nil {
 		return Account{}, fmt.Errorf("identity: 查会话失败: %w", err)
 	}
-	// 会话表里的 status 是**签发时的快照**，封禁之后它不会自己变。
-	// 所以判断必须读 accounts 的当前值——这条查询本来就 JOIN 了 accounts，
-	// 用它就不用再引一条「吊销全部会话」的路径：被封的人手里的 cookie 立刻失效。
-	if row.Status == "banned" {
-		return Account{}, ErrAccountBanned
+	// 会话只存签发时的状态，用账号当前状态才能立即拦住暂停或封禁前发出的 cookie。
+	if err := accountRestriction(row.Status); err != nil {
+		return Account{}, err
 	}
 	perms, err := s.permissionsOf(ctx, row.Role)
 	if err != nil {
@@ -95,6 +93,17 @@ func (s *Service) Me(ctx context.Context, sessionID string) (Account, error) {
 		Level:       int32(row.Level),
 		CreatedAt:   row.CreatedAt.Time,
 	}, nil
+}
+
+func accountRestriction(status string) error {
+	switch status {
+	case "suspended":
+		return ErrAccountSuspended
+	case "banned":
+		return ErrAccountBanned
+	default:
+		return nil
+	}
 }
 
 // permissionsOf 把角色展开成权限键。

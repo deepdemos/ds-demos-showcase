@@ -136,8 +136,8 @@ func (h *Handler) writeFeaturedError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, identity.ErrUnauthorized):
 		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
-	case errors.Is(err, identity.ErrAccountBanned):
-		writeError(w, http.StatusForbidden, api.Forbidden, "账号已被封禁")
+	case errors.Is(err, identity.ErrAccountRestricted):
+		writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
 	case errors.Is(err, errForbidden):
 		writeError(w, http.StatusForbidden, api.Forbidden, "没有精选管理权限")
 	case errors.Is(err, errNotWired):

@@ -10,9 +10,8 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
- * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
- * 共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
- * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
+ * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好与账号管理，
+ * 共 99 个端点。实现全部已接入并有集成测试覆盖。端点数量由 `scripts/check-api-doc.mjs` 核对。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
  * 它们的响应体是 HTML / zip 字节而不是 JSON，「所有端点返回 JSON、错误有统一 ErrorBody」
@@ -47,6 +46,8 @@ export * from './adminModelList';
 export * from './adminModelMerge';
 export * from './adminModelRow';
 export * from './adminSettingsList';
+export * from './adminUser';
+export * from './adminUserList';
 export * from './appealDecision';
 export * from './appealDecisionDecision';
 export * from './appealReviewResult';
@@ -137,6 +138,7 @@ export * from './listAdminModelsParams';
 export * from './listAdminProposalsParams';
 export * from './listAdminProposalsSource';
 export * from './listAdminProposalsStatus';
+export * from './listAdminUsersParams';
 export * from './listDemoReviewQueueParams';
 export * from './listDemoReviewQueueState';
 export * from './listDemosParams';
@@ -251,6 +253,9 @@ export * from './reviewResultKind';
 export * from './reviewResultModerationState';
 export * from './revisionList';
 export * from './searchUpstreamModelsParams';
+export * from './setAdminUserRoleRequest';
+export * from './setAdminUserStatusRequest';
+export * from './setAdminUserStatusRequestStatus';
 export * from './siteSettingItem';
 export * from './siteSettingValueType';
 export * from './submissionResult';

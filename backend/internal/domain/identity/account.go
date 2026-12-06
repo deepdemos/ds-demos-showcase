@@ -24,10 +24,10 @@ var (
 	ErrVerificationRequired = errors.New("identity: 需要邮箱验证码")
 	// ErrUnauthorized 是「没登录 / 会话失效」。**不区分原因**——区分了就是给攻击者送信息。
 	ErrUnauthorized = errors.New("identity: 未登录")
-	// ErrAccountBanned 是「账号被封禁了，不能进站」。与 ErrUnauthorized 分开：
-	// 被封的人需要读到「你被封了」而不是「密码错误」，否则他会一直重试。
-	// 它只可能在密码校验通过之后出现，所以不构成账号枚举。
-	ErrAccountBanned = errors.New("identity: 账号已被封禁")
+	// 登录时只在密码校验成功后返回受限状态，避免泄露账号是否存在。
+	ErrAccountRestricted = errors.New("identity: 账号访问受限")
+	ErrAccountBanned     = fmt.Errorf("%w: 账号已被封禁", ErrAccountRestricted)
+	ErrAccountSuspended  = fmt.Errorf("%w: 账号已被暂停", ErrAccountRestricted)
 	// ErrVerificationSendFailed 是「账号建好了，但验证信没发出去」。
 	// 它不代表注册失败——账号是真的，用户可以到验证页重发。传输层据此在 201 响应里
 	// 带上 `verificationSent: false`，前端据此提示「信没发出去，去验证页重发」。

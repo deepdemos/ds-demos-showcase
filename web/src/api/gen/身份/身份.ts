@@ -10,9 +10,8 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
- * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
- * 共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
- * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
+ * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好与账号管理，
+ * 共 99 个端点。实现全部已接入并有集成测试覆盖。端点数量由 `scripts/check-api-doc.mjs` 核对。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
  * 它们的响应体是 HTML / zip 字节而不是 JSON，「所有端点返回 JSON、错误有统一 ErrorBody」
@@ -323,6 +322,11 @@ export type postAuthLoginResponse401 = {
   status: 401
 }
 
+export type postAuthLoginResponse403 = {
+  data: Error
+  status: 403
+}
+
 export type postAuthLoginResponse429 = {
   data: Error
   status: 429
@@ -336,7 +340,7 @@ export type postAuthLoginResponse503 = {
 export type postAuthLoginResponseSuccess = (postAuthLoginResponse200) & {
   headers: Headers;
 };
-export type postAuthLoginResponseError = (postAuthLoginResponse400 | postAuthLoginResponse401 | postAuthLoginResponse429 | postAuthLoginResponse503) & {
+export type postAuthLoginResponseError = (postAuthLoginResponse400 | postAuthLoginResponse401 | postAuthLoginResponse403 | postAuthLoginResponse429 | postAuthLoginResponse503) & {
   headers: Headers;
 };
 
@@ -353,7 +357,7 @@ export const getPostAuthLoginUrl = () => {
 /**
  * `identifier` 可以是邮箱或用户名，都不区分大小写。
  *
- * **失败一律 401，不区分「没这个账号」与「密码错」**——区分了就等于提供一个
+ * **凭据错误一律 401，不区分「没这个账号」与「密码错」**——区分了就等于提供一个
  * 免费的账号枚举接口。标识符不存在时也会跑一次同等代价的哈希校验，避免用
  * 响应时间把注册邮箱探出来。
  * @summary 登录
@@ -687,6 +691,11 @@ export type getMeResponse401 = {
   status: 401
 }
 
+export type getMeResponse403 = {
+  data: Error
+  status: 403
+}
+
 export type getMeResponse503 = {
   data: Error
   status: 503
@@ -695,7 +704,7 @@ export type getMeResponse503 = {
 export type getMeResponseSuccess = (getMeResponse200) & {
   headers: Headers;
 };
-export type getMeResponseError = (getMeResponse401 | getMeResponse503) & {
+export type getMeResponseError = (getMeResponse401 | getMeResponse403 | getMeResponse503) & {
   headers: Headers;
 };
 

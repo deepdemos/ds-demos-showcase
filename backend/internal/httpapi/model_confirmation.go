@@ -28,7 +28,7 @@ func (h *Handler) authorizeCandidateConfirmation(w http.ResponseWriter, r *http.
 	if err == nil {
 		return actor, true
 	}
-	if errors.Is(err, identity.ErrAccountBanned) {
+	if errors.Is(err, identity.ErrAccountRestricted) {
 		writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
 	} else {
 		h.writePermissionError(w, err, permModelGovern)
