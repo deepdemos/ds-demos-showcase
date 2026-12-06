@@ -41,6 +41,7 @@ const GATES = [
   'scripts/check-objects.mjs',
   'scripts/check-migrations.mjs',
   'scripts/check-layering.mjs',
+  'scripts/check-variants.mjs',
 ];
 
 /** 这些扩展名出现在反引号里时，被当成「仓库内路径」来验证是否存在。 */
