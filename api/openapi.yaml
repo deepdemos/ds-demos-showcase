@@ -13,7 +13,7 @@ info:
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
     精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
-    共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    共 98 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -42,6 +42,8 @@ tags:
     description: 作品列表与详情
   - name: 身份
     description: 会话与当前登录者
+  - name: 作品运行时
+    description: 作品运行能力令牌与公开身份
 
 paths:
   /healthz:
@@ -2231,6 +2233,105 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/demo-runtime/{slug}/token:
+    post:
+      operationId: postDemoRuntimeToken
+      tags: [作品运行时]
+      summary: 签发作品运行令牌
+      description: |
+        由宿主页使用主站会话调用。未登录时两个字段均为 null。
+        已登录时只为对外可访问的已发布作品签发，且只签尚未撤销、目录已启用且已实现的能力。
+      security:
+        - sessionCookie: []
+        - {}
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 令牌或匿名结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoRuntimeToken'
+        '403':
+          description: 无可签发能力、存在未实现的声明，或请求来自跨站页面
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 作品不存在或无法对外访问
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 签发服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/demo-runtime/{slug}/identity:
+    get:
+      operationId: getDemoRuntimeIdentity
+      tags: [作品运行时]
+      summary: 读取令牌主体的公开身份
+      security:
+        - demoRuntimeBearer: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 公开身份
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoRuntimeIdentity'
+        '401':
+          description: missing_token，缺少有效令牌或主体已不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: wrong_audience 或 capability_not_granted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 作品不存在或无法对外访问
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: quota_exceeded，消息包含配额和窗口，Retry-After 为距窗口结束的秒数
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 网关依赖不可用
           content:
             application/json:
               schema:
@@ -5504,7 +5605,7 @@ components:
       properties:
         code:
           type: string
-          enum: [not_found, invalid_param, forbidden, unauthorized, conflict, rate_limited, unavailable, verification_required, email_not_verified, payload_too_large, restore_window_closed, derivative_purged, appeal_pending]
+          enum: [not_found, invalid_param, forbidden, unauthorized, conflict, rate_limited, unavailable, verification_required, email_not_verified, payload_too_large, restore_window_closed, derivative_purged, appeal_pending, missing_token, wrong_audience, capability_not_granted, quota_exceeded]
           description: 机器可判别的错误码；`message` 只给人看，不要拿来做判断
         message:
           type: string
@@ -5529,6 +5630,35 @@ components:
             为什么放进错误体：界面要能跳到已有那条（`/models/<slug>`）并提示
             「改用导入补全」。从 `message` 里抠字符串是不允许的——`message`
             是给人看的，措辞随时会改，抠它等于把展示文案变成协议。
+
+    DemoRuntimeToken:
+      type: object
+      additionalProperties: false
+      required: [token, expiresAt]
+      properties:
+        token:
+          type: string
+          nullable: true
+        expiresAt:
+          type: integer
+          format: int64
+          nullable: true
+          description: 令牌到期时间（Unix 秒）
+
+    DemoRuntimeIdentity:
+      type: object
+      additionalProperties: false
+      required: [sub, username, displayName, avatarUrl]
+      properties:
+        sub:
+          type: string
+        username:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
 
     Healthz:
       type: object
@@ -8694,6 +8824,10 @@ components:
       additionalProperties: true
 
   securitySchemes:
+    demoRuntimeBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
     sessionCookie:
       type: apiKey
       in: cookie

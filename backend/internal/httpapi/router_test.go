@@ -11,6 +11,7 @@ import (
 
 // stub 只记录「哪个处理函数被调用了」，用来验证路由确实按契约注册。
 type stub struct {
+	api.Unimplemented
 	hits []string
 }
 

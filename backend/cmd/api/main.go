@@ -3,14 +3,16 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
@@ -99,8 +101,24 @@ func main() {
 		os.Exit(1)
 	}
 
+	handler := httpapi.New(pinger, queries, identitySvc, mail, demoSvc).WithPool(dbPool).WithModels(modelSvc)
+	if cfg.DemoRuntimeSigningKey == "" {
+		logger.Warn("DEMO_RUNTIME_SIGNING_KEY 未配置，作品运行令牌服务已关闭")
+	} else if dbPool != nil {
+		key, err := base64.StdEncoding.DecodeString(cfg.DemoRuntimeSigningKey)
+		if err != nil {
+			logger.Error("DEMO_RUNTIME_SIGNING_KEY 必须是 Base64 编码")
+			os.Exit(1)
+		}
+		runtime, err := demo.NewRuntime(dbPool, key)
+		if err != nil {
+			logger.Error("作品运行令牌服务配置无效", "err", err)
+			os.Exit(1)
+		}
+		handler.WithDemoRuntime(runtime)
+	}
 	router := httpapi.NewRouter(
-		httpapi.New(pinger, queries, identitySvc, mail, demoSvc).WithPool(dbPool).WithModels(modelSvc),
+		handler,
 		httpapi.NewPreview(queries, files, identitySvc),
 		httpapi.NewDownload(queries, files),
 	)

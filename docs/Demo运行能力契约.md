@@ -59,8 +59,9 @@ OIDC 解决的是「**跨信任域**的第三方登录」，它的 client 是外
   "iss": "https://id.deepdemos.top",
   "aud": "demo:snake-2048",
   "sub": "0190f3a2-7c4d-7b1e-9f2a-1c3d5e7f9a0b",
+  "demo_id": 42,
   "caps": ["identity.read", "leaderboard.read", "leaderboard.write"],
-  "quota": { "leaderboard.write": "6/min" },
+  "quota": { "leaderboard.write": { "per_minute": 6 } },
   "iat": 1761000000,
   "exp": 1761003600
 }
@@ -71,6 +72,7 @@ OIDC 解决的是「**跨信任域**的第三方登录」，它的 client 是外
 | `iss` | 签发者，恒为 IdP 的 issuer | 网关 |
 | `aud` | **必须是 `demo:{slug}`**，精确匹配路径里的 slug | 网关 |
 | `sub` | 账号的 `sub`（不是 profile id，不是 demo 内 id） | 业务端点 |
+| `demo_id` | 签发时的作品 ID，防止同名 slug 重新分配后旧令牌跨作品使用 | 网关 |
 | `caps` | 被授予的能力 key 数组，**没列出来的就是没授予** | 网关 |
 | `quota` | 该能力的具体配额（可覆盖目录表默认值） | 限流中间件 |
 | `exp` | 到期时刻，短有效期 | 网关 |
@@ -112,9 +114,9 @@ sequenceDiagram
 
 ### 3.2 DDL
 
-> **DDL 见 [30-demo.sql](../db/schema/30-demo.sql)**（本节涉及的 2 张表/视图：`demo_capabilities` / `demo_grants`）。表结构以 SQL 文件为准，文档不再复制。
+> **DDL 见 [30-demo.sql](../db/schema/30-demo.sql)**（`demo_capabilities` / `demo_grants`）和 [0048_demo_runtime_usage.sql](../db/migrations/0048_demo_runtime_usage.sql)（`demo_usage`）。
 
-`demo_grants` 在 Step 1 用不上（`identity.read` 免审，声明即授予），它随第一个需要审核的能力一起进场——**先建表不建行**比以后补表便宜，但也不要现在写授予 UI。
+`identity.read` 免审。按 #528，声明记录在 `demo_grants`，`granted_by` 为 NULL 代表作者自声明。有审核要求的能力需要审核人授予。
 
 ### 3.3 种子（Step 1 只有一行）
 
@@ -146,7 +148,8 @@ INSERT INTO demo_capabilities (key, summary, kind, needs_review, quota_default, 
 示例：
 
 ```
-GET  /api/v1/demo-runtime/snake-2048/token
+POST /api/v1/demo-runtime/snake-2048/token
+GET  /api/v1/demo-runtime/snake-2048/identity
 GET  /api/v1/demo-runtime/snake-2048/leaderboard/top?limit=20
 POST /api/v1/demo-runtime/snake-2048/leaderboard/scores
 ```
@@ -164,7 +167,7 @@ POST /api/v1/demo-runtime/snake-2048/leaderboard/scores
 
 | 情况 | 状态码 | `code` |
 | --- | --- | --- |
-| 没带令牌 / 令牌格式坏 | 401 | `missing_token` |
+| 没带令牌 / 格式、签名、签发者无效 / 已过期 | 401 | `missing_token` |
 | `aud` 不是这个 demo | 403 | `wrong_audience` |
 | `caps` 里没有这个能力 | 403 | `capability_not_granted` |
 | 超出配额 | 429 | `quota_exceeded` |
@@ -178,6 +181,10 @@ POST /api/v1/demo-runtime/snake-2048/leaderboard/scores
 - 平台侧决定实际授予：`demo` 清单声明的能力 ∩ 已授予（`demo_grants` 或免审）∩ `is_active`。
 
 ---
+
+Step 1 后端按 #528 读取 `demo_grants` 中尚未撤销的声明。只有对访客可见的已发布版本（含可通过直链访问的作品）可签发令牌。作品声明了未实现的能力时，整个签发请求返回 `403 capability_not_granted`。撤销声明后，既有令牌仍按原到期时间失效。作品下架后，网关立即拒绝访问。
+
+后端用独立的 HS256 密钥签发 60 分钟令牌。通过环境变量 `DEMO_RUNTIME_SIGNING_KEY` 提供至少 32 个随机字节的标准 Base64 编码，多实例应使用同一密钥。缺少配置时，游客仍收到空令牌，登录后的签发和 Bearer 验证服务关闭。更新密钥会使旧令牌失效。
 
 ## 5 UGC 侧接口
 
@@ -298,9 +305,9 @@ demo_usage (                        -- 四键族里三类速率键的计数；ma
 
 ## 9 落地三步
 
-**Step 1（本期不做，未来第一刀）**：只做 `identity.read`。
+**Step 1**：只做 `identity.read`。
 
-- 建 `demo_capabilities`（含 7 行种子）+ `demo_grants`（空表）。
+- 沿用基线的 `demo_capabilities`（含 7 行种子）与 `demo_grants`，新增 `demo_usage` 计数表。
 - 实现 `POST /{slug}/token` 与网关四校验。
 - 宿主页注入 `window.DemoSDK`，UGC 侧能读公开身份。
 - 验收：一个静态 demo 能显示「欢迎 alice」，且**没有任何方式**拿到 token 之外的东西。
