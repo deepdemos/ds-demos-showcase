@@ -84,7 +84,7 @@ func (h *Handler) writeIdentityError(w http.ResponseWriter, err error) {
 	case errors.Is(err, identity.ErrVerifyCodeInvalid):
 		// 401 而不是 400：码不对是「没证明成功」，与「参数形状不对」不是一类。
 		writeError(w, http.StatusUnauthorized, api.Unauthorized, messageOf(err))
-	case errors.Is(err, identity.ErrAccountBanned):
+	case errors.Is(err, identity.ErrAccountRestricted):
 		// 403 而不是 401：这不是「你没登录」，是「你是对的但不让进」。
 		// 它只在密码校验通过之后才可能出现，所以不构成账号枚举。
 		writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))

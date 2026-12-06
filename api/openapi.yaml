@@ -12,9 +12,8 @@ info:
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
-    精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
-    共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
-    （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
+    精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好与账号管理，
+    共 99 个端点。实现全部已接入并有集成测试覆盖。端点数量由 `scripts/check-api-doc.mjs` 核对。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
     它们的响应体是 HTML / zip 字节而不是 JSON，「所有端点返回 JSON、错误有统一 ErrorBody」
@@ -2008,7 +2007,7 @@ paths:
       description: |
         `identifier` 可以是邮箱或用户名，都不区分大小写。
 
-        **失败一律 401，不区分「没这个账号」与「密码错」**——区分了就等于提供一个
+        **凭据错误一律 401，不区分「没这个账号」与「密码错」**——区分了就等于提供一个
         免费的账号枚举接口。标识符不存在时也会跑一次同等代价的哈希校验，避免用
         响应时间把注册邮箱探出来。
       requestBody:
@@ -2041,6 +2040,12 @@ paths:
             此时即使密码正确也返回 401，`code` 为 `verification_required`。
             该判定**只看标识符的失败次数，不看账号是否存在**——所以它不能用来
             判断某个邮箱有没有注册过。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 凭据正确，但账号已暂停、封禁或邮箱未验证
           content:
             application/json:
               schema:
@@ -2225,6 +2230,12 @@ paths:
                 $ref: '#/components/schemas/Me'
         '401':
           description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 账号当前已暂停或封禁
           content:
             application/json:
               schema:
@@ -3079,6 +3090,213 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/users:
+    get:
+      operationId: listAdminUsers
+      tags: [治理]
+      summary: 分页列出账号
+      description: 按账号 ID 倒序，支持按用户名或显示名搜索。需要 `user.read` 权限。
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: q
+          in: query
+          description: 用户名或显示名的子串，忽略大小写和首尾空白。
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: 账号列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserList'
+        '400':
+          description: 查询参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少 user.read 权限或会话受限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/users/{id}/status:
+    post:
+      operationId: setAdminUserStatus
+      tags: [治理]
+      summary: 变更账号状态
+      description: 需要 `user.status` 权限。传 active 表示解除本次限制，实际状态以响应为准。
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 账号 ID（accounts.id）
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetAdminUserStatusRequest'
+      responses:
+        '200':
+          description: 变更后的账号
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '400':
+          description: 账号 ID 或 JSON 请求体非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少权限、会话受限或试图限制自己／修改自己的角色
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 账号不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 变更违反账号状态或管理员保护规则
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 目标值或理由无效，或者未二次确认（confirm_required）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/users/{id}/role:
+    post:
+      operationId: setAdminUserRole
+      tags: [治理]
+      summary: 变更账号角色
+      description: 需要 `user.role` 权限。角色键必须已登记。
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 账号 ID（accounts.id）
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetAdminUserRoleRequest'
+      responses:
+        '200':
+          description: 变更后的账号
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '400':
+          description: 账号 ID 或 JSON 请求体非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少权限、会话受限或试图限制自己／修改自己的角色
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 账号不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 变更违反账号状态或管理员保护规则
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 目标值或理由无效，或者未二次确认（confirm_required）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
 
   /api/v1/admin/settings:
     get:
@@ -5504,7 +5722,7 @@ components:
       properties:
         code:
           type: string
-          enum: [not_found, invalid_param, forbidden, unauthorized, conflict, rate_limited, unavailable, verification_required, email_not_verified, payload_too_large, restore_window_closed, derivative_purged, appeal_pending]
+          enum: [not_found, invalid_param, forbidden, unauthorized, conflict, rate_limited, unavailable, verification_required, email_not_verified, payload_too_large, restore_window_closed, derivative_purged, appeal_pending, confirm_required]
           description: 机器可判别的错误码；`message` 只给人看，不要拿来做判断
         message:
           type: string
@@ -8055,6 +8273,93 @@ components:
         count:
           type: integer
           minimum: 0
+
+    AdminUser:
+      type: object
+      additionalProperties: false
+      required: [id, username, displayName, role, status, previousStatus, statusReason, updatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 账号 ID（accounts.id）
+        username:
+          type: string
+        displayName:
+          type: string
+        role:
+          type: string
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        previousStatus:
+          type: string
+          nullable: true
+          description: 解除本次限制应恢复到的状态，见标准对象 §ST-1。
+        statusReason:
+          type: string
+          nullable: true
+          description: 最近一条账号状态变更的审计理由，无审计时为空。
+        updatedAt:
+          type: string
+          format: date-time
+
+    AdminUserList:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUser'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+          format: int64
+
+    SetAdminUserStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status, confirm, reason]
+      properties:
+        status:
+          type: string
+          enum: [active, suspended, banned]
+          x-enum-varnames: [AdminUserRestore, AdminUserSuspend, AdminUserBan]
+          description: active 表示解除一层限制，其他值表示施加或改判限制。
+        confirm:
+          type: boolean
+          enum: [true]
+          description: 必须明确传 true。
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 去掉首尾空白后仍须非空。
+
+    SetAdminUserRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role, confirm, reason]
+      properties:
+        role:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: roles 中登记的角色键。
+        confirm:
+          type: boolean
+          enum: [true]
+          description: 必须明确传 true。
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 去掉首尾空白后仍须非空。
+
 
     AccountStatus:
       type: string

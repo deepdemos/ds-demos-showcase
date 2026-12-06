@@ -190,6 +190,58 @@
         "optional": false
       }
     },
+    "AdminUser": {
+      "displayName": {
+        "type": "string",
+        "optional": false
+      },
+      "id": {
+        "type": "int64",
+        "optional": false
+      },
+      "previousStatus": {
+        "type": "string",
+        "optional": true
+      },
+      "role": {
+        "type": "string",
+        "optional": false
+      },
+      "status": {
+        "type": "AccountStatus",
+        "optional": false
+      },
+      "statusReason": {
+        "type": "string",
+        "optional": true
+      },
+      "updatedAt": {
+        "type": "time.Time",
+        "optional": false
+      },
+      "username": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "AdminUserList": {
+      "items": {
+        "type": "[]AdminUser",
+        "optional": false
+      },
+      "page": {
+        "type": "int",
+        "optional": false
+      },
+      "pageSize": {
+        "type": "int",
+        "optional": false
+      },
+      "total": {
+        "type": "int64",
+        "optional": false
+      }
+    },
     "AppealDecision": {
       "decision": {
         "type": "AppealDecisionDecision",
@@ -2688,6 +2740,34 @@
         "optional": false
       }
     },
+    "SetAdminUserRoleRequest": {
+      "confirm": {
+        "type": "SetAdminUserRoleRequestConfirm",
+        "optional": false
+      },
+      "reason": {
+        "type": "string",
+        "optional": false
+      },
+      "role": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "SetAdminUserStatusRequest": {
+      "confirm": {
+        "type": "SetAdminUserStatusRequestConfirm",
+        "optional": false
+      },
+      "reason": {
+        "type": "string",
+        "optional": false
+      },
+      "status": {
+        "type": "SetAdminUserStatusRequestStatus",
+        "optional": false
+      }
+    },
     "SiteSettingItem": {
       "defaultValue": {
         "type": "interface{}",
@@ -3011,6 +3091,7 @@
     ],
     "ErrorCode": [
       "appeal_pending",
+      "confirm_required",
       "conflict",
       "derivative_purged",
       "email_not_verified",
@@ -3165,6 +3246,11 @@
     "ReviewResultModerationState": [
       "approved",
       "rejected"
+    ],
+    "SetAdminUserStatusRequestStatus": [
+      "active",
+      "banned",
+      "suspended"
     ],
     "SiteSettingValueType": [
       "boolean",
@@ -3409,6 +3495,21 @@
     "PUT /api/v1/admin/settings": {
       "method": "UpdateAdminSettings",
       "pathParams": 0,
+      "params": null
+    },
+    "GET /api/v1/admin/users": {
+      "method": "ListAdminUsers",
+      "pathParams": 0,
+      "params": "ListAdminUsersParams"
+    },
+    "POST /api/v1/admin/users/{id}/role": {
+      "method": "SetAdminUserRole",
+      "pathParams": 1,
+      "params": null
+    },
+    "POST /api/v1/admin/users/{id}/status": {
+      "method": "SetAdminUserStatus",
+      "pathParams": 1,
       "params": null
     },
     "POST /api/v1/auth/email-code": {

@@ -1599,6 +1599,33 @@
         }
       }
     ],
+    "GET /api/v1/admin/users": [
+      {
+        "case": "未登录返回 401，只有改角色权限的账号读取列表时返回 403",
+        "test": {
+          "file": "backend/internal/httpapi/admin_users_integration_test.go",
+          "name": "TestIntegrationAdminUsers"
+        }
+      }
+    ],
+    "POST /api/v1/admin/users/{id}/role": [
+      {
+        "case": "字符串形式的确认返回 422，修改自己角色返回 403，降级最后一个正常管理员返回 409",
+        "test": {
+          "file": "backend/internal/httpapi/admin_users_integration_test.go",
+          "name": "TestIntegrationAdminUsers"
+        }
+      }
+    ],
+    "POST /api/v1/admin/users/{id}/status": [
+      {
+        "case": "缺少确认或理由返回 422，试图封禁自己返回 403，封禁其他管理员返回 409",
+        "test": {
+          "file": "backend/internal/httpapi/admin_users_integration_test.go",
+          "name": "TestIntegrationAdminUsers"
+        }
+      }
+    ],
     "GET /api/v1/admin/settings": [
       {
         "case": "未登录访问返回 401，普通登录用户可 200 读取合并结果（SET-005）",
