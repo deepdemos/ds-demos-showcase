@@ -14,15 +14,20 @@
  *
  * 只判「结构还在」：
  *
- *   1. `deploy/nginx/deepdemos.conf` 里四段反代（/api/ /healthz /preview/ /download/）都在；
- *   2. SPA 文档回退经 `@spa_document`，且 `/`、`/index.html`、`@spa_document` 都带
- *      `Cache-Control: no-cache` + `Vary: Cookie`（内部重定向不能绕过缓存头）；
- *   3. 静态资源 `Cache-Control: immutable` 且 `try_files $uri =404`，`/_frontend` 是精确匹配；
- *   4. `client_max_body_size` 不小于契约允许的 200 MiB；
- *   5. `deploy/nginx/security-headers.conf` 有 CSP、nosniff、Referrer-Policy，
+ *   1. 宿主 `deploy/nginx/deepdemos.conf` 与容器 `deploy/docker/nginx.conf.template`
+ *      四段反代（/api/ /healthz /preview/ /download/）都在；
+ *   2. 每个启用变种都有文档出口：默认版 `/`、`/index.html`、`@spa_document`，
+ *      非默认变种 `artifactRoot` / `artifactRoot/index.html` / `@spa_document_<id>`，
+ *      且都带 `Cache-Control: no-cache` + `Vary: Cookie`（内部重定向不能绕过缓存头）；
+ *   3. 每个变种的静态资源前缀各自 `Cache-Control: immutable` 且 `try_files $uri =404`，
+ *      `/_frontend` 是精确匹配；
+ *   4. `location /` 的最后一项 `try_files` 必须回退默认版文档，不逐字匹配旧写法；
+ *   5. 每个出现 `add_header` 的 location 都必须 include 安全头（否则会整体覆盖 server 级）；
+ *   6. `client_max_body_size` 不小于契约允许的 200 MiB；
+ *   7. `deploy/nginx/security-headers.conf` 有 CSP、nosniff、Referrer-Policy，
  *      且 CSP 含 `script-src 'self'`、`frame-ancestors`、`object-src 'none'`；
- *   6. `deploy/systemd/deepdemos-api.service` 有 EnvironmentFile 与 ExecStart。
- *   7. 裸机手册里的构建入口、安装产物、数据库命令和 ExecStart 对得上。
+ *   8. `deploy/systemd/deepdemos-api.service` 有 EnvironmentFile 与 ExecStart。
+ *   9. 裸机手册里的构建入口、安装产物、数据库命令和 ExecStart 对得上。
  *
  * # 它不能证明什么
  *
@@ -43,10 +48,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_VARIANT_ID, VARIANT_LAYOUT } from './variants-config.mjs';
+import { DEFAULT_VARIANT_ID, SOURCE_MANIFEST, VARIANT_LAYOUT } from './variants-config.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const NGINX = join(ROOT, 'deploy', 'nginx', 'deepdemos.conf');
+export const DOCKER_NGINX = join(ROOT, 'deploy', 'docker', 'nginx.conf.template');
 export const HEADERS = join(ROOT, 'deploy', 'nginx', 'security-headers.conf');
 export const UNIT = join(ROOT, 'deploy', 'systemd', 'deepdemos-api.service');
 
@@ -118,85 +124,139 @@ export function parseBodySize(text) {
   return value * scale;
 }
 
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+const SECURITY_INCLUDE = /include\s+\S*security-headers\.conf/;
+const DOC_NO_CACHE = /add_header\s+Cache-Control\s+"no-cache"/;
+const DOC_VARY = /add_header\s+Vary\s+"Cookie"/;
+const ASSET_IMMUTABLE = /add_header\s+Cache-Control\s+"public,\s*max-age=31536000,\s*immutable"/;
 
-/** 取 `location <selector> { ... }` 的 body；配置里 location 不嵌套。 */
-function locationBody(nginx, selector) {
-  const match = new RegExp(`location\\s+${selector}\\s*\\{([\\s\\S]*?)\\}`).exec(nginx);
-  return match?.[1] ?? '';
-}
-
-/** 80 端口跳转 server 里也有 `location /`；取带 SPA try_files 的那一个。 */
-function spaLocationBody(nginx) {
-  const pattern = /location\s+\/\s*\{([\s\S]*?)\}/g;
-  for (const match of nginx.matchAll(pattern)) {
-    if (/try_files\s+\$uri\s+\$uri\/\s+@spa_document\s*;/.test(match[1])) return match[1];
+/** 取配置里的全部 `location <selector> { ... }`；location 不嵌套。 */
+function locationBlocks(config) {
+  const blocks = [];
+  const pattern = /^[ \t]*location\s+([^{]+?)\s*\{([\s\S]*?)\}/gm;
+  for (const match of config.matchAll(pattern)) {
+    blocks.push({ selector: match[1].trim(), body: match[2] });
   }
-  return '';
+  return blocks;
 }
 
-export function checkDeploy({ nginx, headers, unit }) {
+function documentPathFor(layoutEntry) {
+  const root = layoutEntry.artifactRoot.endsWith('/')
+    ? layoutEntry.artifactRoot
+    : `${layoutEntry.artifactRoot}/`;
+  return `${root}index.html`;
+}
+
+/** 取 `location /` 的 try_files 最后一项；它必须是文档回退的具名 location。 */
+function tryFilesLastToken(body) {
+  const match = body.match(/try_files\s+([^;]+);/);
+  return match?.[1].trim().split(/\s+/).at(-1) ?? '';
+}
+
+/**
+ * 一份边缘配置的结构断言。宿主与容器各跑一次，问题里带目标名，
+ * 这样任一文件坏掉都能独立失败，而不是只查第一份。
+ */
+function checkEdgeConfig(config, label, variants) {
   const problems = [];
+  const blocks = locationBlocks(config);
+  const find = (selector, predicate = () => true) =>
+    blocks.find((block) => block.selector === selector && predicate(block.body))?.body ?? '';
 
   for (const path of PROXY_PATHS) {
-    const block = new RegExp(`location\\s+(?:=\\s+)?${path.replace(/[/]/g, '\\/')}`);
-    if (!block.test(nginx)) problems.push(`deepdemos.conf 里没有 ${path} 的反代段（那个前缀会 404）`);
+    if (!blocks.some((block) => block.selector === path || block.selector === `= ${path}`)) {
+      problems.push(`${label} 里没有 ${path} 的反代段（那个前缀会 404）`);
+    }
   }
 
-  // 文档回退必须走具名 location；try_files 的最后一项是内部重定向，
-  // 只给根 index.html 加头会让变种文档在重定向后丢头。
-  const documentLocations = [
-    ['location = /', '=\\s+\\/'],
-    ['location = /index.html', '=\\s+\\/index\\.html'],
-    ['location @spa_document', '@spa_document'],
-  ];
-  for (const [label, selector] of documentLocations) {
-    const body = locationBody(nginx, selector);
-    if (!body) {
-      problems.push(`deepdemos.conf 里没有 ${label}（SPA 文档回退会绕开文档头或 404）`);
+  for (const variant of variants) {
+    const layoutEntry = VARIANT_LAYOUT[variant.variantId];
+    if (!layoutEntry) {
+      problems.push(`${label} 的变种 ${variant.variantId} 没有登记产物布局`);
       continue;
     }
-    if (!/add_header\s+Cache-Control\s+"no-cache"/.test(body)) {
-      problems.push(`${label} 没有 Cache-Control "no-cache"（文档会被缓存成旧变种）`);
+    const isDefault = variant.default === true;
+    const root = layoutEntry.artifactRoot;
+    const documentPath = documentPathFor(layoutEntry);
+    const fallback = isDefault ? '@spa_document' : `@spa_document_${variant.variantId}`;
+    const directSelectors = isDefault
+      ? ['= /', '= /index.html']
+      : [`= ${root}`, `= ${documentPath}`];
+
+    for (const selector of [...directSelectors, fallback]) {
+      const body = find(selector);
+      if (!body) {
+        problems.push(`${label} 里没有 location ${selector}（${variant.variantId} 文档出口缺失）`);
+        continue;
+      }
+      if (!DOC_NO_CACHE.test(body)) {
+        problems.push(`${label} 的 location ${selector} 没有 Cache-Control "no-cache"（文档会被缓存成旧变种）`);
+      }
+      if (!DOC_VARY.test(body)) {
+        problems.push(`${label} 的 location ${selector} 没有 Vary: Cookie（CDN 会把一份文档发给所有变种）`);
+      }
     }
-    if (!/add_header\s+Vary\s+"Cookie"/.test(body)) {
-      problems.push(`${label} 没有 Vary: Cookie（CDN 会把一份文档发给所有变种）`);
+
+    const prefixSelector = isDefault ? '/' : root;
+    const prefixBody = find(prefixSelector, (body) => /try_files\s+/.test(body));
+    if (!prefixBody) {
+      problems.push(`${label} 的 location ${prefixSelector} 没有 SPA 回退（刷新深链会 404）`);
+    } else if (tryFilesLastToken(prefixBody) !== fallback) {
+      problems.push(`${label} 的 location ${prefixSelector} 最后回退项必须是 ${fallback}`);
+    }
+
+    const assets = find(layoutEntry.assetsPrefix);
+    if (!assets) {
+      problems.push(`${label} 里没有 ${layoutEntry.assetsPrefix} 资源段`);
+    } else {
+      if (!ASSET_IMMUTABLE.test(assets)) {
+        problems.push(`${label} 的 ${layoutEntry.assetsPrefix} 没有长缓存 immutable（带哈希资源被反复回源）`);
+      }
+      if (!/try_files\s+\$uri\s+=404\s*;/.test(assets)) {
+        problems.push(`${label} 的 ${layoutEntry.assetsPrefix} 必须 try_files $uri =404（缺失资源会落 SPA 文档）`);
+      }
     }
   }
 
-  const spa = spaLocationBody(nginx);
-  if (!spa) {
-    problems.push('deepdemos.conf 的 location / 没有 SPA 回退 try_files $uri $uri/ @spa_document（刷新深链会 404）');
+  if (!find('= /_frontend')) {
+    problems.push(`${label} 没有精确 location = /_frontend（裸路径会掉进 SPA 兜底）`);
   }
 
-  const assetsPrefix = VARIANT_LAYOUT[DEFAULT_VARIANT_ID].assetsPrefix;
-  const assets = locationBody(nginx, escapeRegExp(assetsPrefix));
-  if (!assets) {
-    problems.push(`deepdemos.conf 里没有 ${assetsPrefix} 资源段`);
-  } else {
-    if (!/add_header\s+Cache-Control\s+"public,\s*max-age=31536000,\s*immutable"/.test(assets)) {
-      problems.push(`${assetsPrefix} 没有长缓存 immutable（带哈希资源被反复回源）`);
-    }
-    if (!/try_files\s+\$uri\s+=404\s*;/.test(assets)) {
-      problems.push(`${assetsPrefix} 必须 try_files $uri =404（缺失资源会落 SPA 文档）`);
+  // add_header 在 location 里会整体覆盖 server 级；只要出现 add_header，就必须重新 include。
+  for (const { selector, body } of blocks) {
+    if (/\badd_header\b/.test(body) && !SECURITY_INCLUDE.test(body)) {
+      problems.push(`${label} 的 location ${selector} 有 add_header 但缺安全头 include（会静默丢 CSP）`);
     }
   }
 
-  if (!/location\s+=\s+\/_frontend\s*\{/.test(nginx)) {
-    problems.push('deepdemos.conf 没有精确 location = /_frontend（裸路径会掉进 SPA 兜底）');
-  }
-
-  const size = parseBodySize(nginx);
+  const size = parseBodySize(config);
   if (size < MAX_UPLOAD_BYTES) {
     problems.push(
-      `deepdemos.conf 的 client_max_body_size 解析为 ${size} 字节，小于契约允许的 ${MAX_UPLOAD_BYTES}（200 MiB）`,
+      `${label} 的 client_max_body_size 解析为 ${size} 字节，小于契约允许的 ${MAX_UPLOAD_BYTES}（200 MiB）`,
     );
   }
 
-  if (!/include\s+\S*deepdemos-security-headers\.conf/.test(nginx)) {
-    problems.push('deepdemos.conf 没有 include 安全头文件（location 里的 add_header 会整体覆盖 server 级）');
+  if (!SECURITY_INCLUDE.test(config)) {
+    problems.push(`${label} 没有 include 安全头文件（location 里的 add_header 会整体覆盖 server 级）`);
+  }
+  return problems;
+}
+
+export function checkDeploy({
+  nginx,
+  dockerNginx,
+  headers,
+  unit,
+  variants = [{ variantId: DEFAULT_VARIANT_ID, default: true, enabled: true }],
+}) {
+  const problems = [];
+  const enabledVariants = variants.filter((variant) => variant.enabled !== false);
+  if (enabledVariants.length === 0) {
+    problems.push('源清单里没有启用的变种，无法检查文档出口');
+  }
+
+  problems.push(...checkEdgeConfig(nginx, '宿主配置', enabledVariants));
+  if (dockerNginx !== undefined) {
+    problems.push(...checkEdgeConfig(dockerNginx, '容器配置', enabledVariants));
   }
 
   if (!/Content-Security-Policy/i.test(headers)) problems.push('security-headers.conf 里没有 Content-Security-Policy');
@@ -225,10 +285,19 @@ function readOrExit(path, label) {
 
 function main() {
   const unit = readOrExit(UNIT, 'systemd 单元');
+  let variants;
+  try {
+    variants = JSON.parse(readOrExit(SOURCE_MANIFEST, '变种源清单')).filter((variant) => variant.enabled);
+  } catch (error) {
+    console.error(`部署门禁失败：源清单不是合法 JSON（${error.message}）`);
+    process.exit(1);
+  }
   const result = checkDeploy({
     nginx: readOrExit(NGINX, 'nginx 配置'),
+    dockerNginx: readOrExit(DOCKER_NGINX, '容器 nginx 配置'),
     headers: readOrExit(HEADERS, '安全头文件'),
     unit,
+    variants,
   });
   const docs = readOrExit(join(ROOT, 'docs', '部署.md'), '部署文档');
   const problems = [...result.problems, ...checkBareMetalCommands(docs, unit)];
@@ -237,7 +306,7 @@ function main() {
     for (const p of problems) console.error(`  - ${p}`);
     process.exit(1);
   }
-  console.log('部署门禁通过（四段反代、SPA 回退、上传上限、安全头、服务单元、裸机命令）');
+  console.log('部署门禁通过（两份边缘配置、四段反代、SPA 回退、上传上限、安全头、服务单元、裸机命令）');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {

@@ -173,7 +173,7 @@ test('location / 不再回退到 @spa_document → 红（刷新深链会 404）'
   const r = run({ nginx: goodNginx.replace('try_files $uri $uri/ @spa_document;', 'try_files $uri =404;') });
   assert.equal(r.ok, false);
   assert.ok(
-    r.problems.some((p) => p.includes('SPA 回退')),
+    r.problems.some((p) => p.includes('最后回退项')),
     r.problems.join('; '),
   );
 });
@@ -251,4 +251,102 @@ test('client_max_body_size 支持 k/m/g 三种单位', () => {
   assert.equal(parseBodySize('client_max_body_size 300000000;'), 300000000);
   assert.equal(parseBodySize('没有这一行'), 0);
   assert.equal(MAX_UPLOAD_BYTES, 200 * 1024 * 1024);
+});
+
+
+// ── 两份边缘配置各自触发同一类失败 ──────────────────────────────────────────
+
+const goodDockerNginx = goodNginx.replaceAll(
+  '/etc/nginx/conf.d/deepdemos-security-headers.conf',
+  '/etc/nginx/snippets/security-headers.conf',
+);
+
+test('宿主配置丢一个 location 的安全头 include → 宿主红、容器绿', () => {
+  const brokenHost = goodNginx.replace(
+    `    location = / {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;`,
+    `    location = / {`,
+  );
+  const r = checkDeploy({
+    nginx: brokenHost,
+    dockerNginx: goodDockerNginx,
+    headers: goodHeaders,
+    unit: goodUnit,
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.includes('宿主配置') && p.includes('location = /')));
+  assert.ok(!r.problems.some((p) => p.startsWith('容器配置')));
+});
+
+test('容器配置丢一个 location 的安全头 include → 容器红、宿主绿', () => {
+  const brokenDocker = goodDockerNginx.replace(
+    `        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /index.html =404;`,
+    `        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /index.html =404;`,
+  );
+  const r = checkDeploy({
+    nginx: goodNginx,
+    dockerNginx: brokenDocker,
+    headers: goodHeaders,
+    unit: goodUnit,
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.startsWith('容器配置') && p.includes('安全头 include')));
+  assert.ok(!r.problems.some((p) => p.startsWith('宿主配置')));
+});
+
+test('容器配置丢 Vary → 容器红、宿主绿', () => {
+  const brokenDocker = goodDockerNginx.replace('add_header Vary "Cookie" always;', '');
+  const r = checkDeploy({
+    nginx: goodNginx,
+    dockerNginx: brokenDocker,
+    headers: goodHeaders,
+    unit: goodUnit,
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.startsWith('容器配置') && p.includes('Vary')));
+  assert.ok(!r.problems.some((p) => p.startsWith('宿主配置')));
+});
+
+test('新增 location 只要出现 add_header 就必须 include 安全头', () => {
+  const brokenHost = goodNginx.replace(
+    '    location = /_frontend {',
+    '    location = /new/ { add_header X-Test "1"; }\n\n    location = /_frontend {',
+  );
+  const r = checkDeploy({
+    nginx: brokenHost,
+    headers: goodHeaders,
+    unit: goodUnit,
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('location = /new/') && p.includes('安全头 include')),
+    r.problems.join('; '),
+  );
+});
+
+test('启用变种缺少自己的文档出口 → 红', () => {
+  const r = checkDeploy({
+    nginx: goodNginx,
+    dockerNginx: goodDockerNginx,
+    headers: goodHeaders,
+    unit: goodUnit,
+    variants: [
+      { variantId: 'classic', default: true, enabled: true },
+      { variantId: 'labs', default: false, enabled: true },
+    ],
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('宿主配置') && p.includes('labs') && p.includes('文档出口')),
+    r.problems.join('; '),
+  );
+  assert.ok(
+    r.problems.some((p) => p.includes('容器配置') && p.includes('labs') && p.includes('文档出口')),
+    r.problems.join('; '),
+  );
 });

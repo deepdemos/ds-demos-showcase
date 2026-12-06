@@ -1,7 +1,7 @@
 {
   "buildId": "sha256:4a0da403053e389f",
   "sourceManifestSha256": "88629559322c3d8d57c726258b8ac40774ca1313d0da309de716a39c11e12320",
-  "note": "N=1 边缘编译器：只生成默认版服务路径；buildId 只落在产物旁元数据，不写入源清单。",
+  "note": "边沿配置覆盖所有启用变种；build-meta 只登记默认版构建，变种产物清单随 #671 扩展。buildId 只落在产物旁元数据，不写入源清单。",
   "variants": {
     "classic": {
       "document": "/index.html",

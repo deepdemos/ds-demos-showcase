@@ -15,7 +15,9 @@
  *   4. 存储卷挂在 /app/var/storage（挂错位置 = 换容器作品文件全丢）；
  *   5. postgres 数据卷挂在 /var/lib/postgresql（18 起数据在子目录，挂 .../data 会被判成旧数据）；
  *   6. api 镜像有非 root 的 USER 与 ENTRYPOINT（启动时要先跑迁移）；
- *   7. 有 caddy 侧车时它必须是 `profiles: ["tls"]`、挂 Caddyfile、发布 443
+ *   7. web 镜像把 build-meta 登记的每个变种 dist 产物 COPY 到对应 artifactRoot
+ *      （缺失产物不能静默回退到默认版）；
+ *   8. 有 caddy 侧车时它必须是 `profiles: ["tls"]`、挂 Caddyfile、发布 443
  *      （不分档起就等于让每个部署都强制要域名与证书）。
  *
  * # 它不能证明什么
@@ -27,10 +29,15 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { DEFAULT_VARIANT_ID, VARIANT_LAYOUT } from './variants-config.mjs';
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const COMPOSE = join(ROOT, 'docker-compose.yml');
 export const API_DOCKERFILE = join(ROOT, 'deploy', 'docker', 'api.Dockerfile');
 export const WEB_DOCKERFILE = join(ROOT, 'deploy', 'docker', 'web.Dockerfile');
+export const BUILD_META = join(ROOT, 'deploy', 'variants', 'build-meta.json');
+
+const WEB_ROOT = '/usr/share/nginx/html';
 
 /**
  * 取 compose 里某个服务的配置块（按两格缩进的服务名切）。
@@ -40,8 +47,31 @@ function serviceBlock(compose, name) {
   return compose.split(new RegExp(`^ {2}${name}:\\s*$`, 'm'))[1]?.split(/^ {2}\w+:\s*$/m)[0] ?? '';
 }
 
+/** 收集 Dockerfile 里每条单源 COPY 的源与目标；多源 COPY 不在本门禁的装配格式内。 */
+function copyInstructions(dockerfile) {
+  const copies = [];
+  for (const match of dockerfile.matchAll(/^[ \t]*COPY\s+(?:--from=\S+\s+)?(\S+)\s+(\S+)\s*$/gm)) {
+    copies.push({ source: match[1], destination: match[2] });
+  }
+  return copies;
+}
+
+function normalizeDestination(destination) {
+  return destination.replace(/\/+$/, '') || '/';
+}
+
+function artifactDestination(artifactRoot) {
+  if (artifactRoot === '/') return WEB_ROOT;
+  return normalizeDestination(`${WEB_ROOT}${artifactRoot}`);
+}
+
 /** 只做结构判断，不引入 YAML 解析器（多一个依赖就多一份升级负担）。 */
-export function checkDockerDeploy({ compose, apiDockerfile, webDockerfile }) {
+export function checkDockerDeploy({
+  compose,
+  apiDockerfile,
+  webDockerfile,
+  variants = [{ variantId: DEFAULT_VARIANT_ID, artifactRoot: '/' }],
+}) {
   const problems = [];
 
   for (const service of ['db', 'api', 'web']) {
@@ -96,6 +126,26 @@ export function checkDockerDeploy({ compose, apiDockerfile, webDockerfile }) {
     problems.push('web 镜像没有把 nginx.conf.template 放进 templates 目录（上游地址会写死）');
   }
 
+  const copies = copyInstructions(webDockerfile);
+  for (const variant of variants) {
+    const artifactRoot = variant.artifactRoot ?? VARIANT_LAYOUT[variant.variantId]?.artifactRoot;
+    if (!artifactRoot) {
+      problems.push(`变种 ${variant.variantId} 没有登记产物根，无法检查镜像装配`);
+      continue;
+    }
+    const destination = artifactDestination(artifactRoot);
+    const copied = copies.some(
+      (copy) =>
+        normalizeDestination(copy.destination) === destination &&
+        /(?:^|\/)dist\/?$/.test(copy.source),
+    );
+    if (!copied) {
+      problems.push(
+        `web 镜像没有把 ${variant.variantId} 的 dist 产物 COPY 到 ${destination}（产物缺失会静默回退）`,
+      );
+    }
+  }
+
   return { ok: problems.length === 0, problems };
 }
 
@@ -108,17 +158,35 @@ function readOrExit(path, label) {
 }
 
 function main() {
+  let variants;
+  try {
+    const meta = JSON.parse(readOrExit(BUILD_META, '变种构建元数据'));
+    variants = Object.entries(meta.variants ?? {}).map(([variantId, info]) => ({
+      variantId,
+      document: info.document,
+    }));
+  } catch (error) {
+    console.error(`容器部署门禁失败：读不懂变种构建元数据（${error.message}）`);
+    process.exit(1);
+  }
+  if (variants.length === 0) {
+    console.error('容器部署门禁失败：构建元数据里没有任何变种产物');
+    process.exit(1);
+  }
   const result = checkDockerDeploy({
     compose: readOrExit(COMPOSE, 'compose 文件'),
     apiDockerfile: readOrExit(API_DOCKERFILE, 'api 镜像定义'),
     webDockerfile: readOrExit(WEB_DOCKERFILE, 'web 镜像定义'),
+    variants,
   });
   if (!result.ok) {
     console.error('容器部署门禁失败：');
     for (const p of result.problems) console.error(`  - ${p}`);
     process.exit(1);
   }
-  console.log('容器部署门禁通过（三个服务、端口不泄露、健康依赖、两处数据卷、非 root、TLS 侧车分档）');
+  console.log(
+    `容器部署门禁通过（三服务、端口不泄露、健康依赖、两处数据卷、非 root、TLS 侧车分档、${variants.length} 个变种产物装配）`,
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {

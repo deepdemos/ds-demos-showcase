@@ -44,6 +44,7 @@ ENTRYPOINT ["/app/entrypoint.sh"]
 const goodWeb = `
 FROM nginx:1.27-alpine
 COPY deploy/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /src/web/dist /usr/share/nginx/html
 `;
 
 const run = (over = {}) =>
@@ -51,6 +52,7 @@ const run = (over = {}) =>
     compose: over.compose ?? goodCompose,
     apiDockerfile: over.apiDockerfile ?? goodApi,
     webDockerfile: over.webDockerfile ?? goodWeb,
+    variants: over.variants,
   });
 
 test('三份文件齐全 → 绿', () => {
@@ -171,6 +173,39 @@ test('caddy 侧车没发布 443 → 红（__Host- cookie 只认 443）', () => {
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('443')),
+    r.problems.join('; '),
+  );
+});
+// ── 变种产物装配（默认版之外，每个构建产物都要有独立 COPY） ──────────────
+
+const twoVariants = [
+  { variantId: 'classic', artifactRoot: '/', document: '/index.html' },
+  { variantId: 'labs', artifactRoot: '/labs/', document: '/labs/index.html' },
+];
+
+test('默认版与 labs 产物都有 COPY → 绿', () => {
+  const webDockerfile = `${goodWeb}COPY --from=build /src/frontends/labs/dist /usr/share/nginx/html/labs
+`;
+  const r = run({ webDockerfile, variants: twoVariants });
+  assert.equal(r.ok, true, r.problems.join('; '));
+});
+
+test('漏掉 labs 产物 COPY → 红（产物缺失会静默回退）', () => {
+  const r = run({ variants: twoVariants });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('labs') && p.includes('/usr/share/nginx/html/labs')),
+    r.problems.join('; '),
+  );
+});
+
+test('变种 COPY 的目标前缀不对 → 红', () => {
+  const webDockerfile = `${goodWeb}COPY --from=build /src/frontends/labs/dist /usr/share/nginx/html/wrong
+`;
+  const r = run({ webDockerfile, variants: twoVariants });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('labs') && p.includes('/usr/share/nginx/html/labs')),
     r.problems.join('; '),
   );
 });

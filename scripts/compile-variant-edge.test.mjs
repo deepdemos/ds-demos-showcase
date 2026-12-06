@@ -18,7 +18,7 @@ const manifestText = loadSourceManifest();
 const artifacts = compileVariantEdge({ manifestText });
 
 function frontendSection(config) {
-  const marker = config.indexOf('    # ---- 前端：带哈希的产物可以长缓存 ----');
+  const marker = config.indexOf('    # ---- 前端（labs）：带哈希的产物可以长缓存 ----');
   assert.notEqual(marker, -1, '配置里没有前端块');
   return config.slice(marker).replace(/^}\s*$/m, '').trimEnd();
 }
@@ -61,6 +61,16 @@ test('文档回退 location 带 no-cache + Vary，且不动 /assets 的 immutabl
     assert.match(assets, /Cache-Control "public, max-age=31536000, immutable"/);
     assert.match(assets, /try_files \$uri =404;/);
     assert.doesNotMatch(assets, /index\.html|@spa_document/);
+
+    const labsAssets = locationBody(config, VARIANT_LAYOUT.labs.assetsPrefix);
+    assert.match(labsAssets, /Cache-Control "public, max-age=31536000, immutable"/);
+    assert.match(labsAssets, /try_files \$uri =404;/);
+    assert.match(locationBody(config, '=\\s+\\/labs\\/'), /Cache-Control "no-cache"/);
+    assert.match(locationBody(config, '=\\s+\\/labs\\/index\\.html'), /Vary "Cookie"/);
+    const labsSpa = locationBody(config, '@spa_document_labs');
+    assert.match(labsSpa, /try_files \/labs\/index\.html =404;/);
+    assert.match(labsSpa, /Vary "Cookie"/);
+    assert.match(locationBody(config, '\\/labs\\/'), /try_files \$uri \$uri\/ @spa_document_labs/);
   }
 });
 

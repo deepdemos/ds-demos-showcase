@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 变种边缘配置编译器（N=1）。
+ * 变种边缘配置编译器。
  *
  * 输入只有两份事实源：
  *   - deploy/variants/source-manifest.json（变种认识哪些 URL）
@@ -11,8 +11,10 @@
  *   - deploy/docker/nginx.conf.template 容器模板
  *   - deploy/variants/build-meta.json  构建元数据（buildId 只在这里，不回写源清单）
  *
- * N=1 只生成默认版（classic）的服务路径。非默认变种的产物尚未存在，#671 接入后
- * 再复用同一套「变种文档/资源 location」生成器；当前不提前发 labs 的入口。
+ * 前端 location 生成器按源清单里的每个 enabled 变种各生成一份：默认版占 /，
+ * 非默认变种占自己的 artifactRoot；变种文档只回退到自己的 index，不落默认版。
+ * 当前构建产物仍由 #671 接入，因此 build-meta 只登记默认版构建；边缘配置先行覆盖
+ * 所有启用变种的静态路径，产物缺失时是 404，不会静默串到默认版。
  *
  * pattern→边缘规则只使用 variant-matcher.compilePattern，不在本文件另写正则。
  */
@@ -88,7 +90,7 @@ export function buildEdgeMeta({ manifestText, variants = parseManifest(manifestT
   return {
     buildId: `sha256:${digest.slice(0, 16)}`,
     sourceManifestSha256: sha256(manifestText),
-    note: 'N=1 边缘编译器：只生成默认版服务路径；buildId 只落在产物旁元数据，不写入源清单。',
+    note: '边沿配置覆盖所有启用变种；build-meta 只登记默认版构建，变种产物清单随 #671 扩展。buildId 只落在产物旁元数据，不写入源清单。',
     variants: {
       [defaultVariant.variantId]: {
         document: documentPathFor(layoutEntry),
@@ -98,20 +100,30 @@ export function buildEdgeMeta({ manifestText, variants = parseManifest(manifestT
   };
 }
 
-/** 生成与部署目标无关的前端 location 块；两份 nginx 配置共用这一份文本。 */
-function renderFrontend(target, variant, layoutEntry) {
+/** 生成单个变种的前端 location 块；两份 nginx 配置共用同一份文本。 */
+function renderVariantFrontend(target, variant, layoutEntry) {
   const assets = layoutEntry.assetsPrefix;
+  const root = layoutEntry.artifactRoot;
   const documentPath = documentPathFor(layoutEntry);
-  return `    # ---- 前端：带哈希的产物可以长缓存 ----
-    location ${assets} {
-        include ${target.securityInclude};
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
-        try_files $uri =404;
-    }
-
-    # 文档：直接访问 / 与 /index.html，以及 SPA 回退，都必须拿到同一组头。
+  const fallback = variant.default ? '@spa_document' : `@spa_document_${variant.variantId}`;
+  const directLocations = variant.default
+    ? `    # 文档：直接访问 / 与 /index.html，以及 SPA 回退，都必须拿到同一组头。
     # 只给 location = /index.html 加 no-cache 不够：try_files 内部回退会重新进 location。
     location = / {
+        include ${target.securityInclude};
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files ${documentPath} =404;
+    }
+
+    location = /index.html {
+        include ${target.securityInclude};
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files ${documentPath} =404;
+    }`
+    : `    # 变种文档：直接访问 ${root} 与 ${documentPath}，以及 SPA 回退，都拿同一组头。
+    location = ${root} {
         include ${target.securityInclude};
         add_header Cache-Control "no-cache" always;
         add_header Vary "Cookie" always;
@@ -123,36 +135,65 @@ function renderFrontend(target, variant, layoutEntry) {
         add_header Cache-Control "no-cache" always;
         add_header Vary "Cookie" always;
         try_files ${documentPath} =404;
+    }`;
+  const prefixLocation = variant.default
+    ? ''
+    : `
+
+    # 变种 SPA 路由：只回退到自己的文档，不落默认版。
+    location ${root} {
+        try_files $uri $uri/ ${fallback};
+    }`;
+  return `    # ---- 前端（${variant.variantId}）：带哈希的产物可以长缓存 ----
+    location ${assets} {
+        include ${target.securityInclude};
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
     }
 
+${directLocations}
+
     # 具名回退：所有未命中文件的 SPA 路由都走这里，文档缓存头不会在内部重定向后丢。
-    location @spa_document {
+    location ${fallback} {
         include ${target.securityInclude};
         add_header Cache-Control "no-cache" always;
         add_header Vary "Cookie" always;
         try_files ${documentPath} =404;
-    }
+    }${prefixLocation}`;
+}
 
-    # 裸 /_frontend 必须精确命中；location /_frontend/ 不会匹配它。
-    # 真正的切换端点与兜底页分别在 #672 / #675，这里先挡住 SPA 兜底。
-    location = /_frontend {
+/** 生成与部署目标无关的前端 location 块；默认版最后渲染，保证 location / 兜底。 */
+function renderFrontend(target, variants, layout) {
+  const defaultVariant = variants.find((variant) => variant.default);
+  if (!defaultVariant) throw new Error('源清单里没有启用的默认变种');
+  const defaultEntry = layout[defaultVariant.variantId];
+
+  const blocks = variants
+    .filter((variant) => !variant.default)
+    .map((variant) => renderVariantFrontend(target, variant, layout[variant.variantId]));
+  blocks.push(renderVariantFrontend(target, defaultVariant, defaultEntry));
+
+  // 裸 /_frontend 必须精确命中；location /_frontend/ 不会匹配它。
+  // 真正的切换端点与兜底页分别在 #672 / #675，这里先挡住 SPA 兜底。
+  blocks.push(`    location = /_frontend {
         include ${target.securityInclude};
         add_header Cache-Control "no-store" always;
         default_type text/plain;
         return 200 "frontend variant switch endpoint is not enabled yet";
-    }
+    }`);
 
-    # ---- 前端：SPA 路由（默认版）----
+  blocks.push(`    # ---- 前端：SPA 路由（默认版）----
     location / {
         try_files $uri $uri/ @spa_document;
-    }`;
+    }`);
+  return blocks.join('\n\n');
 }
 
 function renderHostConfig(target, frontend) {
   return `# DeepDemos Showcase —— 生产反向代理与静态站（由 scripts/compile-variant-edge.mjs 生成）
 #
 # 生成输入：deploy/variants/source-manifest.json + scripts/variants-config.mjs 的 VARIANT_LAYOUT
-# 当前 N=1：只生成默认版（classic）服务路径；非默认变种留给后续票。
+# 前端 location 覆盖源清单里所有 enabled 变种；产物缺失时返回 404，不落默认版。
 # 本机没有装 nginx，这份配置没有在本机执行过；部署机上必须先 nginx -t。
 # 静态门禁 scripts/check-deploy.mjs 只证明结构与关键字还在，证明不了语法与行为。
 
@@ -258,7 +299,7 @@ function renderDockerConfig(target, frontend) {
 #
 # 与 deploy/nginx/deepdemos.conf 共用前端 location 生成器；差异只有上游、站点根、
 # TLS/80-only 与 security-headers include 路径。上游由官方镜像 envsubst。
-# 当前 N=1：只生成默认版（classic）服务路径。
+# 前端 location 覆盖源清单里所有 enabled 变种；产物缺失时返回 404，不落默认版。
 
 upstream deepdemos_api {
     server ${target.apiUpstream};
@@ -333,16 +374,18 @@ ${frontend}
 
 export function compileVariantEdge({ manifestText, layout = VARIANT_LAYOUT } = {}) {
   const variants = parseManifest(manifestText);
-  const defaultVariant = variants.find((variant) => variant.default && variant.enabled);
+  const enabledVariants = variants.filter((variant) => variant.enabled);
+  if (enabledVariants.length === 0) throw new Error('源清单里没有启用的变种');
+  const defaultVariant = enabledVariants.find((variant) => variant.default);
   if (!defaultVariant) throw new Error('源清单里没有启用的默认变种');
-  const layoutEntry = layout[defaultVariant.variantId];
-  if (!layoutEntry) throw new Error(`变种缺少产物布局：${defaultVariant.variantId}`);
+  for (const variant of enabledVariants) {
+    if (!layout[variant.variantId]) throw new Error(`变种缺少产物布局：${variant.variantId}`);
+    // 让唯一匹配器先编译每个变种的 pattern；边缘规则不另写正则。
+    compiledRouteRegexes(variant);
+  }
 
-  // 先让唯一匹配器编译每条 pattern；后续加变种时，同一入口直接生成 route guard。
-  compiledRouteRegexes(defaultVariant);
-
-  const hostFrontend = renderFrontend(EDGE_TARGETS.host, defaultVariant, layoutEntry);
-  const dockerFrontend = renderFrontend(EDGE_TARGETS.docker, defaultVariant, layoutEntry);
+  const hostFrontend = renderFrontend(EDGE_TARGETS.host, enabledVariants, layout);
+  const dockerFrontend = renderFrontend(EDGE_TARGETS.docker, enabledVariants, layout);
   const meta = buildEdgeMeta({ manifestText, variants, layout });
   return {
     host: renderHostConfig(EDGE_TARGETS.host, hostFrontend),
