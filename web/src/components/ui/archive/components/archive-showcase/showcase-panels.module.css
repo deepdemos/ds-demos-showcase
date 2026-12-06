@@ -1,0 +1,523 @@
+.showcaseViewport {
+}
+
+.showcaseViewport :global(#stage[data-detail-sheet='open'] > .archive-atmosphere::before) {
+  opacity: 0;
+}
+
+.showcaseViewport :global(#stage[data-detail-sheet='open'] > .archive-atmosphere::after) {
+  opacity: 1;
+}
+
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait'] .mobile-detail-sheet:not([hidden])
+  ) {
+  position: absolute;
+  z-index: 8;
+  left: var(--edge);
+  right: var(--edge);
+  bottom: var(--bottom-edge);
+  display: flex;
+  flex-direction: column;
+  color: #171410;
+}
+
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait'] .mobile-detail-sheet[data-state='bar']
+  ),
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait']
+      .mobile-detail-sheet[data-state='closing-bar']
+  ) {
+  top: auto;
+  pointer-events: none;
+  align-items: flex-start;
+}
+
+.showcaseViewport
+  :global(#stage[data-touch='true'][data-orientation='portrait'] .mobile-sheet-bar:not([hidden])) {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: auto;
+}
+
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait']
+      .mobile-detail-sheet[data-state='closing-bar']
+      .mobile-sheet-bar
+  ),
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait']
+      .mobile-detail-sheet[data-state='closing-open']
+      .mobile-sheet-body
+  ) {
+  pointer-events: none;
+}
+
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait']
+      .mobile-sheet-bar
+      :is(button, a):not([hidden])
+  ) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #4b4338;
+  text-decoration: none;
+}
+
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait'] .mobile-sheet-bar-sep:not([hidden])
+  ) {
+  width: 1px;
+  height: 11px;
+  background: rgba(130, 121, 106, 0.42);
+  flex: none;
+}
+
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait'] .mobile-detail-sheet[data-state='open']
+  ),
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait']
+      .mobile-detail-sheet[data-state='closing-open']
+  ) {
+  top: 47%;
+}
+
+.showcaseViewport
+  :global(
+    #stage[data-touch='true'][data-orientation='portrait']
+      .mobile-detail-sheet[data-state='closing-open']
+  ) {
+  pointer-events: none;
+}
+
+.showcaseViewport
+  :global(#stage[data-touch='true'][data-orientation='portrait'] .mobile-sheet-body:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.showcaseViewport :global(.mobile-sheet-head) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(154, 144, 126, 0.34);
+  padding-bottom: 2px;
+  flex: none;
+}
+
+.showcaseViewport :global(.mobile-sheet-meta) {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #7c7263;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.showcaseViewport :global(.mobile-sheet-head button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
+  min-height: 44px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #4b4338;
+}
+
+.showcaseViewport :global(.mobile-sheet-scroll) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 12px 0 8px;
+}
+
+.showcaseViewport :global(.mobile-sheet-title-row) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.showcaseViewport :global(.mobile-sheet-provider:not([hidden])) {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: block;
+  object-fit: contain;
+}
+
+.showcaseViewport :global(.mobile-sheet-title) {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 750;
+  line-height: 1.28;
+  letter-spacing: 0.01em;
+  color: #171410;
+}
+
+.showcaseViewport :global(.mobile-sheet-model) {
+  margin: 3px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #7c7263;
+}
+
+.showcaseViewport :global(.mobile-sheet-section) {
+  margin-top: 14px;
+}
+
+.showcaseViewport :global(.mobile-sheet-section-head) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.showcaseViewport :global(.mobile-sheet-section h3) {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #82796a;
+}
+
+.showcaseViewport :global(.mobile-sheet-section p) {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.72;
+  color: #29241e;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.showcaseViewport :global(.mobile-sheet-section-head button:not([hidden])) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -12px 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #2f523c;
+  text-decoration: underline;
+  text-underline-offset: 0.28em;
+}
+
+.showcaseViewport :global(.mobile-sheet-foot) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid rgba(154, 144, 126, 0.34);
+  flex: none;
+}
+
+.showcaseViewport :global(.mobile-sheet-host) {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #82796a;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.showcaseViewport :global(.mobile-sheet-foot a:not([hidden])) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #171410;
+  text-decoration: none;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true']
+      .mobile-detail-sheet:is([data-state='open'], [data-state='closing-open'])
+  ) {
+  top: 48%;
+  max-width: 640px;
+  margin-inline: auto;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true']
+      .mobile-sheet-bar
+      :is(button, a):not([hidden])
+  ) {
+  font-size: 13.5px;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true'] .mobile-sheet-meta
+  ),
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true'] .mobile-sheet-host
+  ) {
+  font-size: 11px;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true'] .mobile-sheet-head button
+  ),
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true']
+      .mobile-sheet-foot
+      a:not([hidden])
+  ) {
+  font-size: 13px;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true'] .mobile-sheet-title
+  ) {
+  font-size: 21px;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true']
+      .mobile-sheet-provider:not([hidden])
+  ) {
+  width: 21px;
+  height: 21px;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true'] .mobile-sheet-model
+  ) {
+  font-size: 12px;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true'] .mobile-sheet-section h3
+  ) {
+  font-size: 11px;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet'][data-orientation='portrait'][data-touch='true'] .mobile-sheet-section p
+  ) {
+  font-size: 14.5px;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .modal-backdrop) {
+  top: var(--modal-top, 0px);
+  height: var(--modal-height, 100%);
+  bottom: auto;
+  padding: 0;
+  background: #f3eee5;
+  backdrop-filter: none;
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .terminal-modal) {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 var(--edge) var(--bottom-edge);
+}
+
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .terminal-modal > .modal-top) {
+  background: #f3eee5;
+  padding-top: var(--top-edge);
+  padding-bottom: 10px;
+  font-size: 10px;
+  gap: 12px;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .modal-top button) {
+  min-height: 44px;
+  min-width: 44px;
+  gap: 8px;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .terminal-modal h2) {
+  font-size: 24px;
+  margin: 16px 0 14px;
+  gap: 10px;
+}
+
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .terminal-modal h2 small) {
+  font-size: 12px;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .search-field) {
+  height: 48px;
+  gap: 12px;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .search-field input),
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .search-field input::placeholder) {
+  font-size: 16px;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .category-filters) {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 18px;
+  padding: 6px 0;
+  border-bottom: 1px solid #d6d0c4;
+}
+
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .category-filters::-webkit-scrollbar) {
+  display: none;
+}
+
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .category-filters button) {
+  min-height: 44px;
+  flex: none;
+  white-space: nowrap;
+  font-size: 12.5px;
+  position: relative;
+}
+
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .category-filters button::before) {
+  display: none;
+}
+
+.showcaseViewport
+  :global(
+    :is([data-layout='phone'], [data-layout='tablet']) .category-filters button.active::after
+  ) {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: #171410;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .result-header) {
+  display: none;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .search-results) {
+  height: auto;
+  overflow: visible;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .result-row) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 56px;
+  padding: 10px 0;
+}
+
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .result-row > span:last-child) {
+  display: none;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .result-name) {
+  gap: 10px;
+  padding-right: 12px;
+  font-size: 14.5px;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .result-name > b) {
+  font-size: 11.5px;
+  flex-basis: 44px;
+}
+
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .result-row > span:nth-child(2)) {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.showcaseViewport :global(:is([data-layout='phone'], [data-layout='tablet']) .modal-bottom) {
+  position: static;
+  margin-top: 16px;
+  font-size: 9px;
+}
+
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .modal-bottom > span:last-child) {
+  display: none;
+}
+
+.showcaseViewport
+  :global(:is([data-layout='phone'], [data-layout='tablet']) .empty-results > button) {
+  min-height: 44px;
+}
+
+.showcaseViewport
+  :global(
+    [data-layout='tablet']
+      .terminal-modal
+      > :is(.modal-top, h2, .search-field, .category-filters, .search-results, .modal-bottom)
+  ) {
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+.showcaseViewport :global([data-layout='tablet'] .terminal-modal > .modal-top) {
+  max-width: 720px;
+  width: 100%;
+}
+
+.showcaseViewport :global([data-layout='phone'][data-orientation='landscape'] .terminal-modal h2) {
+  font-size: 19px;
+  margin: 10px 0 8px;
+}
+
+.showcaseViewport :global([data-layout='phone'][data-orientation='landscape'] .search-field) {
+  height: 40px;
+}
+
+.showcaseViewport :global([data-layout='phone'][data-orientation='landscape'] .result-row) {
+  min-height: 48px;
+  padding: 6px 0;
+}
