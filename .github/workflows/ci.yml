@@ -184,6 +184,16 @@ jobs:
       - name: 装前端依赖
         working-directory: web
         run: pnpm install --frozen-lockfile
+      # 两产物站点要的是构建后的文件，不是 vite dev server：
+      # 默认版在 `/`，labs 在 `/labs/`，由生成配置的 nginx 直接提供。
+      - name: 构建默认版产物
+        working-directory: web
+        run: pnpm build
+      - name: 构建 labs 产物
+        working-directory: frontends/labs
+        run: |
+          npm ci
+          npm run build
       - name: 跑迁移
         working-directory: backend
         run: go run ./cmd/migrate up
@@ -222,21 +232,37 @@ jobs:
           echo "API 没起来，日志如下："
           cat "$RUNNER_TEMP/api.log"
           exit 1
-      - name: 起前端 dev server
-        working-directory: web
+      - name: 起两产物站点（生成配置 + 真 nginx）
         run: |
-          nohup pnpm exec vite --port 7000 --strictPort --host 127.0.0.1 > "$RUNNER_TEMP/vite.log" 2>&1 &
+          set -euo pipefail
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "::error title=两产物站点::找不到 docker，无法启动生成配置的 nginx 站点"
+            exit 1
+          fi
+          # 用部署同一份模板，而不是另写一份 nginx.conf：这样 CI 验的就是产物。
+          # 默认版挂到 `/`，labs 挂到 `/labs/`；nginx 容器共享宿主网络，API 仍在 8080。
+          docker rm -f e2e-site >/dev/null 2>&1 || true
+          docker run -d --name e2e-site --network host \
+            -e API_UPSTREAM=127.0.0.1:8080 \
+            -v "$PWD/deploy/docker/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro" \
+            -v "$PWD/deploy/nginx/security-headers.conf:/etc/nginx/snippets/security-headers.conf:ro" \
+            -v "$PWD/web/dist:/usr/share/nginx/html:ro" \
+            -v "$PWD/frontends/labs/dist:/usr/share/nginx/html/labs:ro" \
+            nginx:1.27-alpine
           for _ in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:7000/ > /dev/null; then echo "vite 起来了"; exit 0; fi
+            if curl -fsS http://127.0.0.1/ >/dev/null && curl -fsS http://127.0.0.1/labs/index.html >/dev/null; then
+              echo "两产物站点起来了"
+              exit 0
+            fi
             sleep 1
           done
-          echo "vite 没起来，日志如下："
-          cat "$RUNNER_TEMP/vite.log"
+          echo "两产物站点没起来，容器日志如下："
+          docker logs e2e-site
           exit 1
-      - name: 跑浏览器用例（冒烟 + 七步闭环）
+      - name: 跑浏览器用例（冒烟 + 七步闭环 + 两产物抽样）
         working-directory: web
         env:
-          APP_URL: http://127.0.0.1:7000
+          APP_URL: http://127.0.0.1
           E2E_API_LOG: ${{ runner.temp }}/api.log
           E2E_TELEMETRY_DISABLED: '1'
           E2E_ADMIN_EMAIL: admin@e2e.local
@@ -250,9 +276,12 @@ jobs:
           path: web/.e2e
           if-no-files-found: ignore
           retention-days: 7
+      - name: 清理两产物站点
+        if: always()
+        run: docker rm -f e2e-site >/dev/null 2>&1 || true
       - name: 失败处理指引
         if: failure()
-        run: echo "::error title=CI 门禁::e2e 冒烟失败（非必需 check，但要看）。先下载 e2e-report 里的 trace.md 看是哪一步断的；常见三类：① 代理没配，请求落回前端 SPA；② 跳转目标不存在；③ 服务没起来（看步骤日志里的 api.log / vite.log）。按 docs/development-workflow.md 先建 issue 再修。"
+        run: echo "::error title=CI 门禁::e2e 冒烟失败（非必需 check，但要看）。先下载 e2e-report 里的 trace.md 看是哪一步断的；常见三类：① 代理没配，请求落回前端 SPA；② 跳转目标不存在；③ 服务没起来（看步骤日志里的 api.log / 两产物站点容器日志）。按 docs/development-workflow.md 先建 issue 再修。"
 
   file-size:
     runs-on: ubuntu-latest

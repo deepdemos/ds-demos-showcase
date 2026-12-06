@@ -245,10 +245,10 @@ review 正文里必须有一段 `## 结论落地`：
 | file-size | 单文件 >500 警告，>800 失败；脚本自检 |
 | contract | 契约（目录表引用一致）、表结构静态检查、可变常量锚点、迁移门禁、**契约兼容**、**真库校验** |
 | pr-guard | issue 关联、单一标题、手写部分 ≤20 文件（生成物不计，行数不限）、必须存在晚于最新 commit 的 review 评论 |
-| e2e | 浏览器用例（真 Chromium + 真 API + 真 PG）：六个页面能打开、跳转落点对、代理没漏配，以及投稿→审核→发布→公开可见整条闭环。**非必需 check** |
+| e2e | 浏览器用例（真 Chromium + 真 API + 真 PG + 生成配置 nginx 两产物站点）：六个页面能打开、跳转落点对、代理没漏配、变种切换，以及投稿→审核→发布→公开可见整条闭环。**非必需 check** |
 
 - required checks：backend、frontend、ui-contract、file-size、contract、pr-guard（三个长期分支都启用）。`contract` 自 2026-11-01 起加入（ruleset `protect-dev` / `protect-main-release` 同步更新）。
-- **`e2e` 不在 required checks 里**（2026-11-04 加入时就是非必需的）：它要同时拉起 postgres + Go API + vite 三件套，链最长、最易抖。先观察抖动率，稳定后再讨论要不要拦合并；现在红了不挡 PR，但**要有人看**——失败先下载 `e2e-report` 工件里的 `trace.md`。
+- **`e2e` 不在 required checks 里**（2026-11-04 加入时就是非必需的）：它要同时拉起 postgres + Go API + nginx 两产物站点，链最长、最易抖。先观察抖动率，稳定后再讨论要不要拦合并；现在红了不挡 PR，但**要有人看**——失败先下载 `e2e-report` 工件里的 `trace.md`。
 - 所有 job 失败时会输出指引，要求先读本文件。
 
 ### 接口契约
