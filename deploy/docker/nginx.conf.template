@@ -1,11 +1,8 @@
-# 容器版 nginx：80 明文 + 反代 api 容器。
+# 容器版 nginx（由 scripts/compile-variant-edge.mjs 生成）
 #
-# 与 deploy/nginx/deepdemos.conf 的关系：那份是「宿主机装 nginx、自己管证书」的写法，
-# 这份是「所有东西都在 compose 里」的写法。两份的路由分工、缓存策略、安全头必须一致，
-# 差别只有两处：上游是容器名而不是 127.0.0.1，TLS 交给外层（反代 / LB / Cloudflare）。
-#
-# 上游地址是运行时变量：官方 nginx 镜像会用 envsubst 渲染 /etc/nginx/templates/*.template，
-# 所以镜像本身与部署环境无关。
+# 与 deploy/nginx/deepdemos.conf 共用前端 location 生成器；差异只有上游、站点根、
+# TLS/80-only 与 security-headers include 路径。上游由官方镜像 envsubst。
+# 当前 N=1：只生成默认版（classic）服务路径。
 
 upstream deepdemos_api {
     server ${API_UPSTREAM};
@@ -16,7 +13,6 @@ server {
     listen 80;
     server_name _;
 
-    # 上传上限：契约允许 200 MiB 的压缩包，留一点余量给 multipart 头
     client_max_body_size 220m;
     client_body_timeout  300s;
 
@@ -29,8 +25,7 @@ server {
     gzip_types        text/plain text/css application/javascript application/json
                       image/svg+xml application/xml;
 
-    # 安全响应头单独成文件：add_header 在 location 里会整体覆盖 server 级，
-    # 所以每个自己加了 Cache-Control 的 location 都必须再 include 一次。
+    # add_header 在 location 里会整体覆盖 server 级，所以每个加缓存头的 location 都重新 include。
     include /etc/nginx/snippets/security-headers.conf;
 
     location /api/ {
@@ -51,10 +46,9 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         include /etc/nginx/snippets/security-headers.conf;
-        add_header Cache-Control "no-store";
+        add_header Cache-Control "no-store" always;
     }
 
-    # 预览要给 iframe 用，不能套 frame-ancestors 'none'；预览响应自带 sandbox CSP。
     location /preview/ {
         proxy_pass http://deepdemos_api;
         proxy_http_version 1.1;
@@ -76,18 +70,48 @@ server {
         proxy_read_timeout 300s;
     }
 
+    # ---- 前端：带哈希的产物可以长缓存 ----
     location /assets/ {
         include /etc/nginx/snippets/security-headers.conf;
-        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
         try_files $uri =404;
+    }
+
+    # 文档：直接访问 / 与 /index.html，以及 SPA 回退，都必须拿到同一组头。
+    # 只给 location = /index.html 加 no-cache 不够：try_files 内部回退会重新进 location。
+    location = / {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /index.html =404;
     }
 
     location = /index.html {
         include /etc/nginx/snippets/security-headers.conf;
-        add_header Cache-Control "no-cache";
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /index.html =404;
     }
 
+    # 具名回退：所有未命中文件的 SPA 路由都走这里，文档缓存头不会在内部重定向后丢。
+    location @spa_document {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /index.html =404;
+    }
+
+    # 裸 /_frontend 必须精确命中；location /_frontend/ 不会匹配它。
+    # 真正的切换端点与兜底页分别在 #672 / #675，这里先挡住 SPA 兜底。
+    location = /_frontend {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        default_type text/plain;
+        return 200 "frontend variant switch endpoint is not enabled yet";
+    }
+
+    # ---- 前端：SPA 路由（默认版）----
     location / {
-        try_files $uri $uri/ /index.html;
+        try_files $uri $uri/ @spa_document;
     }
 }

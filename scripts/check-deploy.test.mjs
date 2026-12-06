@@ -21,7 +21,42 @@ server {
     location = /healthz { proxy_pass http://deepdemos_api; }
     location /preview/ { proxy_pass http://deepdemos_api; }
     location /download/ { proxy_pass http://deepdemos_api; }
-    location / { try_files $uri $uri/ /index.html; }
+
+    location /assets/ {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    location = / {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /index.html =404;
+    }
+
+    location = /index.html {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /index.html =404;
+    }
+
+    location @spa_document {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /index.html =404;
+    }
+
+    location = /_frontend {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        default_type text/plain;
+        return 200 "frontend variant switch endpoint is not enabled yet";
+    }
+
+    location / { try_files $uri $uri/ @spa_document; }
 }
 `;
 
@@ -134,11 +169,40 @@ test('少了 /api/ 反代段 → 红，并点出是哪个前缀', () => {
   );
 });
 
-test('少了 SPA 回退 → 红（刷新深链会 404）', () => {
-  const r = run({ nginx: goodNginx.replace('try_files $uri $uri/ /index.html;', 'try_files $uri =404;') });
+test('location / 不再回退到 @spa_document → 红（刷新深链会 404）', () => {
+  const r = run({ nginx: goodNginx.replace('try_files $uri $uri/ @spa_document;', 'try_files $uri =404;') });
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('SPA 回退')),
+    r.problems.join('; '),
+  );
+});
+
+test('文档回退 location 缺少 Cache-Control/Vary → 红', () => {
+  const r = run({ nginx: goodNginx.replace('add_header Vary "Cookie" always;', '') });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('Vary: Cookie')),
+    r.problems.join('; '),
+  );
+});
+
+test('静态资源没有 immutable → 红', () => {
+  const r = run({
+    nginx: goodNginx.replace('add_header Cache-Control "public, max-age=31536000, immutable" always;', ''),
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('immutable')),
+    r.problems.join('; '),
+  );
+});
+
+test('缺少精确 /_frontend → 红（裸路径会掉进 SPA）', () => {
+  const r = run({ nginx: goodNginx.replace('location = /_frontend', 'location /_frontend') });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('/_frontend')),
     r.problems.join('; '),
   );
 });
@@ -161,7 +225,9 @@ test('CSP 缺 script-src → 红（等于允许任意脚本）', () => {
 });
 
 test('nginx 没有 include 安全头文件 → 红（location 里的 add_header 会覆盖 server 级）', () => {
-  const r = run({ nginx: goodNginx.replace('include /etc/nginx/conf.d/deepdemos-security-headers.conf;', '') });
+  const r = run({
+    nginx: goodNginx.replaceAll('include /etc/nginx/conf.d/deepdemos-security-headers.conf;', ''),
+  });
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('安全头文件')),

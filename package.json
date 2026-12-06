@@ -25,7 +25,9 @@
     "seal:single-source": "node scripts/check-single-source.mjs --update",
     "check:negative-cases": "node scripts/check-negative-cases.mjs",
     "check:variants": "node scripts/check-variants.mjs",
-    "gen:variants": "node scripts/generate-variant-source.mjs"
+    "gen:variants": "node scripts/generate-variant-source.mjs",
+    "gen:edge": "node scripts/compile-variant-edge.mjs",
+    "check:deploy": "node scripts/check-deploy.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.14"

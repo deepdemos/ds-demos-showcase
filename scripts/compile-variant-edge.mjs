@@ -1,0 +1,376 @@
+#!/usr/bin/env node
+/**
+ * 变种边缘配置编译器（N=1）。
+ *
+ * 输入只有两份事实源：
+ *   - deploy/variants/source-manifest.json（变种认识哪些 URL）
+ *   - scripts/variants-config.mjs 的 VARIANT_LAYOUT（产物根与 URL 前缀）
+ *
+ * 输出：
+ *   - deploy/nginx/deepdemos.conf      宿主 nginx
+ *   - deploy/docker/nginx.conf.template 容器模板
+ *   - deploy/variants/build-meta.json  构建元数据（buildId 只在这里，不回写源清单）
+ *
+ * N=1 只生成默认版（classic）的服务路径。非默认变种的产物尚未存在，#671 接入后
+ * 再复用同一套「变种文档/资源 location」生成器；当前不提前发 labs 的入口。
+ *
+ * pattern→边缘规则只使用 variant-matcher.compilePattern，不在本文件另写正则。
+ */
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { compilePattern } from './variant-matcher.mjs';
+import {
+  DEFAULT_VARIANT_ID,
+  ROOT,
+  SOURCE_MANIFEST,
+  VARIANT_LAYOUT,
+} from './variants-config.mjs';
+
+export const BUILD_META = join(ROOT, 'deploy', 'variants', 'build-meta.json');
+
+const COMPILER_VERSION = 'edge-compiler/1';
+
+/**
+ * 两份部署目标的差异只允许出现在这些字段：上游、站点根、TLS/80、安全头 include。
+ * 路由与缓存块由 renderFrontend 共用，避免两份配置各写一份。
+ */
+export const EDGE_TARGETS = Object.freeze({
+  host: Object.freeze({
+    name: 'host',
+    apiUpstream: '127.0.0.1:8080',
+    siteRoot: '/srv/deepdemos/web',
+    securityInclude: '/etc/nginx/conf.d/deepdemos-security-headers.conf',
+    tls: true,
+    output: join(ROOT, 'deploy', 'nginx', 'deepdemos.conf'),
+  }),
+  docker: Object.freeze({
+    name: 'docker',
+    apiUpstream: '${API_UPSTREAM}',
+    siteRoot: '/usr/share/nginx/html',
+    securityInclude: '/etc/nginx/snippets/security-headers.conf',
+    tls: false,
+    output: join(ROOT, 'deploy', 'docker', 'nginx.conf.template'),
+  }),
+});
+
+function sha256(text) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function parseManifest(manifestText) {
+  const variants = JSON.parse(manifestText);
+  if (!Array.isArray(variants)) throw new Error('源清单必须是变种数组');
+  return variants;
+}
+
+function documentPathFor(layoutEntry) {
+  const prefix = layoutEntry.artifactRoot.endsWith('/')
+    ? layoutEntry.artifactRoot
+    : `${layoutEntry.artifactRoot}/`;
+  return `${prefix}index.html`;
+}
+
+/** 只用于 build-meta：把每条源 pattern 编译成可复用的规则表示。 */
+function compiledRouteRegexes(variant) {
+  return variant.routes.map((route) => compilePattern(route).regexp.source);
+}
+
+export function buildEdgeMeta({ manifestText, variants = parseManifest(manifestText), layout = VARIANT_LAYOUT }) {
+  const defaultVariant = variants.find((variant) => variant.default && variant.enabled);
+  if (!defaultVariant) throw new Error('源清单里没有启用的默认变种');
+  const layoutEntry = layout[defaultVariant.variantId];
+  if (!layoutEntry) throw new Error(`变种缺少产物布局：${defaultVariant.variantId}`);
+
+  const digest = sha256(`${manifestText}\n${JSON.stringify(layout)}\n${COMPILER_VERSION}`);
+  return {
+    buildId: `sha256:${digest.slice(0, 16)}`,
+    sourceManifestSha256: sha256(manifestText),
+    note: 'N=1 边缘编译器：只生成默认版服务路径；buildId 只落在产物旁元数据，不写入源清单。',
+    variants: {
+      [defaultVariant.variantId]: {
+        document: documentPathFor(layoutEntry),
+        routeRegexes: compiledRouteRegexes(defaultVariant),
+      },
+    },
+  };
+}
+
+/** 生成与部署目标无关的前端 location 块；两份 nginx 配置共用这一份文本。 */
+function renderFrontend(target, variant, layoutEntry) {
+  const assets = layoutEntry.assetsPrefix;
+  const documentPath = documentPathFor(layoutEntry);
+  return `    # ---- 前端：带哈希的产物可以长缓存 ----
+    location ${assets} {
+        include ${target.securityInclude};
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # 文档：直接访问 / 与 /index.html，以及 SPA 回退，都必须拿到同一组头。
+    # 只给 location = /index.html 加 no-cache 不够：try_files 内部回退会重新进 location。
+    location = / {
+        include ${target.securityInclude};
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files ${documentPath} =404;
+    }
+
+    location = ${documentPath} {
+        include ${target.securityInclude};
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files ${documentPath} =404;
+    }
+
+    # 具名回退：所有未命中文件的 SPA 路由都走这里，文档缓存头不会在内部重定向后丢。
+    location @spa_document {
+        include ${target.securityInclude};
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files ${documentPath} =404;
+    }
+
+    # 裸 /_frontend 必须精确命中；location /_frontend/ 不会匹配它。
+    # 真正的切换端点与兜底页分别在 #672 / #675，这里先挡住 SPA 兜底。
+    location = /_frontend {
+        include ${target.securityInclude};
+        add_header Cache-Control "no-store" always;
+        default_type text/plain;
+        return 200 "frontend variant switch endpoint is not enabled yet";
+    }
+
+    # ---- 前端：SPA 路由（默认版）----
+    location / {
+        try_files $uri $uri/ @spa_document;
+    }`;
+}
+
+function renderHostConfig(target, frontend) {
+  return `# DeepDemos Showcase —— 生产反向代理与静态站（由 scripts/compile-variant-edge.mjs 生成）
+#
+# 生成输入：deploy/variants/source-manifest.json + scripts/variants-config.mjs 的 VARIANT_LAYOUT
+# 当前 N=1：只生成默认版（classic）服务路径；非默认变种留给后续票。
+# 本机没有装 nginx，这份配置没有在本机执行过；部署机上必须先 nginx -t。
+# 静态门禁 scripts/check-deploy.mjs 只证明结构与关键字还在，证明不了语法与行为。
+
+upstream deepdemos_api {
+    # PORT 的默认值是 8080（backend/internal/platform/config/config.go）
+    server ${target.apiUpstream};
+    keepalive 16;
+}
+
+# HTTP 只用来跳转；证书就绪后把 80 换成「全部跳 443」。
+server {
+    listen 80;
+    listen [::]:80;
+    server_name _;
+
+    # Let's Encrypt 的 http-01 校验走这里，放在跳转之前
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name _;
+
+    ssl_certificate     /etc/letsencrypt/live/deepdemos/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/deepdemos/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+
+    client_max_body_size 220m;
+    client_body_timeout  300s;
+
+    root  ${target.siteRoot};
+    index index.html;
+
+    gzip              on;
+    gzip_comp_level   5;
+    gzip_min_length   1024;
+    gzip_types        text/plain text/css application/javascript application/json
+                      image/svg+xml application/xml;
+
+    # add_header 在 location 里会整体覆盖 server 级，所以每个加缓存头的 location 都重新 include。
+    include ${target.securityInclude};
+
+    # ---- 后端：契约端点 ----
+    location /api/ {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;
+        proxy_read_timeout      300s;
+        proxy_send_timeout      300s;
+    }
+
+    location = /healthz {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        include ${target.securityInclude};
+        add_header Cache-Control "no-store" always;
+    }
+
+    # 预览要给 iframe 用，所以不能套 frame-ancestors 'none'；预览响应自带 sandbox CSP。
+    location /preview/ {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host       $host;
+        proxy_set_header X-Real-IP  $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_request_buffering off;
+    }
+
+    location /download/ {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host       $host;
+        proxy_set_header X-Real-IP  $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Range $http_range;
+        proxy_set_header If-Range $http_if_range;
+        proxy_request_buffering off;
+        proxy_read_timeout 300s;
+    }
+
+${frontend}
+}
+`;
+}
+
+function renderDockerConfig(target, frontend) {
+  return `# 容器版 nginx（由 scripts/compile-variant-edge.mjs 生成）
+#
+# 与 deploy/nginx/deepdemos.conf 共用前端 location 生成器；差异只有上游、站点根、
+# TLS/80-only 与 security-headers include 路径。上游由官方镜像 envsubst。
+# 当前 N=1：只生成默认版（classic）服务路径。
+
+upstream deepdemos_api {
+    server ${target.apiUpstream};
+    keepalive 16;
+}
+
+server {
+    listen 80;
+    server_name _;
+
+    client_max_body_size 220m;
+    client_body_timeout  300s;
+
+    root  ${target.siteRoot};
+    index index.html;
+
+    gzip              on;
+    gzip_comp_level   5;
+    gzip_min_length   1024;
+    gzip_types        text/plain text/css application/javascript application/json
+                      image/svg+xml application/xml;
+
+    # add_header 在 location 里会整体覆盖 server 级，所以每个加缓存头的 location 都重新 include。
+    include ${target.securityInclude};
+
+    location /api/ {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;
+        proxy_read_timeout      300s;
+        proxy_send_timeout      300s;
+    }
+
+    location = /healthz {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        include ${target.securityInclude};
+        add_header Cache-Control "no-store" always;
+    }
+
+    location /preview/ {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host            $host;
+        proxy_set_header X-Real-IP       $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_request_buffering off;
+    }
+
+    location /download/ {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host            $host;
+        proxy_set_header X-Real-IP       $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Range $http_range;
+        proxy_set_header If-Range $http_if_range;
+        proxy_request_buffering off;
+        proxy_read_timeout 300s;
+    }
+
+${frontend}
+}
+`;
+}
+
+export function compileVariantEdge({ manifestText, layout = VARIANT_LAYOUT } = {}) {
+  const variants = parseManifest(manifestText);
+  const defaultVariant = variants.find((variant) => variant.default && variant.enabled);
+  if (!defaultVariant) throw new Error('源清单里没有启用的默认变种');
+  const layoutEntry = layout[defaultVariant.variantId];
+  if (!layoutEntry) throw new Error(`变种缺少产物布局：${defaultVariant.variantId}`);
+
+  // 先让唯一匹配器编译每条 pattern；后续加变种时，同一入口直接生成 route guard。
+  compiledRouteRegexes(defaultVariant);
+
+  const hostFrontend = renderFrontend(EDGE_TARGETS.host, defaultVariant, layoutEntry);
+  const dockerFrontend = renderFrontend(EDGE_TARGETS.docker, defaultVariant, layoutEntry);
+  const meta = buildEdgeMeta({ manifestText, variants, layout });
+  return {
+    host: renderHostConfig(EDGE_TARGETS.host, hostFrontend),
+    docker: renderDockerConfig(EDGE_TARGETS.docker, dockerFrontend),
+    meta: JSON.stringify(meta, null, 2) + '\n',
+  };
+}
+
+export function writeVariantEdge({ manifestText, layout = VARIANT_LAYOUT } = {}) {
+  const artifacts = compileVariantEdge({ manifestText, layout });
+  for (const [name, target] of Object.entries(EDGE_TARGETS)) {
+    mkdirSync(dirname(target.output), { recursive: true });
+    writeFileSync(target.output, artifacts[name]);
+  }
+  mkdirSync(dirname(BUILD_META), { recursive: true });
+  writeFileSync(BUILD_META, artifacts.meta);
+  return artifacts;
+}
+
+async function main() {
+  const manifestText = readFileSync(SOURCE_MANIFEST, 'utf8');
+  const artifacts = writeVariantEdge({ manifestText });
+  const meta = JSON.parse(artifacts.meta);
+  console.log(
+    `变种边缘配置已生成：${EDGE_TARGETS.host.output} / ${EDGE_TARGETS.docker.output}；buildId=${meta.buildId}`,
+  );
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  await main();
+}

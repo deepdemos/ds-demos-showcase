@@ -15,12 +15,14 @@
  * 只判「结构还在」：
  *
  *   1. `deploy/nginx/deepdemos.conf` 里四段反代（/api/ /healthz /preview/ /download/）都在；
- *   2. SPA 回退 `try_files $uri $uri/ /index.html` 在；
- *   3. `client_max_body_size` 不小于契约允许的 200 MiB；
- *   4. `deploy/nginx/security-headers.conf` 有 CSP、nosniff、Referrer-Policy，
+ *   2. SPA 文档回退经 `@spa_document`，且 `/`、`/index.html`、`@spa_document` 都带
+ *      `Cache-Control: no-cache` + `Vary: Cookie`（内部重定向不能绕过缓存头）；
+ *   3. 静态资源 `Cache-Control: immutable` 且 `try_files $uri =404`，`/_frontend` 是精确匹配；
+ *   4. `client_max_body_size` 不小于契约允许的 200 MiB；
+ *   5. `deploy/nginx/security-headers.conf` 有 CSP、nosniff、Referrer-Policy，
  *      且 CSP 含 `script-src 'self'`、`frame-ancestors`、`object-src 'none'`；
- *   5. `deploy/systemd/deepdemos-api.service` 有 EnvironmentFile 与 ExecStart。
- *   6. 裸机手册里的构建入口、安装产物、数据库命令和 ExecStart 对得上。
+ *   6. `deploy/systemd/deepdemos-api.service` 有 EnvironmentFile 与 ExecStart。
+ *   7. 裸机手册里的构建入口、安装产物、数据库命令和 ExecStart 对得上。
  *
  * # 它不能证明什么
  *
@@ -40,6 +42,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { DEFAULT_VARIANT_ID, VARIANT_LAYOUT } from './variants-config.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const NGINX = join(ROOT, 'deploy', 'nginx', 'deepdemos.conf');
@@ -114,16 +118,74 @@ export function parseBodySize(text) {
   return value * scale;
 }
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 取 `location <selector> { ... }` 的 body；配置里 location 不嵌套。 */
+function locationBody(nginx, selector) {
+  const match = new RegExp(`location\\s+${selector}\\s*\\{([\\s\\S]*?)\\}`).exec(nginx);
+  return match?.[1] ?? '';
+}
+
+/** 80 端口跳转 server 里也有 `location /`；取带 SPA try_files 的那一个。 */
+function spaLocationBody(nginx) {
+  const pattern = /location\s+\/\s*\{([\s\S]*?)\}/g;
+  for (const match of nginx.matchAll(pattern)) {
+    if (/try_files\s+\$uri\s+\$uri\/\s+@spa_document\s*;/.test(match[1])) return match[1];
+  }
+  return '';
+}
+
 export function checkDeploy({ nginx, headers, unit }) {
   const problems = [];
 
   for (const path of PROXY_PATHS) {
-    const block = new RegExp(`location\\s+(?:=\\s+)?${path.replace(/[/]/g, '\\/')}`)
+    const block = new RegExp(`location\\s+(?:=\\s+)?${path.replace(/[/]/g, '\\/')}`);
     if (!block.test(nginx)) problems.push(`deepdemos.conf 里没有 ${path} 的反代段（那个前缀会 404）`);
   }
 
-  if (!/try_files\s+\$uri\s+\$uri\/\s+\/index\.html\s*;/.test(nginx)) {
-    problems.push('deepdemos.conf 里没有 SPA 回退 try_files $uri $uri/ /index.html（刷新深链会 404）');
+  // 文档回退必须走具名 location；try_files 的最后一项是内部重定向，
+  // 只给根 index.html 加头会让变种文档在重定向后丢头。
+  const documentLocations = [
+    ['location = /', '=\\s+\\/'],
+    ['location = /index.html', '=\\s+\\/index\\.html'],
+    ['location @spa_document', '@spa_document'],
+  ];
+  for (const [label, selector] of documentLocations) {
+    const body = locationBody(nginx, selector);
+    if (!body) {
+      problems.push(`deepdemos.conf 里没有 ${label}（SPA 文档回退会绕开文档头或 404）`);
+      continue;
+    }
+    if (!/add_header\s+Cache-Control\s+"no-cache"/.test(body)) {
+      problems.push(`${label} 没有 Cache-Control "no-cache"（文档会被缓存成旧变种）`);
+    }
+    if (!/add_header\s+Vary\s+"Cookie"/.test(body)) {
+      problems.push(`${label} 没有 Vary: Cookie（CDN 会把一份文档发给所有变种）`);
+    }
+  }
+
+  const spa = spaLocationBody(nginx);
+  if (!spa) {
+    problems.push('deepdemos.conf 的 location / 没有 SPA 回退 try_files $uri $uri/ @spa_document（刷新深链会 404）');
+  }
+
+  const assetsPrefix = VARIANT_LAYOUT[DEFAULT_VARIANT_ID].assetsPrefix;
+  const assets = locationBody(nginx, escapeRegExp(assetsPrefix));
+  if (!assets) {
+    problems.push(`deepdemos.conf 里没有 ${assetsPrefix} 资源段`);
+  } else {
+    if (!/add_header\s+Cache-Control\s+"public,\s*max-age=31536000,\s*immutable"/.test(assets)) {
+      problems.push(`${assetsPrefix} 没有长缓存 immutable（带哈希资源被反复回源）`);
+    }
+    if (!/try_files\s+\$uri\s+=404\s*;/.test(assets)) {
+      problems.push(`${assetsPrefix} 必须 try_files $uri =404（缺失资源会落 SPA 文档）`);
+    }
+  }
+
+  if (!/location\s+=\s+\/_frontend\s*\{/.test(nginx)) {
+    problems.push('deepdemos.conf 没有精确 location = /_frontend（裸路径会掉进 SPA 兜底）');
   }
 
   const size = parseBodySize(nginx);
