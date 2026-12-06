@@ -20,6 +20,16 @@ COPY web/ ./
 # 构建前先做 typecheck（package.json 的 build 里已经带了），失败就不出镜像。
 RUN pnpm build
 
+# labs 是独立的 npm 项目，不能借 web 的 workspace；它自带 lockfile，产物也落 labs/。
+FROM node:24-alpine AS labs-build
+
+WORKDIR /src/frontends/labs
+
+COPY frontends/labs/package.json frontends/labs/package-lock.json ./
+RUN npm ci
+COPY frontends/labs/ ./
+RUN npm run build
+
 FROM nginx:1.27-alpine
 
 # 官方镜像会把这个目录里的 *.template 用 envsubst 渲染到 conf.d，
@@ -27,6 +37,7 @@ FROM nginx:1.27-alpine
 COPY deploy/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY deploy/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=build /src/web/dist /usr/share/nginx/html
+COPY --from=labs-build /src/frontends/labs/dist /usr/share/nginx/html/labs
 
 ENV API_UPSTREAM=api:8080
 

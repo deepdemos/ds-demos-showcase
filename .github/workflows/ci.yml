@@ -93,6 +93,16 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+      # labs 是独立 npm 项目，不借 web 的 pnpm workspace；这里单独构建，
+      # 页面/资源落错前缀或构建脚本失效都会让 frontend job 红。
+      - name: labs install（独立 npm 项目）
+        working-directory: frontends/labs
+        run: npm ci
+      - name: labs build（产物必须落 labs/ 前缀）
+        working-directory: frontends/labs
+        run: npm run build
+
       - name: 失败处理指引
         if: failure()
         run: echo "::error title=CI 门禁::CI 失败。先读 docs/development-workflow.md：CI 红或发现 bug 必须先提交 issue，再修复；PR 必须关联 issue。"

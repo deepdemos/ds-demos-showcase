@@ -8,6 +8,7 @@
 node_modules
 **/node_modules
 web/dist
+frontends/labs/dist
 web/.e2e
 web/src/api/gen/**/*.ts.map
 

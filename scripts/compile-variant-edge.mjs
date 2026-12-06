@@ -13,8 +13,8 @@
  *
  * 前端 location 生成器按源清单里的每个 enabled 变种各生成一份：默认版占 /，
  * 非默认变种占自己的 artifactRoot；变种文档只回退到自己的 index，不落默认版。
- * 当前构建产物仍由 #671 接入，因此 build-meta 只登记默认版构建；边缘配置先行覆盖
- * 所有启用变种的静态路径，产物缺失时是 404，不会静默串到默认版。
+ * build-meta 登记所有启用变种的构建产物；#671 起 labs 也由 frontends/labs 独立构建，
+ * 镜像必须把每个 dist 装到对应 artifactRoot，产物缺失时是 404，不会静默串到默认版。
  *
  * pattern→边缘规则只使用 variant-matcher.compilePattern，不在本文件另写正则。
  */
@@ -33,7 +33,7 @@ import {
 
 export const BUILD_META = join(ROOT, 'deploy', 'variants', 'build-meta.json');
 
-const COMPILER_VERSION = 'edge-compiler/1';
+const COMPILER_VERSION = 'edge-compiler/2';
 
 /**
  * 两份部署目标的差异只允许出现在这些字段：上游、站点根、TLS/80、安全头 include。
@@ -83,20 +83,23 @@ function compiledRouteRegexes(variant) {
 export function buildEdgeMeta({ manifestText, variants = parseManifest(manifestText), layout = VARIANT_LAYOUT }) {
   const defaultVariant = variants.find((variant) => variant.default && variant.enabled);
   if (!defaultVariant) throw new Error('源清单里没有启用的默认变种');
-  const layoutEntry = layout[defaultVariant.variantId];
-  if (!layoutEntry) throw new Error(`变种缺少产物布局：${defaultVariant.variantId}`);
+
+  const variantMeta = {};
+  for (const variant of variants.filter((item) => item.enabled)) {
+    const layoutEntry = layout[variant.variantId];
+    if (!layoutEntry) throw new Error(`变种缺少产物布局：${variant.variantId}`);
+    variantMeta[variant.variantId] = {
+      document: documentPathFor(layoutEntry),
+      routeRegexes: compiledRouteRegexes(variant),
+    };
+  }
 
   const digest = sha256(`${manifestText}\n${JSON.stringify(layout)}\n${COMPILER_VERSION}`);
   return {
     buildId: `sha256:${digest.slice(0, 16)}`,
     sourceManifestSha256: sha256(manifestText),
-    note: '边沿配置覆盖所有启用变种；build-meta 只登记默认版构建，变种产物清单随 #671 扩展。buildId 只落在产物旁元数据，不写入源清单。',
-    variants: {
-      [defaultVariant.variantId]: {
-        document: documentPathFor(layoutEntry),
-        routeRegexes: compiledRouteRegexes(defaultVariant),
-      },
-    },
+    note: '边沿配置覆盖所有启用变种；build-meta 登记每个启用变种的构建产物，镜像必须逐个装配。buildId 只落在产物旁元数据，不写入源清单。',
+    variants: variantMeta,
   };
 }
 

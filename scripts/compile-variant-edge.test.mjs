@@ -86,6 +86,8 @@ test('buildId 只在元数据里，源清单仍没有 buildId', () => {
   assert.match(meta.buildId, /^sha256:[0-9a-f]{16}$/);
   assert.equal(meta.variants.classic.document, '/index.html');
   assert.ok(meta.variants.classic.routeRegexes.length > 0);
+  assert.equal(meta.variants.labs.document, '/labs/index.html');
+  assert.ok(meta.variants.labs.routeRegexes.length > 0);
   assert.doesNotMatch(manifestText, /buildId/);
 });
 
@@ -93,6 +95,7 @@ test('build-meta 的 routeRegexes 直接来自唯一匹配器', () => {
   const meta = buildEdgeMeta({ manifestText });
   const demos = compilePattern('/demos/:slug').regexp.source;
   assert.ok(meta.variants.classic.routeRegexes.includes(demos));
+  assert.ok(meta.variants.labs.routeRegexes.includes(demos));
 });
 
 test('重新编译是确定性的（buildId 与文本不漂移）', () => {
