@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,15 +21,23 @@ type Service struct {
 	pool         *pgxpool.Pool
 	q            *store.Queries
 	ipSecret     []byte
+	emailSecret  []byte
 	verification *verification.Service
 }
 
 // New 组装身份域。ipSecret 用于把客户端 IP 变成不可逆的 ip_hash——
-// 明文 IP 不落库（身份域 §11.3 / §6）。
+// 明文 IP 不落库（身份域 §11.3 / §6）。emailSecret 只用于注销后的邮箱指纹
+// `accounts.email_hmac`：邮箱是低熵输入，必须用独立密钥做 HMAC。
 //
 // verification 是 kernel 里的通用验证码机制，第②层限流要用它。
-func New(pool *pgxpool.Pool, ipSecret []byte, verif *verification.Service) *Service {
-	return &Service{pool: pool, q: store.New(pool), ipSecret: ipSecret, verification: verif}
+func New(pool *pgxpool.Pool, ipSecret, emailSecret []byte, verif *verification.Service) *Service {
+	return &Service{
+		pool:         pool,
+		q:            store.New(pool),
+		ipSecret:     ipSecret,
+		emailSecret:  emailSecret,
+		verification: verif,
+	}
 }
 
 // hashIP 把客户端 IP 变成不可逆的 ip_hash。
@@ -38,6 +47,20 @@ func New(pool *pgxpool.Pool, ipSecret []byte, verif *verification.Service) *Serv
 func (s *Service) hashIP(ip string) string {
 	mac := hmac.New(sha256.New, s.ipSecret)
 	mac.Write([]byte(ip))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// emailHMAC 生成注销后残留的邮箱指纹：HMAC-SHA256(独立密钥, lower(trim(email)))。
+//
+// 空密钥返回空串，调用方据此跳过注销与查重——`admin-grant` 这种不配密钥的
+// 运维命令不该写出一枚别人算不出来的指纹。正常 API 进程始终有密钥。
+func (s *Service) emailHMAC(email string) string {
+	if len(s.emailSecret) == 0 {
+		return ""
+	}
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	mac := hmac.New(sha256.New, s.emailSecret)
+	mac.Write([]byte(normalized))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 

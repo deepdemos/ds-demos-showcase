@@ -239,6 +239,9 @@ type ServerInterface interface {
 	// 作品在收藏里的状态
 	// (GET /api/v1/me/collections/status)
 	GetCollectionStatus(w http.ResponseWriter, r *http.Request, params GetCollectionStatusParams)
+	// 注销账号
+	// (POST /api/v1/me/delete)
+	DeleteMe(w http.ResponseWriter, r *http.Request)
 	// 我的作品
 	// (GET /api/v1/me/demos)
 	ListMyDemos(w http.ResponseWriter, r *http.Request, params ListMyDemosParams)
@@ -755,6 +758,12 @@ func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 // 作品在收藏里的状态
 // (GET /api/v1/me/collections/status)
 func (_ Unimplemented) GetCollectionStatus(w http.ResponseWriter, r *http.Request, params GetCollectionStatusParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 注销账号
+// (POST /api/v1/me/delete)
+func (_ Unimplemented) DeleteMe(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2995,6 +3004,26 @@ func (siw *ServerInterfaceWrapper) GetCollectionStatus(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteMe operation middleware
+func (siw *ServerInterfaceWrapper) DeleteMe(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyDemos operation middleware
 func (siw *ServerInterfaceWrapper) ListMyDemos(w http.ResponseWriter, r *http.Request) {
 
@@ -3974,6 +4003,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/me/collections/status", wrapper.GetCollectionStatus)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/me/delete", wrapper.DeleteMe)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/me/demos", wrapper.ListMyDemos)

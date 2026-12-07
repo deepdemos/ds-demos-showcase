@@ -47,6 +47,8 @@ services:
       # 这两个必须自己生成：缺了 VERIFICATION_SECRET 且配了库时 API 会直接退出
       IP_HASH_SECRET: ${IP_HASH_SECRET:?IP_HASH_SECRET 必须设置}
       VERIFICATION_SECRET: ${VERIFICATION_SECRET:?VERIFICATION_SECRET 必须设置}
+      # 注销邮箱指纹；不配会进程内随机生成，重启后已注销邮箱的拦截失效
+      EMAIL_HMAC_SECRET: ${EMAIL_HMAC_SECRET:-}
       # CSRF 默认观察；观察期内核对日志里没有跨站写请求，再改成 enforce
       CSRF_MODE: ${CSRF_MODE:-log}
       MODEL_CATALOG_URL: ${MODEL_CATALOG_URL:-}

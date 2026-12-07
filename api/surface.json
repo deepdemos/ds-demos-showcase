@@ -1368,6 +1368,18 @@
         "optional": false
       }
     },
+    "MeDeletionRequest": {
+      "confirm": {
+        "type": "MeDeletionRequestConfirm",
+        "optional": false
+      }
+    },
+    "MeDeletionResult": {
+      "status": {
+        "type": "MeDeletionResultStatus",
+        "optional": false
+      }
+    },
     "Model": {
       "aliases": {
         "type": "[]string",
@@ -3011,6 +3023,7 @@
     ],
     "ErrorCode": [
       "appeal_pending",
+      "confirm_required",
       "conflict",
       "derivative_purged",
       "email_not_verified",
@@ -3034,6 +3047,12 @@
       "published",
       "rejected",
       "removed"
+    ],
+    "MeDeletionRequestConfirm": [
+      "DELETE"
+    ],
+    "MeDeletionResultStatus": [
+      "deleted"
     ],
     "ModelResolution": [
       "exact",
@@ -3610,6 +3629,11 @@
       "method": "GetCollectionStatus",
       "pathParams": 0,
       "params": "GetCollectionStatusParams"
+    },
+    "POST /api/v1/me/delete": {
+      "method": "DeleteMe",
+      "pathParams": 0,
+      "params": null
     },
     "GET /api/v1/me/demos": {
       "method": "ListMyDemos",

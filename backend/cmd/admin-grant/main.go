@@ -65,8 +65,9 @@ func main() {
 	defer pool.Close()
 
 	// verification 传 nil：这条路只走 Register 与改角色，不碰限流与验证码。
-	// 传一个假的反而会让人以为这里有验证码逻辑。
-	svc := identity.New(pool, nil, nil)
+	// 传一个假的反而会让人以为这里有验证码逻辑。邮箱指纹密钥从环境读：
+	// 运维建号也要能拦住「已注销邮箱重新注册」，否则会绕开 IDN-018。
+	svc := identity.New(pool, nil, []byte(os.Getenv("EMAIL_HMAC_SECRET")), nil)
 
 	res, err := svc.GrantRole(ctx, identity.GrantInput{
 		Email:       *email,

@@ -185,6 +185,7 @@ const (
 // Defines values for ErrorCode.
 const (
 	AppealPending        ErrorCode = "appeal_pending"
+	ConfirmRequired      ErrorCode = "confirm_required"
 	Conflict             ErrorCode = "conflict"
 	DerivativePurged     ErrorCode = "derivative_purged"
 	EmailNotVerified     ErrorCode = "email_not_verified"
@@ -212,6 +213,16 @@ const (
 	LifecycleStatePublished LifecycleState = "published"
 	LifecycleStateRejected  LifecycleState = "rejected"
 	LifecycleStateRemoved   LifecycleState = "removed"
+)
+
+// Defines values for MeDeletionRequestConfirm.
+const (
+	DELETE MeDeletionRequestConfirm = "DELETE"
+)
+
+// Defines values for MeDeletionResultStatus.
+const (
+	Deleted MeDeletionResultStatus = "deleted"
 )
 
 // Defines values for ModelResolution.
@@ -1534,6 +1545,25 @@ type Me struct {
 	Sub      string `json:"sub"`
 	Username string `json:"username"`
 }
+
+// MeDeletionRequest defines model for MeDeletionRequest.
+type MeDeletionRequest struct {
+	// Confirm 必须逐字是 `DELETE`。用字符串而不是 `true`：注销不可逆，抄一遍这个词
+	// 能把误触留在最后一步。写成别的值是 422（`confirm_required`）。
+	Confirm MeDeletionRequestConfirm `json:"confirm"`
+}
+
+// MeDeletionRequestConfirm 必须逐字是 `DELETE`。用字符串而不是 `true`：注销不可逆，抄一遍这个词
+// 能把误触留在最后一步。写成别的值是 422（`confirm_required`）。
+type MeDeletionRequestConfirm string
+
+// MeDeletionResult defines model for MeDeletionResult.
+type MeDeletionResult struct {
+	Status MeDeletionResultStatus `json:"status"`
+}
+
+// MeDeletionResultStatus defines model for MeDeletionResult.Status.
+type MeDeletionResultStatus string
 
 // Model defines model for Model.
 type Model struct {
@@ -3174,6 +3204,9 @@ type SubmitDemoAppealJSONRequestBody = DemoAppealInput
 
 // PutDemoRatingJSONRequestBody defines body for PutDemoRating for application/json ContentType.
 type PutDemoRatingJSONRequestBody = DemoRatingInput
+
+// DeleteMeJSONRequestBody defines body for DeleteMe for application/json ContentType.
+type DeleteMeJSONRequestBody = MeDeletionRequest
 
 // UpdateMyHistorySettingsJSONRequestBody defines body for UpdateMyHistorySettings for application/json ContentType.
 type UpdateMyHistorySettingsJSONRequestBody = AccountHistorySettings

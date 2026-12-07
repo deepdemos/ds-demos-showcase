@@ -29,6 +29,14 @@ type Config struct {
 	// 未配置时同样进程内随机生成 + WARN，重启后已发的码全部作废。
 	VerificationSecret string
 
+	// EmailHMACSecret 是注销时给主邮箱做 HMAC 的密钥（`accounts.email_hmac`）。
+	// 邮箱是低熵输入，固定盐等于不加密；密钥必须独立，不能与 IP / 验证码复用。
+	//
+	// 它只用于「注销后证明本人」这一次性凭据，以及注册时拦截已注销邮箱。
+	// 未配置时按仓库既有风格进程内随机生成 + WARN：本地可用，但重启后
+	// 历史 email_hmac 无法再匹配——生产必须配置。
+	EmailHMACSecret string
+
 	// 发信配置。它们是**部署拓扑**（用哪家邮件服务商、什么凭据），不是运营参数，
 	// 所以不进设置域。全为空时程序仍能启动：logMailer 记一条告警，
 	// 并让 Send 返回 ErrNotConfigured，于是注册响应里的 verificationSent 是 false。
@@ -72,6 +80,7 @@ func Load() Config {
 		IPHashSecret: os.Getenv("IP_HASH_SECRET"),
 
 		VerificationSecret: os.Getenv("VERIFICATION_SECRET"),
+		EmailHMACSecret:    os.Getenv("EMAIL_HMAC_SECRET"),
 
 		SMTPHost:            os.Getenv("SMTP_HOST"),
 		SMTPPort:            os.Getenv("SMTP_PORT"),

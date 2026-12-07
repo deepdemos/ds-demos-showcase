@@ -1356,6 +1356,29 @@
         }
       }
     ],
+    "POST /api/v1/me/delete": [
+      {
+        "case": "确认词缺失/写错返回 422，不能只靠登录态就执行不可逆注销",
+        "test": {
+          "file": "backend/internal/httpapi/account_delete_integration_test.go",
+          "name": "TestIntegrationSelfDeleteRejectsBadConfirm"
+        }
+      },
+      {
+        "case": "未登录返回 401，不能注销别人的账号",
+        "test": {
+          "file": "backend/internal/httpapi/account_delete_integration_test.go",
+          "name": "TestIntegrationSelfDeleteRequiresLogin"
+        }
+      },
+      {
+        "case": "封禁/暂停账号 403，不能借自助注销抹掉处置对象",
+        "test": {
+          "file": "backend/internal/httpapi/account_delete_integration_test.go",
+          "name": "TestIntegrationSelfDeleteRejectsRestrictedAccounts"
+        }
+      }
+    ],
     "GET /api/v1/me/demos": [
       {
         "case": "未登录返回 401，而不是 403",

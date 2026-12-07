@@ -265,3 +265,133 @@ SELECT permission_key
 FROM role_permissions
 WHERE role_key = $1
 ORDER BY permission_key;
+
+-- ===== 注销账号（治理域 §7.3 / 数据生命周期 §5.2）=====
+
+-- name: LockEmailHmac :exec
+-- 注销与注册在同一把 advisory lock 上排队：否则「清掉旧哈希」与「检查哈希是否已占用」
+-- 会交错，同一邮箱能在前一秒注销、后一秒重新建号，而旧哈希的擦除核验对象已经错位。
+-- 键用 email_hmac 而不是明文邮箱——锁的名字也不该带 PII。
+SELECT pg_advisory_xact_lock(hashtextextended(@email_hmac::text, 0));
+
+-- name: EmailHmacTaken :one
+-- 只可能是「已注销且哈希尚未被擦除核验清空」的账号。active 账号平时不写
+-- email_hmac，同邮箱的重复注册由 account_emails 的唯一索引挡。
+SELECT EXISTS (
+    SELECT 1 FROM accounts WHERE email_hmac = @email_hmac::text
+)::bool AS taken;
+
+-- name: GetAccountForSelfDeletion :one
+-- 会话有效性一次判完；返回 primary 邮箱与头像 URL 供同一事务后续使用。
+-- 邮箱取 `is_primary DESC` 而不是 JOIN primary：历史数据缺 primary 时也该能注销。
+-- `FOR UPDATE OF a` 只锁账号行，不锁会话——注销期间并发的登出不该被阻塞。
+SELECT a.id,
+       a.sub,
+       a.status,
+       a.role,
+       COALESCE((SELECT e.email
+                 FROM account_emails e
+                 WHERE e.account_id = a.id
+                 ORDER BY e.is_primary DESC, e.id
+                 LIMIT 1), '')::text AS email,
+       COALESCE((SELECT av.url FROM avatars av WHERE av.account_id = a.id), '')::text AS avatar_url
+FROM web_sessions ws
+JOIN accounts a ON a.sub = ws.account_sub
+WHERE ws.id = @session_id::text
+  AND ws.revoked_at IS NULL
+  AND ws.expires_at > now()
+FOR UPDATE OF a;
+
+-- name: ClearEmailHmac :exec
+-- 注销时先释放同邮箱上一轮留下的哈希：唯一索引不允许两行同时持有同一个邮箱键。
+-- 正常情况下最多命中一行（前一个已注销账号，尚未做擦除核验）。
+UPDATE accounts
+SET email_hmac = NULL
+WHERE email_hmac = @email_hmac::text;
+
+-- name: MarkAccountDeleted :execrows
+-- 只允许 active → deleted（标准对象 §ST-1 第 6 条边）。状态不是 active 时
+-- 影响行数为 0，调用方据此回滚，不能把 banned 的人「注销」成 deleted。
+UPDATE accounts
+SET status          = 'deleted',
+    previous_status = NULL,
+    closed_at       = now(),
+    email_hmac      = @email_hmac::text,
+    updated_at      = now()
+WHERE id = @id
+  AND status = 'active';
+
+-- name: AnonymizeDeletedProfile :execrows
+-- 保留 username（永久占位防冒充），只清可展示的身份信息；locale / timezone 是偏好不是内容，保留。
+UPDATE profiles
+SET display_name = '已注销用户',
+    bio          = '',
+    updated_at   = now()
+WHERE account_id = @account_id;
+
+-- name: DeleteAccountEmails :execrows
+DELETE FROM account_emails WHERE account_id = @account_id;
+
+-- name: DeleteAccountCredentials :execrows
+DELETE FROM credentials WHERE account_id = @account_id;
+
+-- name: RevokeAccountSessions :execrows
+UPDATE sessions
+SET revoked_at = now()
+WHERE account_id = @account_id
+  AND revoked_at IS NULL;
+
+-- name: DeleteAccountMarks :execrows
+DELETE FROM account_marks WHERE account_id = @account_id;
+
+-- name: DeleteAccountAvatar :execrows
+DELETE FROM avatars WHERE account_id = @account_id;
+
+-- name: EnqueueAvatarGc :exec
+-- 头像行删掉之后文件还要有人清。purge_after 与内容软删共用 30 天缓冲，
+-- 不是留给「撤回注销」的（注销不可逆），而是给误操作与客服介入留窗口。
+INSERT INTO gc_queue (kind, object_key, entity_type, entity_id, reason, purge_after)
+VALUES ('oss_object', @object_key::text, 'account', @entity_id, 'delete',
+        now() + interval '30 days')
+ON CONFLICT (kind, object_key) DO UPDATE
+SET purge_after  = LEAST(gc_queue.purge_after, EXCLUDED.purge_after),
+    entity_type  = EXCLUDED.entity_type,
+    entity_id    = EXCLUDED.entity_id,
+    reason       = EXCLUDED.reason,
+    purged_at    = NULL,
+    abandoned_at = NULL,
+    last_error   = NULL;
+
+-- name: RevokeAccountConsents :execrows
+UPDATE consents
+SET revoked_at = now()
+WHERE account_id = @account_id
+  AND revoked_at IS NULL;
+
+-- name: ClearExternalLinkEmails :execrows
+-- external_links 行保留：下游的 external_id 还活着，删了这条映射下次登录会重复建号。
+-- 只清 external_email——那是我们额外存的一份邮箱快照，没有下游用途。
+UPDATE external_links
+SET external_email = ''
+WHERE account_id = @account_id
+  AND external_email <> '';
+
+-- name: DeleteWebSessions :execrows
+-- demo 站自己的 cookie 会话投影。只撤 sessions 不删它，浏览器里那个 cookie 还能接着用。
+DELETE FROM web_sessions WHERE account_sub = @account_sub;
+
+-- name: DeleteGroupMemberships :execrows
+DELETE FROM group_members WHERE account_id = @account_id;
+
+-- name: MarkUserDeleted :execrows
+-- 治理域 §7.3：账号软删同步 demo 站投影。用户名仍在 profiles，作品外键不受影响。
+UPDATE users
+SET deleted_at = now()
+WHERE sub = @sub
+  AND deleted_at IS NULL;
+
+-- name: InsertAccountDeletedOutbox :exec
+-- 与注销同一个事务：事件写不出去，整个注销回滚——否则下游永远收不到。
+INSERT INTO outbox_events (account_id, event_type, payload)
+VALUES (@account_id, 'account.deleted',
+        jsonb_build_object('sub', @account_sub::text, 'closed_at', now()));

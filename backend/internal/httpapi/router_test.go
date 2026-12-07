@@ -176,6 +176,10 @@ func (s *stub) GetMe(http.ResponseWriter, *http.Request) {
 	s.hits = append(s.hits, "me")
 }
 
+func (s *stub) DeleteMe(http.ResponseWriter, *http.Request) {
+	s.hits = append(s.hits, "me-delete")
+}
+
 func (s *stub) GetUserProfile(_ http.ResponseWriter, _ *http.Request, username string) {
 	s.hits = append(s.hits, "user:"+username)
 }
@@ -403,6 +407,7 @@ func TestRouterUsesContractPaths(t *testing.T) {
 		{http.MethodGet, "/api/v1/demos", "list"},
 		{http.MethodGet, "/api/v1/demos/some-slug", "detail:some-slug"},
 		{http.MethodGet, "/api/v1/me", "me"},
+		{http.MethodPost, "/api/v1/me/delete", "me-delete"},
 		{http.MethodGet, "/api/v1/users/it-author", "user:it-author"},
 		{http.MethodGet, "/api/v1/users/it-author/demos", "user-demos:it-author"},
 		{http.MethodGet, "/api/v1/me/history", "my-history"},

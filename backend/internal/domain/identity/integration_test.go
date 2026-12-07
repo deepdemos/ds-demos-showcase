@@ -32,7 +32,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 func testService(t *testing.T, pool *pgxpool.Pool) *Service {
 	t.Helper()
 	q := store.New(pool)
-	return New(pool, []byte("test-ip-secret"), verification.New(q, []byte("test-verification-secret")))
+	return New(pool, []byte("test-ip-secret"), []byte("test-email-hmac-secret"), verification.New(q, []byte("test-verification-secret")))
 }
 
 // mkUser 建一个唯一用户，返回邮箱、用户名、密码。测试库里每轮都清，所以直接建。
