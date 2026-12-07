@@ -111,3 +111,34 @@ JOIN demos d ON d.id = ci.demo_id
 WHERE c.account_id = @account_id
   AND d.slug = @slug
 ORDER BY c.is_default DESC, c.id;
+
+-- name: ListPublicCollectionsByAuthor :many
+-- 作者页的公开收藏夹：默认夹永远私有（COL-002），所以 NOT is_default 与
+-- visibility = 'public' 两道都要有，不能只靠默认夹的 CHECK 兜。
+SELECT c.id,
+       c.name,
+       c.description,
+       c.visibility,
+       c.created_at,
+       c.updated_at,
+       (SELECT count(*) FROM collection_items ci WHERE ci.collection_id = c.id)::bigint AS item_count
+FROM collections c
+JOIN accounts a ON a.id = c.account_id
+JOIN profiles p ON p.account_id = a.id
+WHERE lower(p.username) = lower(sqlc.arg(username)::text)
+  AND a.status = 'active'
+  AND c.visibility = 'public'
+  AND NOT c.is_default
+ORDER BY c.updated_at DESC, c.id DESC
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: CountPublicCollectionsByAuthor :one
+-- 与 ListPublicCollectionsByAuthor 的 WHERE 逐字一致：total 与列表条数对不上时页数会算错。
+SELECT count(*)::bigint AS total
+FROM collections c
+JOIN accounts a ON a.id = c.account_id
+JOIN profiles p ON p.account_id = a.id
+WHERE lower(p.username) = lower(sqlc.arg(username)::text)
+  AND a.status = 'active'
+  AND c.visibility = 'public'
+  AND NOT c.is_default;

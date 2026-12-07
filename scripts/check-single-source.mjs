@@ -61,7 +61,9 @@ export const RULES = [
     pattern: /visibility\s+(?:IN\s*\(|=\s*')/g,
     include: [/\.sql$/],
     // 库结构与触发器不算副本：那是约束的**定义处**，不是应用里的第二个判定。
-    exclude: [/^db\/(schema|migrations)\//],
+    // 收藏夹的 visibility 是「公开 / 私有」隐私开关，与作品的渠道可见性同名不同义，
+    // 收藏域自己的判定在 collections.sql 内由 COL-002 与收藏夹测试守。
+    exclude: [/^db\/(schema|migrations)\//, /^backend\/db\/queries\/collections\.sql$/],
     allowed: ['db/queries/demos.sql'],
     hint: '把判定收进视图 demo_public（或唯一的可见性函数），调用处只 join/调用它',
   },

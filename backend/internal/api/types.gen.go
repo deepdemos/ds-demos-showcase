@@ -2174,6 +2174,15 @@ type PasswordResetRequest struct {
 	NewPassword string              `json:"newPassword"`
 }
 
+// ProfileCollectionList 作者页的公开收藏夹。`items` 只含非默认、`visibility = public` 的夹；
+// 复用 `Collection`，其中 `isDefault` 在这个端点恒为 false。
+type ProfileCollectionList struct {
+	Items    []Collection `json:"items"`
+	Page     int          `json:"page"`
+	PageSize int          `json:"pageSize"`
+	Total    int          `json:"total"`
+}
+
 // ProfileDemo defines model for ProfileDemo.
 type ProfileDemo struct {
 	CoverUrl  *string   `json:"coverUrl"`
@@ -3091,6 +3100,12 @@ type ListRankingsParamsRange string
 type ListRecommendationsParams struct {
 	// Limit 返回条数，越界回 400，不静默截断。
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListUserCollectionsParams defines parameters for ListUserCollections.
+type ListUserCollectionsParams struct {
+	Page     *int `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 }
 
 // ListUserDemosParams defines parameters for ListUserDemos.

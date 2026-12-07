@@ -184,6 +184,10 @@ func (s *stub) ListUserDemos(_ http.ResponseWriter, _ *http.Request, username st
 	s.hits = append(s.hits, "user-demos:"+username)
 }
 
+func (s *stub) ListUserCollections(_ http.ResponseWriter, _ *http.Request, username string, _ api.ListUserCollectionsParams) {
+	s.hits = append(s.hits, "user-collections:"+username)
+}
+
 func (s *stub) GetMyHistory(_ http.ResponseWriter, _ *http.Request, _ api.GetMyHistoryParams) {
 	s.hits = append(s.hits, "my-history")
 }
@@ -405,6 +409,7 @@ func TestRouterUsesContractPaths(t *testing.T) {
 		{http.MethodGet, "/api/v1/me", "me"},
 		{http.MethodGet, "/api/v1/users/it-author", "user:it-author"},
 		{http.MethodGet, "/api/v1/users/it-author/demos", "user-demos:it-author"},
+		{http.MethodGet, "/api/v1/users/it-author/collections", "user-collections:it-author"},
 		{http.MethodGet, "/api/v1/me/history", "my-history"},
 		{http.MethodDelete, "/api/v1/me/history", "delete-my-history"},
 		{http.MethodPut, "/api/v1/me/history/settings", "history-settings"},

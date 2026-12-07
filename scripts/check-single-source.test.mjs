@@ -94,6 +94,12 @@ test('exclude 生效：测试文件与库结构不算副本', () => {
   assert.deepEqual(hits, {});
 });
 
+test('收藏夹 visibility 同名不同义，不参与作品渠道可见性规则', () => {
+  const visibilityRule = RULES.find((r) => r.id === 'visibility-sql');
+  const hits = scan(['backend/db/queries/collections.sql'], [visibilityRule]);
+  assert.deepEqual(hits, {});
+});
+
 test('当前仓库真的过这道门禁（否则基线就是装饰）', async () => {
   const { execFileSync } = await import('node:child_process');
   const out = execFileSync(process.execPath, ['scripts/check-single-source.mjs'], { encoding: 'utf8' });

@@ -1050,6 +1050,29 @@
         }
       }
     ],
+    "GET /api/v1/users/{username}/collections": [
+      {
+        "case": "默认夹与私有夹不出现在公开列表，即使请求者是本人",
+        "test": {
+          "file": "backend/internal/httpapi/users_integration_test.go",
+          "name": "TestIntegrationPublicUserCollectionsVisibility"
+        }
+      },
+      {
+        "case": "未知用户名 / 格式不合法 / 非 active 账号一律 404，不返回空列表",
+        "test": {
+          "file": "backend/internal/httpapi/users_integration_test.go",
+          "name": "TestIntegrationPublicProfileUnknownUser"
+        }
+      },
+      {
+        "case": "pageSize 超过上限返回 400，不静默截断",
+        "test": {
+          "file": "backend/internal/httpapi/users_integration_test.go",
+          "name": "TestIntegrationPublicUserCollectionsVisibility"
+        }
+      }
+    ],
     "GET /api/v1/collections": [
       {
         "case": "未登录返回 401，不返回空列表当成功",

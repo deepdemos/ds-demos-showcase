@@ -11,7 +11,7 @@
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
- * 共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 97 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -152,6 +152,7 @@ export * from './listRankingsParams';
 export * from './listRankingsRange';
 export * from './listRecommendationsParams';
 export * from './listRelatedDemosParams';
+export * from './listUserCollectionsParams';
 export * from './listUserDemosParams';
 export * from './loginRequest';
 export * from './me';
@@ -195,6 +196,7 @@ export * from './notificationList';
 export * from './notificationPayload';
 export * from './passwordResetCodeRequest';
 export * from './passwordResetRequest';
+export * from './profileCollectionList';
 export * from './profileDemo';
 export * from './profileDemoList';
 export * from './proposalBatchItem';
