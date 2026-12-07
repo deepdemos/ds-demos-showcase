@@ -84,6 +84,23 @@ func (s *Service) createAccount(ctx context.Context, in RegisterInput) (Account,
 
 	q := s.q.WithTx(tx)
 
+	// IDN-018：注销时 account_emails 全删，`uq_account_emails_email` 再也拦不住
+	// 同一个邮箱重新注册。先与注销路径抢同一把 advisory lock，再查残留指纹：
+	// 顺序不能反——「查完再锁」会让并发的注销把旧指纹写进来而这次注册已经放行。
+	// 指纹在核验擦除时会被清空，那之后同邮箱才能重新注册。
+	if emailHMAC := s.emailHMAC(in.Email); emailHMAC != "" {
+		if err := q.LockEmailHmac(ctx, emailHMAC); err != nil {
+			return Account{}, fmt.Errorf("identity: 锁定邮箱指纹失败: %w", err)
+		}
+		taken, err := q.EmailHmacTaken(ctx, emailHMAC)
+		if err != nil {
+			return Account{}, fmt.Errorf("identity: 查邮箱指纹失败: %w", err)
+		}
+		if taken {
+			return Account{}, ErrEmailTaken
+		}
+	}
+
 	row, err := q.CreateAccount(ctx, sub)
 	if err != nil {
 		return Account{}, mapRegisterError(err)

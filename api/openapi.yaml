@@ -13,8 +13,8 @@ info:
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
     精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
-    公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
-    共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份、
+    共 110 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -2329,6 +2329,68 @@ paths:
                 $ref: '#/components/schemas/Me'
         '401':
           description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/delete:
+    post:
+      operationId: deleteMe
+      tags: [身份]
+      summary: 注销账号
+      description: |
+        本人注销，**不可逆**。请求体必须逐字带 `confirm: "DELETE"`——这是唯一一个
+        「删掉的是自己」的危险动作，字符串二次确认让误触在最后一步停住。
+
+        事务内完成：账号转 `deleted` 并写 `closed_at`、主邮箱的键控哈希写入
+        `accounts.email_hmac`（注销后申请擦除时验明本人）、档案匿名化、邮箱/凭据/
+        头衔/头像/组关系清理、`sessions` 与 `web_sessions` 全部失效、
+        `external_links.external_email` 清空、写 `account.deleted` outbox 事件与审计。
+
+        作品与用户名历史保留：前者作者显示「已注销」，后者保证用户名永久占位。
+        注销后 `account_emails` 全删，同邮箱再次注册会被 `accounts.email_hmac`
+        拦下（IDN-018）；只有该账号完成擦除核验、哈希被清空后，同邮箱才能重新注册。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeDeletionRequest'
+      responses:
+        '200':
+          description: 已注销
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeDeletionResult'
+        '400':
+          description: 请求体不是合法 JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 账号状态不允许注销（封禁 / 暂停等）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 缺少或写错了 `confirm`
           content:
             application/json:
               schema:
@@ -8813,6 +8875,27 @@ components:
           type: string
           format: email
           maxLength: 320
+
+    MeDeletionRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: string
+          enum: [DELETE]
+          description: |
+            必须逐字是 `DELETE`。用字符串而不是 `true`：注销不可逆，抄一遍这个词
+            能把误触留在最后一步。写成别的值是 422（`confirm_required`）。
+
+    MeDeletionResult:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [deleted]
 
     Me:
       type: object

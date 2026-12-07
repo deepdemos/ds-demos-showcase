@@ -32,7 +32,28 @@ func testPool(t *testing.T) *pgxpool.Pool {
 func testService(t *testing.T, pool *pgxpool.Pool) *Service {
 	t.Helper()
 	q := store.New(pool)
-	return New(pool, []byte("test-ip-secret"), verification.New(q, []byte("test-verification-secret")))
+	return New(pool, []byte("test-ip-secret"), []byte("test-email-hmac-secret"), verification.New(q, []byte("test-verification-secret")))
+}
+
+// TestEmailHMACIgnoresEmptyEmail 钉住「空邮箱不产生指纹」。
+//
+// 空串若能算出 HMAC，delete.go 里 `emailHMAC == ""` 的兜底就成了死代码，
+// 而那枚指纹会真的写进 accounts.email_hmac —— uq_accounts_email_hmac 会把它当成
+// 一个正常邮箱占位，把之后同邮箱注销的账号挤掉。纯函数，不需要真库。
+func TestEmailHMACIgnoresEmptyEmail(t *testing.T) {
+	s := &Service{emailSecret: []byte("test-email-hmac-secret")}
+	for _, email := range []string{"", " ", "\t\n", "   \r\n "} {
+		if got := s.emailHMAC(email); got != "" {
+			t.Fatalf("空白邮箱不该产出指纹：email=%q hmac=%q", email, got)
+		}
+	}
+	if s.emailHMAC("it-hmac@example.com") == "" {
+		t.Fatal("正常邮箱应产出指纹")
+	}
+	// 归一化口径：大小写与首尾空白不影响同一枚指纹，否则同一邮箱会算出两枚。
+	if s.emailHMAC("  IT-Hmac@Example.COM ") != s.emailHMAC("it-hmac@example.com") {
+		t.Fatal("同一邮箱的指纹应一致")
+	}
 }
 
 // mkUser 建一个唯一用户，返回邮箱、用户名、密码。测试库里每轮都清，所以直接建。

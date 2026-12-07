@@ -1013,6 +1013,10 @@
         "type": "string",
         "optional": false
       },
+      "previewCovers": {
+        "type": "[]string",
+        "optional": true
+      },
       "updatedAt": {
         "type": "time.Time",
         "optional": false
@@ -1261,6 +1265,10 @@
         "type": "string",
         "optional": true
       },
+      "descriptionExcerpt": {
+        "type": "string",
+        "optional": true
+      },
       "downloadCount": {
         "type": "int64",
         "optional": false
@@ -1292,6 +1300,10 @@
       "moderationState": {
         "type": "DemoDetailModerationState",
         "optional": false
+      },
+      "no": {
+        "type": "int64",
+        "optional": true
       },
       "publishedAt": {
         "type": "time.Time",
@@ -1459,6 +1471,10 @@
       }
     },
     "DemoSummary": {
+      "author": {
+        "type": "DemoAuthor",
+        "optional": true
+      },
       "classifications": {
         "type": "[]ClassificationRef",
         "optional": false
@@ -1471,6 +1487,14 @@
         "type": "time.Time",
         "optional": false
       },
+      "demoType": {
+        "type": "string",
+        "optional": true
+      },
+      "descriptionExcerpt": {
+        "type": "string",
+        "optional": true
+      },
       "lifecycleState": {
         "type": "LifecycleState",
         "optional": false
@@ -1479,12 +1503,24 @@
         "type": "DemoSummaryMatchedIn",
         "optional": false
       },
+      "no": {
+        "type": "int64",
+        "optional": true
+      },
+      "rating": {
+        "type": "DemoRating",
+        "optional": true
+      },
       "slug": {
         "type": "string",
         "optional": false
       },
       "title": {
         "type": "string",
+        "optional": true
+      },
+      "viewCount": {
+        "type": "int64",
         "optional": true
       }
     },
@@ -1629,6 +1665,18 @@
       },
       "username": {
         "type": "string",
+        "optional": false
+      }
+    },
+    "MeDeletionRequest": {
+      "confirm": {
+        "type": "MeDeletionRequestConfirm",
+        "optional": false
+      }
+    },
+    "MeDeletionResult": {
+      "status": {
+        "type": "MeDeletionResultStatus",
         "optional": false
       }
     },
@@ -3414,6 +3462,7 @@
       "unlisted"
     ],
     "DemoDetailMatchedIn": [
+      "classification",
       "description",
       "title"
     ],
@@ -3428,6 +3477,7 @@
       "url_import"
     ],
     "DemoSummaryMatchedIn": [
+      "classification",
       "description",
       "title"
     ],
@@ -3461,6 +3511,12 @@
       "published",
       "rejected",
       "removed"
+    ],
+    "MeDeletionRequestConfirm": [
+      "DELETE"
+    ],
+    "MeDeletionResultStatus": [
+      "deleted"
     ],
     "ModelResolution": [
       "exact",
@@ -4092,6 +4148,11 @@
       "method": "GetCollectionStatus",
       "pathParams": 0,
       "params": "GetCollectionStatusParams"
+    },
+    "POST /api/v1/me/delete": {
+      "method": "DeleteMe",
+      "pathParams": 0,
+      "params": null
     },
     "GET /api/v1/me/demos": {
       "method": "ListMyDemos",
