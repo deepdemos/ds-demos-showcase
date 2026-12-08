@@ -2494,6 +2494,68 @@
         "optional": false
       }
     },
+    "PublicSiteClassificationCounts": {
+      "genre": {
+        "type": "int64",
+        "optional": false
+      },
+      "subject": {
+        "type": "int64",
+        "optional": false
+      },
+      "technique": {
+        "type": "int64",
+        "optional": false
+      }
+    },
+    "PublicSiteDemoType": {
+      "code": {
+        "type": "string",
+        "optional": false
+      },
+      "count": {
+        "type": "int64",
+        "optional": false
+      },
+      "name": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "PublicSiteStats": {
+      "authorTotal": {
+        "type": "int64",
+        "optional": false
+      },
+      "classificationTotal": {
+        "type": "int64",
+        "optional": false
+      },
+      "classificationsByDimension": {
+        "type": "PublicSiteClassificationCounts",
+        "optional": false
+      },
+      "communityContentTotal": {
+        "type": "int64",
+        "optional": true
+      },
+      "demoTotal": {
+        "type": "int64",
+        "optional": false
+      },
+      "demosByType": {
+        "type": "[]PublicSiteDemoType",
+        "optional": false
+      },
+      "recentDays": {
+        "type": "PublicSiteStatsRecentDays",
+        "optional": false
+      },
+      "recentDemoTotal": {
+        "type": "int64",
+        "optional": false
+      }
+    },
     "PublishRequest": {
       "channel": {
         "type": "string",
@@ -2719,6 +2781,52 @@
       },
       "valueType": {
         "type": "SiteSettingValueType",
+        "optional": false
+      }
+    },
+    "SiteVisitDay": {
+      "count": {
+        "type": "int64",
+        "optional": false
+      },
+      "day": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "SiteVisitOnlineSources": {
+      "count": {
+        "type": "int64",
+        "optional": false
+      },
+      "note": {
+        "type": "string",
+        "optional": false
+      },
+      "windowSeconds": {
+        "type": "SiteVisitOnlineSourcesWindowSeconds",
+        "optional": false
+      }
+    },
+    "SiteVisitStats": {
+      "last7Days": {
+        "type": "[]SiteVisitDay",
+        "optional": false
+      },
+      "onlineSources": {
+        "type": "SiteVisitOnlineSources",
+        "optional": false
+      },
+      "today": {
+        "type": "SiteVisitDay",
+        "optional": false
+      },
+      "total": {
+        "type": "int64",
+        "optional": false
+      },
+      "yesterday": {
+        "type": "SiteVisitDay",
         "optional": false
       }
     },
@@ -3700,6 +3808,16 @@
       "method": "ListRecommendations",
       "pathParams": 0,
       "params": "ListRecommendationsParams"
+    },
+    "GET /api/v1/stats/public": {
+      "method": "GetPublicStats",
+      "pathParams": 0,
+      "params": null
+    },
+    "GET /api/v1/stats/visits": {
+      "method": "GetVisitStats",
+      "pathParams": 0,
+      "params": null
     },
     "GET /api/v1/users/{username}": {
       "method": "GetUserProfile",

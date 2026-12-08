@@ -326,6 +326,11 @@ const (
 	ProposalWithdrawnStatusWithdrawn ProposalWithdrawnStatus = "withdrawn"
 )
 
+// Defines values for PublicSiteStatsRecentDays.
+const (
+	N7 PublicSiteStatsRecentDays = 7
+)
+
 // Defines values for PublishRequestLang.
 const (
 	PublishRequestLangEn PublishRequestLang = "en"
@@ -405,6 +410,11 @@ const (
 	Json    SiteSettingValueType = "json"
 	Number  SiteSettingValueType = "number"
 	String  SiteSettingValueType = "string"
+)
+
+// Defines values for SiteVisitOnlineSourcesWindowSeconds.
+const (
+	N120 SiteVisitOnlineSourcesWindowSeconds = 120
 )
 
 // Defines values for SubmissionResultModerationState.
@@ -2372,6 +2382,59 @@ type PublicProfile struct {
 	Username string `json:"username"`
 }
 
+// PublicSiteClassificationCounts defines model for PublicSiteClassificationCounts.
+type PublicSiteClassificationCounts struct {
+	// Genre 形态维度的 active 分类数
+	Genre int64 `json:"genre"`
+
+	// Subject 题材维度的 active 分类数
+	Subject int64 `json:"subject"`
+
+	// Technique 技术维度的 active 分类数
+	Technique int64 `json:"technique"`
+}
+
+// PublicSiteDemoType defines model for PublicSiteDemoType.
+type PublicSiteDemoType struct {
+	// Code 作品类型的稳定代码（如 `web` / `zip` / `url`）
+	Code string `json:"code"`
+
+	// Count 该类型下的公开作品数
+	Count int64 `json:"count"`
+
+	// Name 类型的中文名
+	Name string `json:"name"`
+}
+
+// PublicSiteStats defines model for PublicSiteStats.
+type PublicSiteStats struct {
+	// AuthorTotal 有公开作品的账号数（去重）；访客作品不计
+	AuthorTotal int64 `json:"authorTotal"`
+
+	// ClassificationTotal active 分类项总数，等于三个维度之和
+	ClassificationTotal        int64                          `json:"classificationTotal"`
+	ClassificationsByDimension PublicSiteClassificationCounts `json:"classificationsByDimension"`
+
+	// CommunityContentTotal 社区内容数。当前没有可信来源，**固定返回 `null`**；不得用评论数、账号数
+	// 或作品数顶替。前端显示「—（暂无来源）」。
+	CommunityContentTotal *int64 `json:"communityContentTotal"`
+
+	// DemoTotal 公开作品总数（与作品库同一份公开性定义）
+	DemoTotal int64 `json:"demoTotal"`
+
+	// DemosByType 按作品类型分布；所有 active 类型都会出现，没有公开作品的类型计 0；仍有公开作品的非 active 类型也会保留
+	DemosByType []PublicSiteDemoType `json:"demosByType"`
+
+	// RecentDays 近期新增的窗口天数；当前固定 7
+	RecentDays PublicSiteStatsRecentDays `json:"recentDays"`
+
+	// RecentDemoTotal 近 `recentDays` 天内登记的公开作品数
+	RecentDemoTotal int64 `json:"recentDemoTotal"`
+}
+
+// PublicSiteStatsRecentDays 近期新增的窗口天数；当前固定 7
+type PublicSiteStatsRecentDays int
+
 // PublishRequest defines model for PublishRequest.
 type PublishRequest struct {
 	// Channel 必须是 channels 表里已登记且 status='active' 的码值
@@ -2583,6 +2646,42 @@ type SiteSettingItem struct {
 
 // SiteSettingValueType 参数值类型，与 `setting_keys.value_type` 一致
 type SiteSettingValueType string
+
+// SiteVisitDay defines model for SiteVisitDay.
+type SiteVisitDay struct {
+	// Count 该日的 PV
+	Count int64 `json:"count"`
+
+	// Day 自然日（数据库会话时区，部署默认 UTC），格式 `YYYY-MM-DD`
+	Day string `json:"day"`
+}
+
+// SiteVisitOnlineSources defines model for SiteVisitOnlineSources.
+type SiteVisitOnlineSources struct {
+	// Count 最近 `windowSeconds` 秒内有作品浏览记录的不同来源数
+	Count int64 `json:"count"`
+
+	// Note 口径说明；前端不得把它当成「全站在线人数」
+	Note string `json:"note"`
+
+	// WindowSeconds 统计窗口；当前固定 120 秒
+	WindowSeconds SiteVisitOnlineSourcesWindowSeconds `json:"windowSeconds"`
+}
+
+// SiteVisitOnlineSourcesWindowSeconds 统计窗口；当前固定 120 秒
+type SiteVisitOnlineSourcesWindowSeconds int
+
+// SiteVisitStats defines model for SiteVisitStats.
+type SiteVisitStats struct {
+	// Last7Days 近 7 天，按日期升序，缺失日期补 0
+	Last7Days     []SiteVisitDay         `json:"last7Days"`
+	OnlineSources SiteVisitOnlineSources `json:"onlineSources"`
+	Today         SiteVisitDay           `json:"today"`
+
+	// Total 累计 PV（不是 UV、不是人数）
+	Total     int64        `json:"total"`
+	Yesterday SiteVisitDay `json:"yesterday"`
+}
 
 // SubmissionResult defines model for SubmissionResult.
 type SubmissionResult struct {
