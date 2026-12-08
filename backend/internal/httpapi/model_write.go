@@ -396,6 +396,7 @@ var permissionAction = map[string]string{
 	permModelImport: "模型导入",
 	permModelCreate: "新建模型",
 	permModelGovern: "模型治理",
+	"audit.read":    "审计查看",
 }
 
 // requirePermission 是模型域写路径唯一的鉴权点：认人 → 查键 → 摊成 actor。

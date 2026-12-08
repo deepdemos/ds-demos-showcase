@@ -214,6 +214,122 @@
         "optional": false
       }
     },
+    "AuditActionOption": {
+      "description": {
+        "type": "string",
+        "optional": false
+      },
+      "isActive": {
+        "type": "bool",
+        "optional": false
+      },
+      "key": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "AuditEntityTypeOption": {
+      "description": {
+        "type": "string",
+        "optional": false
+      },
+      "isActive": {
+        "type": "bool",
+        "optional": false
+      },
+      "key": {
+        "type": "string",
+        "optional": false
+      },
+      "routeTemplate": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "AuditLogItem": {
+      "action": {
+        "type": "string",
+        "optional": false
+      },
+      "actorId": {
+        "type": "int64",
+        "optional": true
+      },
+      "actorName": {
+        "type": "string",
+        "optional": false
+      },
+      "actorRole": {
+        "type": "string",
+        "optional": false
+      },
+      "actorType": {
+        "type": "AuditLogItemActorType",
+        "optional": false
+      },
+      "after": {
+        "type": "map[string]interface{}",
+        "optional": true
+      },
+      "batchId": {
+        "type": "openapi_types.UUID",
+        "optional": true
+      },
+      "before": {
+        "type": "map[string]interface{}",
+        "optional": true
+      },
+      "createdAt": {
+        "type": "time.Time",
+        "optional": false
+      },
+      "entityId": {
+        "type": "int64",
+        "optional": false
+      },
+      "entityType": {
+        "type": "string",
+        "optional": false
+      },
+      "id": {
+        "type": "int64",
+        "optional": false
+      },
+      "reason": {
+        "type": "string",
+        "optional": false
+      },
+      "requestId": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "AuditLogList": {
+      "actions": {
+        "type": "[]AuditActionOption",
+        "optional": false
+      },
+      "entityTypes": {
+        "type": "[]AuditEntityTypeOption",
+        "optional": false
+      },
+      "items": {
+        "type": "[]AuditLogItem",
+        "optional": false
+      },
+      "page": {
+        "type": "int",
+        "optional": false
+      },
+      "pageSize": {
+        "type": "int",
+        "optional": false
+      },
+      "total": {
+        "type": "int",
+        "optional": false
+      }
+    },
     "BenchmarkDetail": {
       "attribution": {
         "type": "string",
@@ -2910,6 +3026,10 @@
       "approved",
       "rejected"
     ],
+    "AuditLogItemActorType": [
+      "system",
+      "user"
+    ],
     "BenchmarkDetailDisplayTier": [
       "cite",
       "link",
@@ -3245,6 +3365,11 @@
       "method": "ReviewAdminAppeal",
       "pathParams": 1,
       "params": null
+    },
+    "GET /api/v1/admin/audit": {
+      "method": "ListAdminAudit",
+      "pathParams": 0,
+      "params": "ListAdminAuditParams"
     },
     "POST /api/v1/admin/benchmarks/import": {
       "method": "ImportBenchmarks",

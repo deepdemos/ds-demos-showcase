@@ -10,8 +10,8 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
- * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
- * 共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好，
+ * 共 97 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -41,12 +41,14 @@ import type {
   AdminSettingsList,
   AppealDecision,
   AppealReviewResult,
+  AuditLogList,
   DemoChannelList,
   DemoChannelRequest,
   DemoChannelResult,
   Error,
   GetAdminInboxParams,
   ListAdminAppealsParams,
+  ListAdminAuditParams,
   ListAdminModelsParams,
   ListAdminProposalsParams,
   ListDemoReviewQueueParams,
@@ -80,6 +82,88 @@ import type {
   SuggestModelSlugParams,
   UpdateAdminSettingsRequest
 } from '../model';
+
+
+export type listAdminAuditResponse200 = {
+  data: AuditLogList
+  status: 200
+}
+
+export type listAdminAuditResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type listAdminAuditResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type listAdminAuditResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type listAdminAuditResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type listAdminAuditResponseSuccess = (listAdminAuditResponse200) & {
+  headers: Headers;
+};
+export type listAdminAuditResponseError = (listAdminAuditResponse400 | listAdminAuditResponse401 | listAdminAuditResponse403 | listAdminAuditResponse503) & {
+  headers: Headers;
+};
+
+export type listAdminAuditResponse = (listAdminAuditResponseSuccess | listAdminAuditResponseError)
+
+export const getListAdminAuditUrl = (params?: ListAdminAuditParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/admin/audit?${stringifiedParams}` : `/api/v1/admin/audit`
+}
+
+/**
+ * 分页读取 `audit_log`，按创建时间倒序（同一时刻按 id 倒序）。**只读端点**：
+ * 查询审计本身不写审计行（GOV-018）。
+ *
+ * 需要 `audit.read`，只有 `admin` 有；`moderator` 不读审计（`before` 快照可能含隐私字段）。
+ * 支持对象类型、对象 id、动作、操作者 id、批次 id、时间范围与 `reason` 关键词筛选。
+ * 页面上只渲染对象类型 / 对象 id / 动作 / reason 四个筛选项——人员与时间只作为列展示，
+ * 不提供人员下拉或时间范围控件（GOV-019）。
+ *
+ * `actions` / `entity_types` 随响应返回，前端下拉直接使用，不写死白名单（GOV-017）。
+ * `entity_types[].routeTemplate` 用于把审计行拼成后台深链；为 null 的类型（当前只有
+ * `report` 预留）不渲染链接。
+ * @summary 审计日志列表
+ */
+export const listAdminAudit = async (params?: ListAdminAuditParams, options?: RequestInit): Promise<listAdminAuditResponse> => {
+
+  const res = await fetch(getListAdminAuditUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAdminAuditResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listAdminAuditResponse
+}
 
 
 export type listAdminSettingsResponse200 = {

@@ -1599,6 +1599,29 @@
         }
       }
     ],
+    "GET /api/v1/admin/audit": [
+      {
+        "case": "未登录 401；普通用户与 moderator 均 403（audit.read 仅 admin）",
+        "test": {
+          "file": "backend/internal/httpapi/admin_audit_test.go",
+          "name": "TestIntegrationAdminAuditPermissionsFiltersAndReadOnly"
+        }
+      },
+      {
+        "case": "分页越界、entityId 非正、from 晚于 to 都返回 400，不冒充空列表",
+        "test": {
+          "file": "backend/internal/httpapi/admin_audit_test.go",
+          "name": "TestIntegrationAdminAuditPermissionsFiltersAndReadOnly"
+        }
+      },
+      {
+        "case": "数据库或身份服务未接线时返回 503",
+        "test": {
+          "file": "backend/internal/httpapi/admin_audit_test.go",
+          "name": "TestAdminAuditNotWiredReturns503"
+        }
+      }
+    ],
     "GET /api/v1/admin/settings": [
       {
         "case": "未登录访问返回 401，普通登录用户可 200 读取合并结果（SET-005）",

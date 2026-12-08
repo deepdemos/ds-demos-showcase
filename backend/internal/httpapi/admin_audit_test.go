@@ -1,0 +1,206 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
+)
+
+// 管理端审计列表（#429 / GOV-017 / GOV-018 / GOV-019）：
+//
+//  1. 未登录 401、普通用户与 moderator 403、admin 200；
+//  2. 对象类型 + 动作 + reason 关键词能筛到目标行；
+//  3. actions / entity_types 随响应返回，且 entity_types 带 routeTemplate；
+//  4. 查询本身不写审计行（GOV-018），连查十次零新增。
+
+func adminAuditRequest(t *testing.T, h *Handler, sid, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/audit"+query, nil)
+	if sid != "" {
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: sid})
+	}
+	rec := httptest.NewRecorder()
+	NewRouter(h, nil, nil).ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAdminAuditNotWiredReturns503(t *testing.T) {
+	h := New(nil, nil, nil, nil, nil)
+	rec := httptest.NewRecorder()
+	h.ListAdminAudit(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/audit", nil), api.ListAdminAuditParams{})
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("未接线状态码 = %d，想要 503", rec.Code)
+	}
+}
+
+func TestIntegrationAdminAuditPermissionsFiltersAndReadOnly(t *testing.T) {
+	h, idSvc, pool := newModelTestHandler(t)
+	ctx := context.Background()
+
+	admin, adminSID := registerVerified(t, pool, idSvc, identity.RegisterInput{
+		Email: "it-audit-admin@example.com", Password: "correct-horse-battery",
+		Username: "it-audit-admin", DisplayName: "审计管理员",
+	})
+	moderator, moderatorSID := registerVerified(t, pool, idSvc, identity.RegisterInput{
+		Email: "it-audit-mod@example.com", Password: "correct-horse-battery",
+		Username: "it-audit-mod", DisplayName: "审核员",
+	})
+	user, userSID := registerVerified(t, pool, idSvc, identity.RegisterInput{
+		Email: "it-audit-user@example.com", Password: "correct-horse-battery",
+		Username: "it-audit-user", DisplayName: "普通用户",
+	})
+	for _, account := range []identity.Account{admin, moderator, user} {
+		account := account
+		t.Cleanup(func() { cleanupAuthor(t, pool, account.Sub) })
+	}
+	for sub, role := range map[string]string{admin.Sub: "admin", moderator.Sub: "moderator"} {
+		if _, err := pool.Exec(ctx, `UPDATE accounts SET role=$1 WHERE sub=$2`, role, sub); err != nil {
+			t.Fatalf("设置角色 %s 失败: %v", role, err)
+		}
+	}
+
+	reason := fmt.Sprintf("审计筛选-%d", 4290001)
+	requestID := "it-admin-audit-429"
+	entityID := int64(987654321)
+	batchID := "11111111-1111-4111-8111-111111111111"
+	var demoAuditID int64
+	if err := pool.QueryRow(ctx, `
+INSERT INTO audit_log
+  (actor_type, actor_id, actor_role, action, entity_type, entity_id,
+   before, after, reason, batch_id, request_id)
+VALUES ('user', $1, 'admin', 'status_set', 'demo', $2,
+        '{"lifecycle_state":"pending"}'::jsonb, '{"lifecycle_state":"published"}'::jsonb,
+        $3, $4, $5)
+RETURNING id`, admin.ID, entityID, reason, batchID, requestID,
+	).Scan(&demoAuditID); err != nil {
+		t.Fatalf("插入作品审计失败: %v", err)
+	}
+	var proposalAuditID int64
+	if err := pool.QueryRow(ctx, `
+INSERT INTO audit_log
+  (actor_type, actor_role, action, entity_type, entity_id, before, after, reason, request_id)
+VALUES ('system', 'system', 'create', 'proposal', $1, NULL, '{"status":"pending"}'::jsonb,
+        $2, $3)
+RETURNING id`, entityID+1, reason+"-系统", requestID,
+	).Scan(&proposalAuditID); err != nil {
+		t.Fatalf("插入系统审计失败: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_log WHERE request_id=$1`, requestID)
+	})
+
+	// 未登录 401；普通用户与 moderator 403；admin 200。
+	if rec := adminAuditRequest(t, h, "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("未登录 = %d，想要 401（body=%s）", rec.Code, rec.Body.String())
+	}
+	if rec := adminAuditRequest(t, h, userSID, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("普通用户 = %d，想要 403（body=%s）", rec.Code, rec.Body.String())
+	}
+	if rec := adminAuditRequest(t, h, moderatorSID, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("moderator = %d，想要 403（body=%s）", rec.Code, rec.Body.String())
+	}
+
+	// 对象类型 + 动作 + reason 关键词：只应筛到作品那条；同一批的 proposal 行被 reason 排除。
+	query := "?entityType=demo&action=status_set&reason=" + url.QueryEscape(reason)
+	rec := adminAuditRequest(t, h, adminSID, query)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin 列表 = %d（body=%s）", rec.Code, rec.Body.String())
+	}
+	var list api.AuditLogList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("列表不是合法 JSON: %v", err)
+	}
+	if len(list.Items) != 1 || list.Items[0].Id != demoAuditID {
+		t.Fatalf("筛选结果 = %+v，想要只有审计行 %d", list.Items, demoAuditID)
+	}
+	item := list.Items[0]
+	if item.ActorId == nil || *item.ActorId != admin.ID || item.ActorName != "审计管理员" {
+		t.Fatalf("操作者字段 = %+v，想要 accounts.id=%d / 审计管理员", item, admin.ID)
+	}
+	if item.BatchId == nil || item.BatchId.String() != batchID {
+		t.Fatalf("batchId = %v，想要 %s", item.BatchId, batchID)
+	}
+	if item.Before == nil || (*item.Before)["lifecycle_state"] != "pending" {
+		t.Fatalf("before 快照 = %+v，想要 pending", item.Before)
+	}
+	if item.After == nil || (*item.After)["lifecycle_state"] != "published" {
+		t.Fatalf("after 快照 = %+v，想要 published", item.After)
+	}
+
+	// 目录随响应返回：下拉不写死。entity_types 带 routeTemplate，proposal 可拼深链。
+	var hasStatusSet, hasProposal bool
+	for _, action := range list.Actions {
+		if action.Key == "status_set" && action.Description != "" && action.IsActive {
+			hasStatusSet = true
+		}
+	}
+	for _, entity := range list.EntityTypes {
+		if entity.Key == "proposal" && entity.RouteTemplate != nil &&
+			*entity.RouteTemplate == "/admin/proposals/{id}" {
+			hasProposal = true
+		}
+	}
+	if !hasStatusSet || !hasProposal {
+		t.Fatalf("目录不完整：actions=%+v entityTypes=%+v", list.Actions, list.EntityTypes)
+	}
+
+	// entityId 是独立筛选：命中的是系统行，证明对象 id 过滤生效。
+	rec = adminAuditRequest(t, h, adminSID, fmt.Sprintf("?entityId=%d", entityID+1))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("entityId 列表 = %d（body=%s）", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("entityId 列表不是合法 JSON: %v", err)
+	}
+	if len(list.Items) != 1 || list.Items[0].Id != proposalAuditID || list.Items[0].ActorType != api.AuditLogItemActorTypeSystem {
+		t.Fatalf("entityId 筛选结果 = %+v，想要系统审计行 %d", list.Items, proposalAuditID)
+	}
+	if list.Items[0].ActorId != nil || list.Items[0].ActorName != "" {
+		t.Fatalf("系统行操作者 = %+v，想要 actorId=null / 空名", list.Items[0])
+	}
+
+	// 分页：pageSize=1 时 total 仍是全部命中数。
+	rec = adminAuditRequest(t, h, adminSID, "?reason="+url.QueryEscape(reason)+"&pageSize=1&page=1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("分页列表 = %d（body=%s）", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("分页列表不是合法 JSON: %v", err)
+	}
+	if len(list.Items) != 1 || list.Total < 2 || list.Page != 1 || list.PageSize != 1 {
+		t.Fatalf("分页结果 = items=%d total=%d page=%d pageSize=%d", len(list.Items), list.Total, list.Page, list.PageSize)
+	}
+
+	// 非法参数：page=0、entityId=0、from > to 都是 400，不冒充空列表。
+	for _, bad := range []string{"?page=0", "?entityId=0", "?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z"} {
+		if rec := adminAuditRequest(t, h, adminSID, bad); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s = %d，想要 400（body=%s）", bad, rec.Code, rec.Body.String())
+		}
+	}
+
+	// GOV-018：连查十次，审计行数零新增。
+	var before int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log`).Scan(&before); err != nil {
+		t.Fatalf("数审计行失败: %v", err)
+	}
+	for i := 0; i < 10; i++ {
+		if rec := adminAuditRequest(t, h, adminSID, "?pageSize=10"); rec.Code != http.StatusOK {
+			t.Fatalf("第 %d 次查询 = %d（body=%s）", i+1, rec.Code, rec.Body.String())
+		}
+	}
+	var after int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log`).Scan(&after); err != nil {
+		t.Fatalf("数审计行失败: %v", err)
+	}
+	if after != before {
+		t.Fatalf("查询审计写入了新行：before=%d after=%d", before, after)
+	}
+
+}
