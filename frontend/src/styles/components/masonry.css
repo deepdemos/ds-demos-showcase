@@ -31,9 +31,9 @@
   justify-content: center;
   font-family: var(--font-heading);
   font-weight: 900;
-  font-size: 56px;
-  color: var(--ink); /* 封面占位=大面积，wash 底配暖白字（t16 P1-fix-2） */
-  text-shadow: 3px 3px 0 var(--ink);
+  font-size: var(--fs-32);
+  color: var(--ink-soft);
+  background: var(--paper-deep);
 }
 .demo-card-body {
   padding: var(--sp-14) var(--sp-16) var(--sp-16);

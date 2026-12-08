@@ -12,6 +12,7 @@
 import { computed } from 'vue'
 import type { DemoSummary } from '../api/types'
 import type { TaskGroup } from '../utils/demoList'
+import { hasRealCover } from '../utils/coverUrl'
 import { t } from '../i18n'
 import CoverImg from './CoverImg.vue'
 import DemoCard from './DemoCard.vue'
@@ -93,7 +94,7 @@ const countLabel = computed(() =>
     >
       <span class="dgs-cover">
         <CoverImg
-          v-if="rep.cover_url"
+          v-if="hasRealCover(rep.cover_url)"
           :src="rep.cover_url"
           tier="card"
           sizes="(max-width:720px) 45vw, 320px"
@@ -168,9 +169,8 @@ const countLabel = computed(() =>
   font-family: var(--font-heading);
   font-weight: 900;
   font-size: var(--fs-32);
-  color: var(--ink);
-  text-shadow: 3px 3px 0 var(--ink);
-  background: var(--wash-mint);
+  color: var(--ink-soft);
+  background: var(--paper-deep);
 }
 
 .dgs-body {

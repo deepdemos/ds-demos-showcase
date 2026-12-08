@@ -528,8 +528,19 @@ def list_demos(
         total = query.count()
         items = query.offset((page - 1) * page_size).limit(page_size).all()
     else:
-        # 次级键 id 兜底：同一秒发布的 demo 也有确定顺序，避免刷新/翻页抖动
-        query = query.order_by(Demo.created_at.desc(), Demo.id.desc())
+        # 默认「最新」：有真实封面的作品优先（#678）。无封面作品落库时写的是
+        # `/media/covers/default.svg`，它是占位图不是封面；空串/空白同理。
+        # 封面有无只影响这一分支，popular / random / prompt 等显式排序保持原口径。
+        query = query.order_by(
+            (
+                Demo.cover_url.isnot(None)
+                & (func.trim(Demo.cover_url) != "")
+                & (Demo.cover_url != storage.DEFAULT_COVER_URL)
+            ).desc(),
+            # 次级键 id 兜底：同一秒发布的 demo 也有确定顺序，避免刷新/翻页抖动
+            Demo.created_at.desc(),
+            Demo.id.desc(),
+        )
         total = query.count()
         items = query.offset((page - 1) * page_size).limit(page_size).all()
 
@@ -971,7 +982,7 @@ async def _create_demo_record(
 
         )
     else:
-        demo.cover_url = "/media/covers/default.svg"
+        demo.cover_url = storage.DEFAULT_COVER_URL
         demo.cover_thumb_url = ""  # SVG 无法栅格化 → 列表页不渲染图片（不留空洞）
 
     db.add(demo)

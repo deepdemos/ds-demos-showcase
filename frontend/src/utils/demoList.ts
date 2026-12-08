@@ -1,3 +1,5 @@
+import { hasRealCover } from './coverUrl'
+
 /**
  * 作品库列表的两个纯逻辑件（零 DOM，可单测）：
  *
@@ -116,6 +118,7 @@ export type ListUnit<T extends GroupableDemo> =
 
 /** 单元排序要用的作品字段（DemoSummary 的兼容子集） */
 export interface GroupSortableDemo extends GroupableDemo {
+  cover_url?: string | null
   created_at?: string
   updated_at?: string
   view_count?: number
@@ -141,7 +144,8 @@ function timeOf(d: GroupSortableDemo): number {
 export function demoScalar(d: GroupSortableDemo, mode: UnitSortMode): SortTuple {
   switch (mode) {
     case 'newest':
-      return [timeOf(d), 0]
+      // #678：有真实封面的排前面；同为有图/无图时再按最近更新。
+      return [hasRealCover(d.cover_url) ? 1 : 0, timeOf(d)]
     case 'popular':
       return [d.view_count ?? 0, 0]
     case 'rating':

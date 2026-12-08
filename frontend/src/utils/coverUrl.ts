@@ -13,6 +13,14 @@
 export type CoverTier = 'thumb' | 'card' | 'full'
 
 const PREFIX = '/media/covers/'
+/** 站内默认占位图：无封面作品落库时写的就是它（不是真实封面）。 */
+export const DEFAULT_COVER_URL = `${PREFIX}default.svg`
+
+/** 是否有真实封面：空值、空白与站内 default.svg 都算「无图」。 */
+export function hasRealCover(url: string | null | undefined): boolean {
+  const raw = (url || '').trim()
+  return raw !== '' && raw !== DEFAULT_COVER_URL
+}
 /** 档位 → [文件名后缀, 最长边像素]。像素值必须与后端 storage.COVER_TIERS 一致。 */
 export const COVER_TIER_SPEC: Record<'thumb' | 'card', readonly [string, number]> = {
   thumb: ['-thumb', 200],
