@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { audit, danglingReferences } from './weekly-audit.mjs';
+import { GATES, audit, danglingReferences } from './weekly-audit.mjs';
 
 /**
  * 每周自查的自测。
@@ -96,4 +96,15 @@ test('门禁红时 audit 把它记进 failed（自查要能发现门禁自己坏
 
 test('真实仓库当前没有失效引用', () => {
   assert.deepEqual(danglingReferences(), []);
+});
+
+test('check-variants 已登记在 weekly-audit 门禁清单里', () => {
+  assert.ok(GATES.includes('scripts/check-variants.mjs'));
+  const f = docFile(['## 1. 一条松点', '', '没有引用。', ''].join('\n'));
+  try {
+    const result = audit({ runGateFn: (script) => ({ script, ok: true, output: '' }), docPath: f.path });
+    assert.ok(result.gates.some((g) => g.script === 'scripts/check-variants.mjs'));
+  } finally {
+    f.cleanup();
+  }
 });

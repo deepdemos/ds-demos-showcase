@@ -23,7 +23,9 @@
     "check:layering": "node scripts/check-layering.mjs",
     "check:single-source": "node scripts/check-single-source.mjs",
     "seal:single-source": "node scripts/check-single-source.mjs --update",
-    "check:negative-cases": "node scripts/check-negative-cases.mjs"
+    "check:negative-cases": "node scripts/check-negative-cases.mjs",
+    "gen:variants": "node scripts/generate-variant-source.mjs",
+    "check:variants": "node scripts/check-variants.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.14"

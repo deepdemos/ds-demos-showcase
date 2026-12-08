@@ -32,7 +32,7 @@ const LOOSE_DOC = join(ROOT, 'docs', '已知松点.md');
 const BASELINE = join(ROOT, 'scripts', 'single-source.baseline.json');
 
 /** 每周自查跑的门禁：都是静态的、几秒内能跑完的。 */
-const GATES = [
+export const GATES = [
   'scripts/check-single-source.mjs',
   'scripts/check-negative-cases.mjs',
   'scripts/check-api-compat.mjs',
@@ -41,6 +41,7 @@ const GATES = [
   'scripts/check-objects.mjs',
   'scripts/check-migrations.mjs',
   'scripts/check-layering.mjs',
+  'scripts/check-variants.mjs',
 ];
 
 /** 这些扩展名出现在反引号里时，被当成「仓库内路径」来验证是否存在。 */
