@@ -233,6 +233,52 @@ func TestIntegrationVisitStatsFillsTodayRow(t *testing.T) {
 	}
 }
 
+// 不可计数的路径不能包 writer：/download 与 /preview 依赖底层 writer 的
+// ReaderFrom 走 sendfile；包一层会让大文件退回用户态缓冲拷贝。
+func TestWithVisitStatsLeavesNonCountedWritersUntouched(t *testing.T) {
+	var got http.ResponseWriter
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = w
+		if r.URL.Path == "/api/v1/demos" {
+			w.WriteHeader(http.StatusInternalServerError) // 避免测试真的去写统计库
+		}
+	})
+	wrapped := WithVisitStats(inner, store.New(nil))
+
+	cases := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{name: "下载", method: http.MethodGet, path: "/download/example"},
+		{name: "预览", method: http.MethodGet, path: "/preview/example/index.html"},
+		{name: "健康检查", method: http.MethodGet, path: "/healthz"},
+		{name: "非 GET", method: http.MethodPost, path: "/api/v1/demos"},
+		{name: "统计端点自身", method: http.MethodGet, path: "/api/v1/stats/visits"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			outer := &markerWriter{ResponseWriter: httptest.NewRecorder()}
+			wrapped.ServeHTTP(outer, httptest.NewRequest(tc.method, tc.path, nil))
+			if got != outer {
+				t.Fatalf("%s %s 被 statusRecorder 包住了，底层 writer 能力会丢失", tc.method, tc.path)
+			}
+		})
+	}
+
+	t.Run("可计数端点仍需包装", func(t *testing.T) {
+		outer := &markerWriter{ResponseWriter: httptest.NewRecorder()}
+		wrapped.ServeHTTP(outer, httptest.NewRequest(http.MethodGet, "/api/v1/demos", nil))
+		if got == outer {
+			t.Fatal("可计数的 GET /api/v1/demos 没有包 statusRecorder，拿不到状态码")
+		}
+	})
+}
+
+type markerWriter struct {
+	http.ResponseWriter
+}
+
 // stub 的统计端点实现放在这里，而不是 router_test.go：后者已接近 500 行门禁，
 // 新端点每加一个就会继续把那两个文件往硬线推。
 func (s *stub) GetPublicStats(_ http.ResponseWriter, _ *http.Request) {

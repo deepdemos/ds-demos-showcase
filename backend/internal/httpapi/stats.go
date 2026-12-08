@@ -186,18 +186,22 @@ func WithVisitStats(next http.Handler, queries *store.Queries) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 不可计数的请求不要包 writer：/download 与 /preview 靠底层 *http.response
+		// 的 ReaderFrom 走 sendfile，包一层会退回用户态 32KiB 拷贝。
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/") || strings.HasPrefix(r.URL.Path, "/api/v1/stats/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
 		if rec.status == 0 {
 			// 处理器什么都没写也是 200；不把零值当失败。
 			rec.status = http.StatusOK
-		}
-
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			return
-		}
-		if !strings.HasPrefix(r.URL.Path, "/api/v1/") || strings.HasPrefix(r.URL.Path, "/api/v1/stats/") {
-			return
 		}
 		if rec.status < http.StatusOK || rec.status >= http.StatusMultipleChoices {
 			return
