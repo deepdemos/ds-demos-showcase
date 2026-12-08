@@ -62,6 +62,15 @@ type Config struct {
 	// 默认 log（只记不拦）——先在真实流量上观察一轮，再切 enforce。
 	// 取值的解析在 httpapi.ParseCSRFMode，那里会对拼错的值报错而不是静默降级。
 	CSRFMode string
+	// VariantCookieSecure 控制变种切换端点写 Cookie 是否启用生产模式：
+	// 空串 / "1" / "true" 使用 `__Host-dd_variant` + `Secure: true`（默认，安全优先）；
+	// "0" / "false" 用于本地 HTTP 开发，使用无前缀 `dd_variant` + `Secure: false`。
+	// 取值校验在 httpapi.ParseVariantCookieSecure，拼错值会启动失败以免误把生产降级。
+	VariantCookieSecure string
+	// FrontendDefaultVariant 是 `/_frontend/default` 稳定别名直达 Go 时的目标变种 id 覆盖值。
+	// 留空时优先读仓库根 `frontends.json` 的 `default` 字段，未提供则退回 `classic`；
+	// 不得设为保留字 `default`（由 httpapi.ParseFrontendDefaultVariant 校验）。
+	FrontendDefaultVariant string
 }
 
 // Load 从环境变量读取配置。
@@ -73,16 +82,18 @@ func Load() Config {
 
 		VerificationSecret: os.Getenv("VERIFICATION_SECRET"),
 
-		SMTPHost:            os.Getenv("SMTP_HOST"),
-		SMTPPort:            os.Getenv("SMTP_PORT"),
-		SMTPUser:            os.Getenv("SMTP_USER"),
-		SMTPPass:            os.Getenv("SMTP_PASS"),
-		SMTPFrom:            os.Getenv("SMTP_FROM"),
-		MailLogCodes:        os.Getenv("MAIL_LOG_CODES") == "1",
-		StorageRoot:         getenv("STORAGE_ROOT", "./var/storage"),
-		ModelCatalogURL:     os.Getenv("MODEL_CATALOG_URL"),
-		CSRFMode:            getenv("CSRF_MODE", "log"),
-		UploadMaxPackageMiB: intenv("UPLOAD_MAX_PACKAGE_MIB", 200),
+		SMTPHost:               os.Getenv("SMTP_HOST"),
+		SMTPPort:               os.Getenv("SMTP_PORT"),
+		SMTPUser:               os.Getenv("SMTP_USER"),
+		SMTPPass:               os.Getenv("SMTP_PASS"),
+		SMTPFrom:               os.Getenv("SMTP_FROM"),
+		MailLogCodes:           os.Getenv("MAIL_LOG_CODES") == "1",
+		StorageRoot:            getenv("STORAGE_ROOT", "./var/storage"),
+		ModelCatalogURL:        os.Getenv("MODEL_CATALOG_URL"),
+		CSRFMode:               getenv("CSRF_MODE", "log"),
+		VariantCookieSecure:    os.Getenv("VARIANT_COOKIE_SECURE"),
+		FrontendDefaultVariant: os.Getenv("FRONTEND_DEFAULT_VARIANT"),
+		UploadMaxPackageMiB:    intenv("UPLOAD_MAX_PACKAGE_MIB", 200),
 	}
 }
 

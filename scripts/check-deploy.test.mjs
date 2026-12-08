@@ -21,6 +21,8 @@ server {
     location = /healthz { proxy_pass http://deepdemos_api; }
     location /preview/ { proxy_pass http://deepdemos_api; }
     location /download/ { proxy_pass http://deepdemos_api; }
+    location /_frontend/ { proxy_pass http://deepdemos_api; }
+    absolute_redirect off;
     location / { try_files $uri $uri/ /index.html; }
 }
 `;
@@ -130,6 +132,24 @@ test('少了 /api/ 反代段 → 红，并点出是哪个前缀', () => {
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('/api/')),
+    r.problems.join('; '),
+  );
+});
+
+test('少了 /_frontend/ 反代段 → 红，并点出是哪个前缀', () => {
+  const r = run({ nginx: goodNginx.replace('location /_frontend/ { proxy_pass http://deepdemos_api; }', '') });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('/_frontend/')),
+    r.problems.join('; '),
+  );
+});
+
+test('少了 absolute_redirect off → 红（302 可能泄露内部端口）', () => {
+  const r = run({ nginx: goodNginx.replace('absolute_redirect off;', '') });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('absolute_redirect')),
     r.problems.join('; '),
   );
 });

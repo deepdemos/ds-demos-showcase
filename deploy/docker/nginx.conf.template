@@ -15,6 +15,8 @@ upstream deepdemos_api {
 server {
     listen 80;
     server_name _;
+    # 302/308 保持相对 Location，避免把容器内部端口泄露给浏览器（docs/前端变种设计.md §2）
+    absolute_redirect off;
 
     # 上传上限：契约允许 200 MiB 的压缩包，留一点余量给 multipart 头
     client_max_body_size 220m;
@@ -74,6 +76,17 @@ server {
         proxy_set_header If-Range $http_if_range;
         proxy_request_buffering off;
         proxy_read_timeout 300s;
+    }
+
+    location /_frontend/ {
+        proxy_pass http://deepdemos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
     }
 
     location /assets/ {

@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"log/slog"
 	"net/http"
@@ -99,6 +101,18 @@ func main() {
 		os.Exit(1)
 	}
 
+	variantCookieSecure, err := httpapi.ParseVariantCookieSecure(cfg.VariantCookieSecure)
+	if err != nil {
+		logger.Error("VARIANT_COOKIE_SECURE 不合法", "err", err)
+		os.Exit(1)
+	}
+
+	defaultVariant, err := resolveDefaultFrontendVariant(cfg.FrontendDefaultVariant)
+	if err != nil {
+		logger.Error("默认前端变种配置不合法", "err", err)
+		os.Exit(1)
+	}
+
 	router := httpapi.NewRouter(
 		httpapi.New(pinger, queries, identitySvc, mail, demoSvc).WithPool(dbPool).WithModels(modelSvc),
 		httpapi.NewPreview(queries, files, identitySvc),
@@ -108,9 +122,18 @@ func main() {
 		logger.Info("跨站检查处于观察期（只记不拦）", "mode", string(csrfMode))
 	}
 
+	handler := httpapi.WithFrontendSwitchOptions(
+		httpapi.WithCSRF(router, csrfMode, logger),
+		httpapi.FrontendSwitchOptions{
+			Secure:         variantCookieSecure,
+			DefaultVariant: defaultVariant,
+			Logger:         logger,
+		},
+	)
+
 	server := &http.Server{
 		Addr:    cfg.Addr(),
-		Handler: httpapi.WithCSRF(router, csrfMode, logger),
+		Handler: handler,
 		// 头部读完就该有下文：慢读客户端拿着半截请求不吃不喝，
 		// 一个连接就是一个 goroutine 加一个文件句柄。
 		ReadHeaderTimeout: 5 * time.Second,
@@ -233,4 +256,30 @@ func catalogTick(svc *model.Service, log *slog.Logger) {
 		// 失败已经写进 model_source_sync 了，这里只留一条日志便于排查。
 		log.Warn("定时同步模型目录失败", "err", err)
 	}
+}
+
+// resolveDefaultFrontendVariant 解析 `/_frontend/default` 别名在 Go 侧回退时的目标变种 id：
+// 显式环境变量优先，其次读取仓库根 `frontends.json` 的 `default` 字段（#687 角色唯一出处），
+// 尚未落盘该文件时退回 `classic`。
+func resolveDefaultFrontendVariant(envOverride string) (string, error) {
+	if envOverride != "" {
+		return httpapi.ParseFrontendDefaultVariant(envOverride)
+	}
+	for _, candidate := range []string{"frontends.json", "../frontends.json"} {
+		data, err := os.ReadFile(candidate)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("读取 %s 失败: %w", candidate, err)
+		}
+		var roles struct {
+			Default string `json:"default"`
+		}
+		if err := json.Unmarshal(data, &roles); err != nil {
+			return "", fmt.Errorf("解析 %s 失败: %w", candidate, err)
+		}
+		return httpapi.ParseFrontendDefaultVariant(roles.Default)
+	}
+	return httpapi.ParseFrontendDefaultVariant("")
 }
