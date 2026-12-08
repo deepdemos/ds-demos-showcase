@@ -129,6 +129,60 @@ describe('buildUnits：组=堆叠卡，占一个格子', () => {
     expect(buildUnits(items, { sort: 'newest' }).map((u) => u.key)).toEqual(['g:11', 'd:c'])
   })
 
+  it('最新：有真实封面的单元优先，其次才是更新时间（#678）', () => {
+    const items = [
+      s('no-new', undefined, {
+        cover_url: '/media/covers/default.svg',
+        updated_at: '2026-09-01T00:00:00Z',
+      }),
+      s('cover-old', undefined, {
+        cover_url: '/media/covers/a-card.webp',
+        updated_at: '2026-01-01T00:00:00Z',
+      }),
+      s('cover-new', undefined, {
+        cover_url: '/media/covers/b-card.webp',
+        updated_at: '2026-08-01T00:00:00Z',
+      }),
+      s('empty-new', undefined, { cover_url: '', updated_at: '2026-10-01T00:00:00Z' }),
+    ]
+    expect(buildUnits(items, { sort: 'newest' }).map((u) => u.key)).toEqual([
+      'd:cover-new',
+      'd:cover-old',
+      'd:empty-new',
+      'd:no-new',
+    ])
+  })
+
+  it('封面优先只作用于 newest；popular 仍按浏览数（不误伤显式排序）', () => {
+    const items = [
+      s('cover', undefined, { cover_url: '/media/covers/a-card.webp', view_count: 1 }),
+      s('no-cover', undefined, { cover_url: '/media/covers/default.svg', view_count: 999 }),
+    ]
+    expect(buildUnits(items, { sort: 'popular' }).map((u) => u.key)).toEqual(['d:no-cover', 'd:cover'])
+  })
+
+  it('组内有真实封面时整组优先，且代表件选有图的一件', () => {
+    const items = [
+      s('g-new-no', [T1], {
+        cover_url: '/media/covers/default.svg',
+        updated_at: '2026-09-01T00:00:00Z',
+      }),
+      s('g-old-cover', [T1], {
+        cover_url: '/media/covers/g-card.webp',
+        updated_at: '2026-01-01T00:00:00Z',
+      }),
+      s('single-new-no', undefined, {
+        cover_url: '/media/covers/default.svg',
+        updated_at: '2026-10-01T00:00:00Z',
+      }),
+    ]
+    const units = buildUnits(items, { sort: 'newest' })
+    expect(units.map((u) => u.key)).toEqual(['g:11', 'd:single-new-no'])
+    const g = units[0]
+    if (g.kind !== 'group') throw new Error('这里应当是一个组单元')
+    expect(g.rep.slug).toBe('g-old-cover')
+  })
+
   it('最热：组的热度口径 = 组内浏览最多的那一件', () => {
     const items = [
       s('a', [T1], { view_count: 3 }),

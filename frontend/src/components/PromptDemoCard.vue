@@ -4,6 +4,7 @@ import { useUiStore } from '../stores/ui'
 import type { DemoSummary } from '../api/types'
 import { t } from '../i18n'
 import CoverImg from '../components/CoverImg.vue'
+import { hasRealCover } from '../utils/coverUrl'
 
 const props = defineProps<{ demo: DemoSummary }>()
 const ui = useUiStore()
@@ -47,8 +48,8 @@ async function copyPrompt() {
     <RouterLink :to="`/demo/${demo.slug}`" class="prompt-body">
       <h3 class="prompt-title">{{ demo.title }}</h3>
       <div class="prompt-cover">
-        <CoverImg v-if="demo.cover_url" :src="demo.cover_url" tier="card" sizes="(max-width:720px) 100vw, 260px" :alt="demo.title" />
-        <div v-else class="cover-fallback" style="background: var(--wash-mint, #4ecdc4)">{{ initial }}</div>
+        <CoverImg v-if="hasRealCover(demo.cover_url)" :src="demo.cover_url" tier="card" sizes="(max-width:720px) 100vw, 260px" :alt="demo.title" />
+        <div v-else class="cover-fallback">{{ initial }}</div>
       </div>
     </RouterLink>
   </div>

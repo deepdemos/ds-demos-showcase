@@ -5,10 +5,11 @@ import { tagLabel } from '../utils/funMode'
 import { keyLabel, t } from '../i18n'
 import ModelChips from './ModelChips.vue'
 import CoverImg from '../components/CoverImg.vue'
+import { hasRealCover } from '../utils/coverUrl'
 
 const props = defineProps<{ demo: DemoSummary }>()
 
-const cover = computed(() => props.demo.cover_url)
+const cover = computed(() => (hasRealCover(props.demo.cover_url) ? props.demo.cover_url : ''))
 /** 按码点取首字：title[0] 遇到 emoji 开头只拿到半个代理对，渲染成 □ */
 const initial = computed(() => Array.from(props.demo.title)[0] ?? '')
 // 封面加载失败（文件缺失/迁移中）时退回色块首字，不留白框 —— 截图里看到过一片空白卡片
@@ -40,7 +41,7 @@ function label(tag: { key: string; value: string }) {
   <RouterLink :to="`/demo/${demo.slug}`" class="card card-hover demo-card animate-in b-lift">
     <div class="demo-cover">
       <CoverImg v-if="cover && !coverBroken" :src="cover" tier="card" sizes="(max-width:720px) 50vw, 320px" :alt="demo.title" @error="onCoverError" />
-      <div v-else class="cover-fallback" style="background: var(--wash-mint, #4ecdc4)">{{ initial }}</div>
+      <div v-else class="cover-fallback">{{ initial }}</div>
     </div>
     <div class="demo-card-body">
       <h3 class="demo-title">{{ demo.title }}</h3>

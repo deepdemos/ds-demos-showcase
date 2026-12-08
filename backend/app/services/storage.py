@@ -314,6 +314,9 @@ def compress_cover(data: bytes) -> tuple[bytes, str]:
 
 
 COVER_URL_PREFIX = "/media/covers/"
+# 站内默认占位图（无封面作品落库时写的就是它）。它不是真实封面：
+# 列表排序要把这类作品排到有图作品之后，前端也不该把它当封面渲染。
+DEFAULT_COVER_URL = COVER_URL_PREFIX + "default.svg"
 COVER_THUMB_SUFFIX = "-thumb"
 COVER_CARD_SUFFIX = "-card"
 # 尺寸阶梯（按**实测显示尺寸**定的，别随手加档）：
