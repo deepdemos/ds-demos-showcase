@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { PromptListItem } from '../api/types'
 import { api } from '../api'
 import { t } from '../i18n'
 import CopyButton from './CopyButton.vue'
+import { stripMarkdownLite } from '../utils/promptText'
 
-defineProps<{ prompt: PromptListItem }>()
+const props = defineProps<{ prompt: PromptListItem }>()
+
+// 仅清洗展示摘要；复制按钮仍按 id 拉详情接口的原始 content。
+const displayExcerpt = computed(() => stripMarkdownLite(props.prompt.content_excerpt))
 
 // 复制时才拉全文：列表项只带 480 字摘要（按需加载契约），点击复制按需取详情。
 // 缓存 Promise：已取正文复用、在途请求共享（连点只发一次）；失败不缓存，按钮可重试。
@@ -37,7 +42,7 @@ function copyText(id: number) {
       <CopyButton :text="() => copyText(prompt.id)" :label="t('prompts.copy', '复制提示词')" />
     </header>
     <!-- 摘要已由接口截断（≤480 字），截断时补省略号；不再本地 slice -->
-    <p class="pl-card-content">{{ prompt.content_excerpt }}{{ prompt.content_truncated ? '…' : '' }}</p>
+    <p class="pl-card-content">{{ displayExcerpt }}{{ prompt.content_truncated ? '…' : '' }}</p>
     <footer class="pl-card-foot">
       <div class="pl-card-counts">
         <span v-if="prompt.demos_total">{{ t('prompts.resultCount', '{n} 件作品', { n: prompt.demos_total }) }}</span>
