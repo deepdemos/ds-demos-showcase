@@ -1696,6 +1696,22 @@
           "name": "TestIntegrationDownload"
         }
       }
+    ],
+    "GET /_frontend/{id}": [
+      {
+        "case": "缺失或跨站/绕过型的 next 参数（如 //evil.com、/\\evil.com、/\\t/evil.com、https://evil.com）一律回落到 /，绝不开放重定向",
+        "test": {
+          "file": "backend/internal/httpapi/frontend_switch_test.go",
+          "name": "TestFrontendSwitchRejectsUnsafeNext"
+        }
+      },
+      {
+        "case": "非 GET/HEAD 请求（如 POST /_frontend/ghost）回 405 且不写 cookie",
+        "test": {
+          "file": "backend/internal/httpapi/frontend_switch_test.go",
+          "name": "TestFrontendSwitchRejectsNonGetMethod"
+        }
+      }
     ]
   }
 }

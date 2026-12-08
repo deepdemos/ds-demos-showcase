@@ -22,6 +22,7 @@ export default defineConfig({
       '/api': backendURL,
       '/preview': backendURL,
       '/download': backendURL,
+      '/_frontend': backendURL,
     },
   },
   test: {
