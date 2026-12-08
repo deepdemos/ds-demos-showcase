@@ -97,6 +97,12 @@ describe('布局令牌', () => {
     expect(read('src/styles/tokens/primitives.css')).toContain('--tabbar-h-safe')
   })
 
+  it('分面面板使用独立表面色，不与作品卡片同色', () => {
+    const demos = readNoComments('src/views/DemosView.vue')
+    expect(demos).toMatch(/\.facet-panel\s*\{[^}]*background:\s*var\(--paper-deep\b/s)
+    expect(demos).not.toMatch(/\.facet-panel\s*\{[^}]*background:\s*var\(--paper[,)]/s)
+  })
+
   it('页内贴底条与底栏不叠放（P1 底栏契约）', () => {
     // 作品详情不挂全站底栏：路由 meta.hideTabBar → App 不渲染底栏、壳层不让位；
     // 动作条因此贴底并自垫安全区（两条叠放曾占掉 844 高手机屏约 130px）

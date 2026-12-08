@@ -7,7 +7,7 @@ import { useLoadGeneration } from '../composables/useLoadGeneration'
 import type { DemoSummary, TagKeyInfo } from '../api/types'
 import { tagLabel } from '../utils/funMode'
 import { guessVendor } from '../utils/tagGroups'
-import { chipLabel, intBounds, intBoundsOf, quickPresets, vendorDot } from '../utils/demoFacets'
+import { chipLabel, defaultFacetOpen, intBounds, intBoundsOf, quickPresets, vendorDot } from '../utils/demoFacets'
 import { buildUnits, dedupeBySlug, type ListUnit, type UnitSortMode } from '../utils/demoList'
 import { useDemoFilters } from '../composables/useDemoFilters'
 import { useFacetDrawer } from '../composables/useFacetDrawer'
@@ -377,17 +377,14 @@ const firstTechIndex = computed(() => panelGroups.value.findIndex((g) => g.kind 
 
 // 抽屉组手风琴：桌面多组并存；移动单组展开（toggle 时收掉其他组）
 const panelOpen = ref<Record<string, boolean>>({})
-function panelDefaultOpen(key: string) {
-  return key === 'model' || LABEL_KEYS.includes(key)
-}
 function isPanelOpen(entry: PanelEntry) {
   // 技术键搜索中：有命中的组自动展开（否则搜到也看不见）
   if (entry.kind === 'tech' && techSearching.value) return techHasHit(entry.group)
-  return panelOpen.value[entry.group.key] ?? panelDefaultOpen(entry.group.key)
+  return panelOpen.value[entry.group.key] ?? defaultFacetOpen(entry.group.key)
 }
 function togglePanelGroup(entry: PanelEntry) {
   const key = entry.group.key
-  const cur = panelOpen.value[key] ?? panelDefaultOpen(key)
+  const cur = panelOpen.value[key] ?? defaultFacetOpen(key)
   if (!cur && isMobile.value) {
     // 单组展开：其余组显式关掉（缺席键回落默认开，不能靠「只写一个 true」）
     const next: Record<string, boolean> = {}
@@ -1104,9 +1101,10 @@ onBeforeUnmount(() => observer?.disconnect())
 
 .facet-panel {
   /* 三律 1 无边框（05 §5.2）：去 4px 边框与 8px 双向影——纯色填充直接着地，
-     唯一视觉边界=外部投影一刀（--shadow-black 单源硬影） */
+     唯一视觉边界=外部投影一刀（--shadow-black 单源硬影）。
+     表面沉降一档（--paper-deep）：与作品卡片的 --paper 拉开前后层级，亮暗主题都换绑。 */
   border: none;
-  background: var(--paper, #fff);
+  background: var(--paper-deep, #f2eee6);
   box-shadow: var(--shadow-black, 6px 0 0 var(--ink, #000));
   display: flex;
   flex-direction: column;
@@ -1194,19 +1192,20 @@ onBeforeUnmount(() => observer?.disconnect())
 }
 .fp-pin {
   font: inherit;
-  font-size: var(--fs-11);
-  font-weight: 800;
+  font-size: var(--fs-10);
+  font-weight: 700;
   letter-spacing: 0.04em;
   background: transparent;
   color: var(--paper, #fff);
-  border: 2px solid var(--paper, #fff);
-  padding: 3px var(--sp-8);
+  border: none;
+  padding: 4px var(--sp-4);
   cursor: pointer;
+  opacity: 0.72;
 }
 @media (hover: hover) {
   .fp-pin:hover {
-    background: var(--paper, #fff);
-    color: var(--ink, #000);
+    opacity: 1;
+    text-decoration: underline;
   }
 }
 .fp-pin:active {
@@ -1214,9 +1213,10 @@ onBeforeUnmount(() => observer?.disconnect())
   transition-duration: 0ms;
 }
 .fp-pin--on {
+  opacity: 1;
   background: var(--yellow, #ffd93d);
   color: var(--ink, #000);
-  border-color: var(--ink, #000);
+  padding: 3px var(--sp-8);
 }
 .fp-close {
   font: inherit;
@@ -1277,7 +1277,7 @@ span.fp-group-head {
 }
 @media (hover: hover) {
   button.fp-group-head:hover {
-    background: var(--paper-deep, #f2eee6);
+    background: var(--paper, #fff);
   }
 }
 .fp-caret {
@@ -1374,7 +1374,7 @@ button[data-reset].vendor-strip-head {
 @media (hover: hover) {
   button[data-reset].vendor-strip-head:hover,
   button[data-reset].vendor-strip-head:focus-visible {
-    background: var(--paper-deep, #f2eee6);
+    background: var(--paper, #fff);
   }
 }
 button[data-reset].vendor-strip-head:focus-visible {

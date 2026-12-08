@@ -4,11 +4,25 @@
 // IntersectionObserver / vue-router 四件外部依赖才能挂载 —— 逻辑**原本一行都测不到**。
 // 下沉到 utils/demoFacets 后可直接断言（尤其是「保底三档只在无后端范围时兜」这条口径）。
 import { describe, expect, it } from 'vitest'
-import { chipLabel, intBounds, intBoundsOf, quickPresets, vendorDot } from '../src/utils/demoFacets'
+import { chipLabel, defaultFacetOpen, intBounds, intBoundsOf, quickPresets, vendorDot } from '../src/utils/demoFacets'
 
 function vals(...vs: string[]) {
   return vs.map((value) => ({ value }))
 }
+
+describe('defaultFacetOpen：首屏展开集合', () => {
+  it('高频维度（模型 / 分类 / 类型）默认展开', () => {
+    expect(defaultFacetOpen('model')).toBe(true)
+    expect(defaultFacetOpen('category')).toBe(true)
+    expect(defaultFacetOpen('type')).toBe(true)
+  })
+
+  it('低频维度（游戏及技术 / 数值键）默认折叠', () => {
+    for (const key of ['game', 'platform', 'plugin', 'skill', 'preset', 'duration', 'rounds', 'unknown']) {
+      expect(defaultFacetOpen(key), key).toBe(false)
+    }
+  })
+})
 
 describe('intBoundsOf：数值键取值范围', () => {
   it('后端给了 min/max 就用它，即使只剩一档也不额外撑开', () => {
