@@ -708,6 +708,19 @@ onBeforeUnmount(() => observer?.disconnect())
             {{ cardMode === 'prompt' ? t('demos.prompt', '提示词') : t('demos.normal', '常规') }}
           </span>
         </div>
+        <!-- 同题折叠（默认开，记忆）：分组只是呈现层，排序/筛选/分页语义不变。
+             紧贴模式轨道而不是放到 view-bar 右端，避免被当成第四种排序或直接被忽略。
+             做成开关而不是 .tab：黑底 .tab.active 与排序组同形，会被读成"第四种排序" -->
+        <button
+          class="tg-switch"
+          type="button"
+          role="switch"
+          :aria-checked="taskGroupOn"
+          @click="setTaskGroup(!taskGroupOn)"
+        >
+          <span class="tg-switch-track" aria-hidden="true"><span class="tg-switch-knob"></span></span>
+          {{ t('demos.taskGroup', '按题折叠') }}
+        </button>
         <span v-if="cardMode === 'prompt'" class="mode-rail-badge">PROMPT</span>
       </div>
 
@@ -717,18 +730,6 @@ onBeforeUnmount(() => observer?.disconnect())
         <!-- 03 §4.3：「随机」在数据产品语境里像统计功能，「随便看看」表达消遣心智；移末位 -->
         <button class="tab" :class="{ active: sort === 'random' }" type="button" :aria-pressed="sort === 'random'" @click="sort = 'random'; applySort()">{{ t('demos.casual', '随便看看') }}</button>
       </div>
-      <!-- 同题折叠（默认开，记忆）：分组只是呈现层，排序/筛选/分页语义不变。
-           做成开关而不是 .tab：黑底 .tab.active 与排序组同形，会被读成"第四种排序" -->
-      <button
-        class="tg-switch"
-        type="button"
-        role="switch"
-        :aria-checked="taskGroupOn"
-        @click="setTaskGroup(!taskGroupOn)"
-      >
-        <span class="tg-switch-track" aria-hidden="true"><span class="tg-switch-knob"></span></span>
-        {{ t('demos.taskGroup', '按题折叠') }}
-      </button>
     </div>
 
     <div class="toolbar demos-toolbar">
@@ -1487,8 +1488,13 @@ button[data-reset].vendor-strip-head:focus-visible {
   .hot-row > * {
     flex: none;
   }
-  .tg-switch {
-    align-self: flex-start;
+  /* 开关搬进 mode-tool 后，窄屏让它留在轨道同一容器里换行，而不是撑破右缘 */
+  .mode-tool {
+    flex-wrap: wrap;
+  }
+  .mode-tool .mode-rail {
+    width: auto;
+    flex: 1 1 120px;
   }
 }
 </style>
