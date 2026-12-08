@@ -269,15 +269,17 @@
   position: relative;
   margin: var(--sp-10);
   padding: var(--sp-10) var(--sp-12) var(--sp-8);
-  background: var(--yellow);
+  background: var(--prompt-surface);
+  color: var(--prompt-on-surface);
   border: 3px solid var(--ink);
   border-left: 8px solid var(--teal);
   box-shadow: 2px 2px 0 0 var(--ink);
 }
 .prompt-block.expanded {
-  background: var(--mint);
+  background: var(--prompt-surface-expanded);
 }
 .prompt-text {
+  color: var(--prompt-on-surface);
   font-family: var(--font-mono);
   font-size: var(--fs-11);
   line-height: 1.5;
@@ -318,6 +320,7 @@
   padding: 1px var(--sp-8);
   border: 2px solid var(--ink);
   background: var(--paper);
+  color: var(--ink);
   font-size: var(--fs-11);
   font-weight: 700;
   cursor: pointer;

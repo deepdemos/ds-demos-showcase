@@ -37,6 +37,11 @@ html.theme-switching *::after {
   --wash-yellow: var(--k-yellow-wash);
   --wash-mint: var(--k-mint-wash);
 
+  /* #677：提示词块保持高亮表面，文字固定墨黑（--prompt-on-surface→--on-accent），
+     对比度 #ccff00 17.87:1 / #ff9500 9.55:1；不再继承墨黑主题的暖白 --ink。 */
+  --prompt-surface: var(--k-yellow);
+  --prompt-surface-expanded: var(--k-orange);
+
   /* t6 M5-U1（C1 重裁，08 §3）：coral 强调卡墨黑降噪——大面积洋红底 → 暗房红 wash（--wash-red #3a1224，
      暖白字 14.5:1），红硬影 → 暖白硬影（几何 8px --sh-off-xl 不变）；饱和红只留小面积/hover 档 */
   --card-coral-bg: var(--wash-red);

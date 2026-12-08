@@ -19,6 +19,12 @@
   --wash-yellow: var(--p-yellow-wash);
   --wash-mint: var(--p-mint-wash);
 
+  /* #677 提示词优先卡：表面色与文字色成对绑角色，暗色不依赖全局 --ink 反色。
+     亮色表面保持原 --yellow/--mint；墨黑换绑荧光原子，字固定 --on-accent 墨黑。 */
+  --prompt-surface: var(--p-yellow);
+  --prompt-surface-expanded: var(--p-mint);
+  --prompt-on-surface: var(--on-accent);
+
   /* t6 M5-U1（C1 重裁，08 §3）：card-coral 面积×饱和度纪律落位——纸白=原值（bg --paper + 红硬影），
      墨黑由 themes.css 换绑暗房 wash 底 + 暖白硬影；纸白逐字节零漂移。 */
   --card-coral-bg: var(--paper);
