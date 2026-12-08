@@ -7,7 +7,7 @@
 
 - 本仓库正在**完全重构**：后端 Go 1.27 + chi，前端 React 18.3 + Ring UI 7。旧的 Vue 3 + FastAPI 实现只保留在 `main` 历史中，不再维护。
 - `dev` 上已有基础脚手架：`backend/`（chi + `/healthz`）、`web/`（Vite 8 + React Router 7 + TanStack Query 5 + Ring UI + Tailwind CSS 4）、Dev Room（分类、分页、浅色/暗色）与 `ui-contract` 检查；尚无业务代码。
-- 默认前端是仓库根 `frontends.json` 的 `default` 角色；当前 `classic` 的源码在 `web/`，实验性 `labs` 在 `frontends/labs/`。角色、`enabled`、cookie、匹配规则与判定表见 [前端变种设计](docs/前端变种设计.md)；换 default 只改配置，不搬源码。
+- 默认前端的目标态是仓库根 `frontends.json` 的 `default` 角色；当前 `classic` 的源码在 `web/`，`frontends.json` 与第二前端按实现票入库；`labs` 当前不保留。角色、`enabled`、cookie、匹配规则与判定表见 [前端变种设计](docs/前端变种设计.md)；换 default 只改配置，不搬源码。
 - 已定方向：PostgreSQL 18 + sqlc/pgx、OpenAPI 契约生成、Nginx 静态 + Go API 同域反代、OSS 预签名直传；按里程碑接入。
 - 未经讨论不要改架构、加依赖或跳过上面的接入顺序。
 
@@ -49,7 +49,7 @@
 - 每个 PR 必须关联 issue（`Closes #N` / `Fixes #N` / `Refs #N`）；CI 红或发现 bug 必须先建 issue，再修复。
 - 每个 PR 必须经过独立 review，review 结果必须用 `gh pr review` 回复在 PR 上（普通 issue comment 不算）；review 评论必须晚于最新 commit，push 后必须重新 review。有潜在问题禁止合并。不强制其他 owner approve，作者可在无阻断项后自行合并。CI `pr-guard` 会检查该 review 评论。
 - 不确定先 ask：需求、边界、技术选型、数据/安全取舍等任何不确定问题，必须先问用户/负责人，不得自行假设或替用户拍板；review 时也必须检查这一点。
-- 一个 PR 只做一类修改；**手写部分**改动超过 20 个文件会被 `pr-guard` 直接打回。生成物（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`）不计入——它们由 `contract` job 的「重新生成后 diff 为空」校验。每套前端的源码写在 `frontends.json.sources[id]`，产物一律 `/<id>/`；默认只是角色，不绑定某个目录。**pr-guard 不限行数**：单文件大小由 `file-size` 管（>500 警告，>800 失败）。
+- 一个 PR 只做一类修改；**手写部分**改动超过 20 个文件会被 `pr-guard` 直接打回。生成物（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`）不计入——它们由 `contract` job 的「重新生成后 diff 为空」校验。当前 default（classic）的源码在 `web/`；其余前端由 `frontends.json.sources` 决定（目标态），产物一律 `/<id>/`；默认只是角色，不绑定某个目录。**pr-guard 不限行数**：单文件大小由 `file-size` 管（>500 警告，>800 失败）。
 - 单文件超过 500 行报告过耦合风险（不红）；超过 800 行 `file-size` 直接失败，必须拆分。
 
 ## 前端开发规范（硬约束）
