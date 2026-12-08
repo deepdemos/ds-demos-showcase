@@ -600,3 +600,38 @@ def test_search_fts_matches_like_semantics(client, key):
     for q in ["alpha", "ALPHA", "Case", "番茄时钟", "番茄炒蛋", 'quote"inside', key + " MiniTest", "没有匹配词组"]:
         assert result_ids(q) == like_only_ids(q), q
     assert alpha_pids <= set(result_ids("alpha"))  # 大小写两条变体都命中，FTS 与 LIKE 口径一致
+
+
+def test_prompt_list_exposes_representative_cover_thumb(client, key):
+    """列表卡代表作品：已上架、同视区、有真实缩略图的最高分作品；否则空串。"""
+    pid = seed_prompt(key + " cover prompt")
+    no_cover, _ = seed_demo(key, pid, n=0)
+    best, _ = seed_demo(key, pid, n=1)
+    low, _ = seed_demo(key, pid, n=2)
+    pending, _ = seed_demo(key, pid, status="pending", n=3)
+    other_scope, _ = seed_demo(key, pid, sites="astra", n=4)
+    empty_pid = seed_prompt(key + " no cover prompt")
+    seed_demo(key, empty_pid, n=5)
+
+    with SessionLocal() as db:
+        db.get(Demo, no_cover).rating_avg = 5.0
+        db.get(Demo, no_cover).rating_count = 10
+        db.get(Demo, no_cover).cover_thumb_url = ""
+        db.get(Demo, best).rating_avg = 4.8
+        db.get(Demo, best).rating_count = 2
+        db.get(Demo, best).cover_thumb_url = "/media/covers/best-thumb.webp"
+        db.get(Demo, low).rating_avg = 4.2
+        db.get(Demo, low).rating_count = 1
+        db.get(Demo, low).cover_thumb_url = "/media/covers/low-thumb.webp"
+        db.get(Demo, pending).rating_avg = 5.0
+        db.get(Demo, pending).rating_count = 9
+        db.get(Demo, pending).cover_thumb_url = "/media/covers/pending-thumb.webp"
+        db.get(Demo, other_scope).rating_avg = 5.0
+        db.get(Demo, other_scope).rating_count = 9
+        db.get(Demo, other_scope).cover_thumb_url = "/media/covers/astra-thumb.webp"
+        db.commit()
+
+    rows = client.get("/api/v1/prompts", params={"q": key}).json()["items"]
+    by_id = {row["id"]: row for row in rows}
+    assert by_id[pid]["cover_thumb_url"] == "/media/covers/best-thumb.webp"
+    assert by_id[empty_pid]["cover_thumb_url"] == ""

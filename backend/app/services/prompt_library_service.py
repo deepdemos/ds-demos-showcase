@@ -304,6 +304,13 @@ def _summary_query(db: Session, scope: str):
                     .group_by(Demo.prompt_id).subquery())
     first = aliased(Demo)
     entry = aliased(PromptLibraryEntry)
+    # 代表作品缩略图：只认有真实 200px 缩略图的已上架作品；排序与作品库/题目卡一致
+    # （评分高→票数多→最新），无封面作品跳过而不是拿 default.svg 顶上。
+    representative_cover = (select(Demo.cover_thumb_url)
+                            .where(Demo.prompt_id == Prompt.id, Demo.status == "approved",
+                                   Demo.cover_thumb_url != "", scope_contains_filter(scope))
+                            .order_by(Demo.rating_avg.desc(), Demo.rating_count.desc(), Demo.id.desc())
+                            .limit(1).correlate(Prompt).scalar_subquery())
     demo_category = (select(Tag.value).join(DemoTag, DemoTag.tag_id == Tag.id)
                      .where(DemoTag.demo_id == first.id, Tag.key == "category", Tag.status != "deprecated")
                      .order_by(Tag.value, Tag.id).limit(1).correlate(first).scalar_subquery())
@@ -315,6 +322,7 @@ def _summary_query(db: Session, scope: str):
         func.coalesce(entry.created_at, first.created_at, Prompt.created_at).label("created_at"),
         func.coalesce(counts.c.demos_total, 0).label("demos_total"),
         func.coalesce(model_counts.c.models_total, 0).label("models_total"),
+        func.coalesce(representative_cover, "").label("cover_thumb_url"),
     ).outerjoin(entry, and_(entry.prompt_id == Prompt.id, entry.scope == scope, entry.status == "approved"))
       .outerjoin(counts, counts.c.prompt_id == Prompt.id)
       .outerjoin(first, first.id == counts.c.first_demo_id)

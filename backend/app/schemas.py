@@ -772,6 +772,9 @@ class PromptListItemOut(BaseModel):
     created_at: datetime
     demos_total: int
     models_total: int
+    # 代表作品 200px 缩略图：该提示词下已上架、有真实缩略图的最高分作品；
+    # 空串 = 没有可展示封面（含只有 default.svg 占位图）→ 前端保持纯文本布局
+    cover_thumb_url: str = ""
 
 
 class PromptSummaryOut(PromptListItemOut):

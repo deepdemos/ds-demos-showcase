@@ -83,6 +83,22 @@ describe('提示词离线演示契约', () => {
     f.store.approve(f.suggestions[0]); f.suggestions[0].status = 'approved'
     expect(f.store.list().items[0].category).toBe('官方分类')
   })
+  it('代表封面取评分最高且真实有缩略图的作品，无图/占位图返回空串', () => {
+    const f = fixture()
+    f.demos.push(
+      { ...demo('no-cover', 'x'), rating_avg: 5, rating_count: 10, cover_url: '' },
+      { ...demo('best', 'x'), rating_avg: 4.5, rating_count: 2, cover_url: '/media/covers/best.webp' },
+      { ...demo('low', 'x'), rating_avg: 4.0, rating_count: 1, cover_url: '/media/covers/low.webp' },
+      { ...demo('pending', 'x', 'pending'), rating_avg: 5, rating_count: 9, cover_url: '/media/covers/pending.webp' },
+      { ...demo('placeholder', 'x'), rating_avg: 5, rating_count: 9, cover_url: '/media/covers/default.svg' },
+    )
+    const row = f.store.list().items[0]
+    expect(row.cover_thumb_url).toBe('/media/covers/best-thumb.webp')
+
+    const empty = fixture()
+    empty.demos.push({ ...demo('plain', 'y'), rating_avg: 5, rating_count: 10 })
+    expect(empty.store.list().items[0].cover_thumb_url).toBe('')
+  })
   it('拒绝匿名、空白、过长正文及危险来源协议', () => {
     const f = fixture(); const good = { title: 'test', content: 'body' }
     f.login(null); expect(() => f.store.propose(good)).toThrow(); f.login(1)

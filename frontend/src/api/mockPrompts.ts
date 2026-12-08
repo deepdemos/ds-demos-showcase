@@ -1,4 +1,5 @@
 import type { DemoSummary, Paginated, PromptListItem, PromptListParams, PromptProposalIn, PromptProposalOut, PromptSummary, SuggestionItem } from './types'
+import { sizedCoverUrl } from '../utils/coverUrl'
 
 type Entry = Pick<PromptSummary, 'id' | 'title' | 'content' | 'category' | 'source_url' | 'created_at'> & { contributed: boolean }
 /** 内部全量行：列表字段 + 完整正文（PromptSummary 去掉摘要两字段；列表出口再降级为 content_excerpt） */
@@ -23,6 +24,9 @@ export function createMockPromptStore(deps: {
 }) {
   const entries = new Map<string, Entry>()
   let seq = 0
+  // mock 的种子封面是内联 SVG（真实后端为已栅格化的 webp 缩略图）；两种都按“有图”处理，
+  // 列表卡在离线演示里也能看到代表作品；真实后端仍只返回持久化的 cover_thumb_url。
+  const thumbOf = (url: string) => url.startsWith('data:image/') ? url : sizedCoverUrl(url, 'thumb')
 
   function ensure(content: string, title: string, createdAt: string): Entry {
     const key = normalize(content)
@@ -51,10 +55,17 @@ export function createMockPromptStore(deps: {
         .map((t) => t.value)
         .sort((a, b) => a.localeCompare(b))[0] ?? null
       const models = new Set(works.flatMap((d) => (d.models || []).filter((m) => m.status !== 'deprecated').map((m) => m.id)))
+      const withCover = works
+        .filter((d) => !!thumbOf(d.cover_url))
+        .sort((a, b) => (b.rating_avg ?? 0) - (a.rating_avg ?? 0)
+          || (b.rating_count ?? 0) - (a.rating_count ?? 0)
+          || b.created_at.localeCompare(a.created_at) || b.slug.localeCompare(a.slug))
+      const representative = withCover[0]
       return [{ id: e.id, title: e.title, content: e.content, category: e.category ?? derivedCategory,
         source_url: e.source_url, created_at: e.created_at,
         source: e.contributed ? 'contributed' as const : 'demo' as const,
-        demos_total: works.length, models_total: models.size }]
+        demos_total: works.length, models_total: models.size,
+        cover_thumb_url: representative ? thumbOf(representative.cover_url) : '' }]
     })
   }
 
@@ -76,6 +87,7 @@ export function createMockPromptStore(deps: {
     return paginate(items.map((p): PromptListItem => ({
       id: p.id, title: p.title, category: p.category, source_url: p.source_url, created_at: p.created_at,
       source: p.source, demos_total: p.demos_total, models_total: p.models_total,
+      cover_thumb_url: p.cover_thumb_url,
       ...excerptOf(p.content),
     })), params.page, params.page_size)
   }

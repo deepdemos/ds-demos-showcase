@@ -255,6 +255,11 @@ export interface PromptListItem {
   created_at: string
   demos_total: number
   models_total: number
+  /**
+   * 代表作品缩略图（200px）：该提示词下已上架、有真实缩略图的最高分作品。
+   * 空串 = 没有可展示封面（含只有 default.svg 占位图）→ 卡片保持纯文本布局。
+   */
+  cover_thumb_url?: string
 }
 
 /** 详情（GET /prompts/{id}）：列表字段 + 完整正文。 */
