@@ -27,7 +27,7 @@ func TestFrontendSwitchValidNextAndProdCookie(t *testing.T) {
 		},
 	)
 
-	req := httptest.NewRequest(http.MethodGet, "/_frontend/labs?next="+url.QueryEscape("/demos/hello?tab=1#top"), nil)
+	req := httptest.NewRequest(http.MethodGet, "/_frontend/ghost?next="+url.QueryEscape("/demos/hello?tab=1#top"), nil)
 	req.Host = "127.0.0.1:8080"
 	req.Header.Set("Referer", "https://deepdemos.example/demos/hello")
 	rec := httptest.NewRecorder()
@@ -58,8 +58,8 @@ func TestFrontendSwitchValidNextAndProdCookie(t *testing.T) {
 	if c.Name != "__Host-dd_variant" {
 		t.Fatalf("生产 Cookie 名期望 __Host-dd_variant，收到 %q", c.Name)
 	}
-	if c.Value != "labs" {
-		t.Fatalf("Cookie 值期望 labs，收到 %q", c.Value)
+	if c.Value != "ghost" {
+		t.Fatalf("Cookie 值期望 ghost，收到 %q", c.Value)
 	}
 	if c.Path != "/" || c.Domain != "" {
 		t.Fatalf("__Host- Cookie 必须 Path=/ 且无 Domain，收到 Path=%q Domain=%q", c.Path, c.Domain)
@@ -76,8 +76,8 @@ func TestFrontendSwitchValidNextAndProdCookie(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(logBuf.Bytes()), &entry); err != nil {
 		t.Fatalf("期望输出一条结构化切换日志，解析失败：%v (raw=%q)", err, logBuf.String())
 	}
-	if entry["variant_id"] != "labs" {
-		t.Fatalf("日志 variant_id 期望 labs，收到 %v", entry["variant_id"])
+	if entry["variant_id"] != "ghost" {
+		t.Fatalf("日志 variant_id 期望 ghost，收到 %v", entry["variant_id"])
 	}
 	if entry["switched_at"] != "2026-12-08T12:34:56Z" {
 		t.Fatalf("日志 switched_at 期望 2026-12-08T12:34:56Z，收到 %v", entry["switched_at"])
@@ -108,7 +108,7 @@ func TestFrontendSwitchRejectsUnsafeNext(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			target := "/_frontend/labs"
+			target := "/_frontend/ghost"
 			if tc.raw != "" {
 				target += "?next=" + url.QueryEscape(tc.raw)
 			}
@@ -156,7 +156,7 @@ func TestFrontendSwitchDefaultAliasDoesNotWriteDefaultCookie(t *testing.T) {
 	t.Run("跟随配置中的 default 角色且仍校验 next", func(t *testing.T) {
 		handler := WithFrontendSwitchOptions(
 			NewRouter(&stub{}, nil, nil),
-			FrontendSwitchOptions{Secure: true, DefaultVariant: "labs"},
+			FrontendSwitchOptions{Secure: true, DefaultVariant: "ghost"},
 		)
 		req := httptest.NewRequest(http.MethodGet, "/_frontend/default?next="+url.QueryEscape("//evil.com"), nil)
 		rec := httptest.NewRecorder()
@@ -168,7 +168,7 @@ func TestFrontendSwitchDefaultAliasDoesNotWriteDefaultCookie(t *testing.T) {
 		if res.StatusCode != http.StatusFound {
 			t.Fatalf("期望 302，收到 %d", res.StatusCode)
 		}
-		if got := res.Header.Get("Location"); got != "/_frontend/labs?next=%2F" {
+		if got := res.Header.Get("Location"); got != "/_frontend/ghost?next=%2F" {
 			t.Fatalf("不合法 next 经 default 别名也必须回落到 /，收到 %q", got)
 		}
 		if len(res.Cookies()) != 0 {
@@ -186,7 +186,7 @@ func TestFrontendSwitchAllowsUnknownVariantID(t *testing.T) {
 	}{
 		{id: "nonexistent", expected: "nonexistent"},
 		{id: "INVALID_ID", expected: "INVALID_ID"},
-		{id: "labs%3Bevil=1", expected: "labs%3Bevil=1"},
+		{id: "ghost%3Bevil=1", expected: "ghost%3Bevil=1"},
 	}
 
 	for _, tc := range cases {
@@ -211,7 +211,7 @@ func TestFrontendSwitchAllowsUnknownVariantID(t *testing.T) {
 		})
 	}
 
-	if got := sanitizeVariantCookieValue("labs; evil=1\r\n"); got != "labsevil=1" {
+	if got := sanitizeVariantCookieValue("ghost; evil=1\r\n"); got != "ghostevil=1" {
 		t.Fatalf("控制字符与分号应被剥离，收到 %q", got)
 	}
 }
@@ -251,7 +251,7 @@ func TestFrontendSwitchDevCookieMode(t *testing.T) {
 func TestFrontendSwitchRejectsNonGetMethod(t *testing.T) {
 	router := NewRouter(&stub{}, nil, nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/_frontend/labs?next=/demos", nil)
+	req := httptest.NewRequest(http.MethodPost, "/_frontend/ghost?next=/demos", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
@@ -285,7 +285,7 @@ func TestParseFrontendDefaultVariant(t *testing.T) {
 	if got, err := ParseFrontendDefaultVariant(""); err != nil || got != "classic" {
 		t.Fatalf("空串期望退回 classic，收到 (%q, %v)", got, err)
 	}
-	if got, err := ParseFrontendDefaultVariant("labs"); err != nil || got != "labs" {
+	if got, err := ParseFrontendDefaultVariant("ghost"); err != nil || got != "ghost" {
 		t.Fatalf("合法变种 id 期望原样返回，收到 (%q, %v)", got, err)
 	}
 	if _, err := ParseFrontendDefaultVariant("default"); err == nil {
