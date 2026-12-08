@@ -11,7 +11,7 @@ import (
 func TestFrontendSwitchValidNextAndProdCookie(t *testing.T) {
 	router := NewRouter(&stub{}, nil, nil)
 
-	req := httptest.NewRequest(http.MethodGet, "/_frontend/labs?next="+url.QueryEscape("/demos/hello?tab=1#top"), nil)
+	req := httptest.NewRequest(http.MethodGet, "/_frontend/ghost?next="+url.QueryEscape("/demos/hello?tab=1#top"), nil)
 	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -41,8 +41,8 @@ func TestFrontendSwitchValidNextAndProdCookie(t *testing.T) {
 	if c.Name != "__Host-dd_variant" {
 		t.Fatalf("生产 Cookie 名期望 __Host-dd_variant，收到 %q", c.Name)
 	}
-	if c.Value != "labs" {
-		t.Fatalf("Cookie 值期望 labs，收到 %q", c.Value)
+	if c.Value != "ghost" {
+		t.Fatalf("Cookie 值期望 ghost，收到 %q", c.Value)
 	}
 	if c.Path != "/" || c.Domain != "" {
 		t.Fatalf("__Host- Cookie 必须 Path=/ 且无 Domain，收到 Path=%q Domain=%q", c.Path, c.Domain)
@@ -75,7 +75,7 @@ func TestFrontendSwitchRejectsUnsafeNext(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			target := "/_frontend/labs"
+			target := "/_frontend/ghost"
 			if tc.raw != "" {
 				target += "?next=" + url.QueryEscape(tc.raw)
 			}
@@ -105,7 +105,7 @@ func TestFrontendSwitchAllowsUnknownVariantID(t *testing.T) {
 	}{
 		{id: "nonexistent", expected: "nonexistent"},
 		{id: "INVALID_ID", expected: "INVALID_ID"},
-		{id: "labs%3Bevil=1", expected: "labs%3Bevil=1"},
+		{id: "ghost%3Bevil=1", expected: "ghost%3Bevil=1"},
 	}
 
 	for _, tc := range cases {
@@ -130,8 +130,20 @@ func TestFrontendSwitchAllowsUnknownVariantID(t *testing.T) {
 		})
 	}
 
-	if got := sanitizeVariantCookieValue("labs; evil=1\r\n"); got != "labsevil=1" {
+	if got := sanitizeVariantCookieValue("ghost; evil=1\r\n"); got != "ghostevil=1" {
 		t.Fatalf("控制字符与分号应被剥离，收到 %q", got)
+	}
+}
+
+func TestSanitizeVariantCookieValueCapsLength(t *testing.T) {
+	long := strings.Repeat("a", variantCookieValueMaxLength+16)
+	if got := sanitizeVariantCookieValue(long); got != strings.Repeat("a", variantCookieValueMaxLength) {
+		t.Fatalf("超长 id 必须截断到 %d 字节，收到 %d 字节", variantCookieValueMaxLength, len(got))
+	}
+
+	longWithJunk := strings.Repeat(";", 8) + strings.Repeat("b", variantCookieValueMaxLength+16)
+	if got := sanitizeVariantCookieValue(longWithJunk); got != strings.Repeat("b", variantCookieValueMaxLength) {
+		t.Fatalf("先过滤再截断，期望 %d 个 b，收到 %d 字节", variantCookieValueMaxLength, len(got))
 	}
 }
 
@@ -167,7 +179,7 @@ func TestFrontendSwitchDevCookieMode(t *testing.T) {
 func TestFrontendSwitchRejectsNonGetMethod(t *testing.T) {
 	router := NewRouter(&stub{}, nil, nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/_frontend/labs?next=/demos", nil)
+	req := httptest.NewRequest(http.MethodPost, "/_frontend/ghost?next=/demos", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 

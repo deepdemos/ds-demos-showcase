@@ -19,6 +19,8 @@ const (
 	variantCookieDevName  = "dd_variant"
 	variantCookiePath     = "/"
 	variantCookieMaxAge   = 30 * 24 * 60 * 60
+	// 与 deploy/variants/cookie.json 的 valueMaxLength 由 check-variants-cookie 门禁断言。
+	variantCookieValueMaxLength = 64
 )
 
 type variantCookieSecureKey struct{}
@@ -119,12 +121,16 @@ func sanitizeNextPath(raw string) string {
 	return raw
 }
 
-// sanitizeVariantCookieValue 仅保留 RFC 6265 cookie-octet 字符，防止分号、空格或换行污染 Set-Cookie 头。
+// sanitizeVariantCookieValue 仅保留 RFC 6265 cookie-octet 字符并截断到 valueMaxLength，
+// 防止分号、空格或换行污染 Set-Cookie 头，也防止超长 id 撑大请求头。
 // 不校验变种是否存在：未知 id 照常写入 cookie，交由边缘判定表回退默认版。
 func sanitizeVariantCookieValue(raw string) string {
 	var b strings.Builder
-	b.Grow(len(raw))
+	b.Grow(min(len(raw), variantCookieValueMaxLength))
 	for i := 0; i < len(raw); i++ {
+		if b.Len() >= variantCookieValueMaxLength {
+			break
+		}
 		c := raw[i]
 		if c == 0x21 || (c >= 0x23 && c <= 0x2b) || (c >= 0x2d && c <= 0x3a) || (c >= 0x3c && c <= 0x5b) || (c >= 0x5d && c <= 0x7e) {
 			b.WriteByte(c)

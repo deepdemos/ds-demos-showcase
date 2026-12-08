@@ -15,6 +15,11 @@ function extractGoConst(source, name) {
   return m ? m[1] : null;
 }
 
+function extractGoIntConst(source, name) {
+  const m = source.match(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`));
+  return m ? Number(m[1]) : null;
+}
+
 export function checkVariantsCookie({ cookieSpecText, goSource }) {
   const problems = [];
   let spec;
@@ -42,6 +47,17 @@ export function checkVariantsCookie({ cookieSpecText, goSource }) {
   }
   if (cookiePath !== spec.path) {
     problems.push(`Go variantCookiePath (${cookiePath}) 与 cookie.json path (${spec.path}) 不一致`);
+  }
+
+  const valueMaxLength = extractGoIntConst(goSource, 'variantCookieValueMaxLength');
+  if (!Number.isInteger(spec.valueMaxLength) || spec.valueMaxLength <= 0) {
+    problems.push('cookie.json 的 valueMaxLength 必须是正整数');
+  } else if (valueMaxLength !== spec.valueMaxLength) {
+    problems.push(
+      `Go variantCookieValueMaxLength (${valueMaxLength}) 与 cookie.json valueMaxLength (${spec.valueMaxLength}) 不一致`,
+    );
+  } else if (!/func sanitizeVariantCookieValue[\s\S]*?variantCookieValueMaxLength/.test(goSource)) {
+    problems.push('Go sanitizeVariantCookieValue 必须按 variantCookieValueMaxLength 截断');
   }
 
   const maxAgeMatch = goSource.match(/\bvariantCookieMaxAge\s*=\s*([^\n]+)/);

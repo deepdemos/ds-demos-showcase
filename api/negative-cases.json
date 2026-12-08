@@ -1706,7 +1706,7 @@
         }
       },
       {
-        "case": "非 GET/HEAD 请求（如 POST /_frontend/labs）回 405 且不写 cookie",
+        "case": "非 GET/HEAD 请求（如 POST /_frontend/ghost）回 405 且不写 cookie",
         "test": {
           "file": "backend/internal/httpapi/frontend_switch_test.go",
           "name": "TestFrontendSwitchRejectsNonGetMethod"
