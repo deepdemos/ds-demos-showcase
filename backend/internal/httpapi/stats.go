@@ -89,9 +89,7 @@ func (h *Handler) GetPublicStats(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	byDimension := api.PublicSiteClassificationCounts{}
-	var classificationTotal int64
 	for _, row := range classRows {
-		classificationTotal += row.ClassificationCount
 		switch row.Dimension {
 		case "genre":
 			byDimension.Genre = row.ClassificationCount
@@ -101,6 +99,10 @@ func (h *Handler) GetPublicStats(w http.ResponseWriter, r *http.Request) {
 			byDimension.Subject = row.ClassificationCount
 		}
 	}
+	// 总数只由三个已映射维度相加：SQL 也只返回这三个维度，
+	// 所以 `classificationTotal == genre + technique + subject` 恒成立，
+	// 将来多出一个维度也不会悄悄把它算进总数（要算就得先改口径与契约）。
+	classificationTotal := byDimension.Genre + byDimension.Technique + byDimension.Subject
 
 	body := api.PublicSiteStats{
 		DemoTotal:                  base.DemoTotal,
@@ -120,8 +122,10 @@ func (h *Handler) GetPublicStats(w http.ResponseWriter, r *http.Request) {
 
 // GetVisitStats 对应 GET /api/v1/stats/visits。
 //
-// 读时补当天行（仓库没有 cron），再按天取值。在线来源是可选信号：
-// 它的查询失败只影响这一个字段，不把整个访问统计打成 503。
+// 读时补当天行（仓库没有 cron），再按天取值。today / yesterday / last7Days
+// 由**一条** CTE 查询取回，共用同一份快照——拆成两条语句时，跨午夜或并发写入
+// 会出现「today 与 last7Days 末项对不上」的撕裂读。
+// 在线来源是可选信号：它的查询失败只影响这一个字段，不把整个访问统计打成 503。
 func (h *Handler) GetVisitStats(w http.ResponseWriter, r *http.Request) {
 	if h.queries == nil {
 		unavailable(w, errors.New("database not configured"))
@@ -134,25 +138,25 @@ func (h *Handler) GetVisitStats(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, err)
 		return
 	}
-	totals, err := h.queries.GetSiteVisitTotals(ctx)
+	snapshot, err := h.queries.ListSiteVisitSnapshot(ctx)
 	if err != nil {
 		unavailable(w, err)
 		return
 	}
-	days, err := h.queries.ListSiteVisitLast7Days(ctx)
-	if err != nil {
-		unavailable(w, err)
+	if len(snapshot) == 0 {
+		// generate_series 保证 7 行；空结果说明库不对劲，宁可 503 也不编数字。
+		unavailable(w, errors.New("访问统计快照为空"))
 		return
 	}
-	sources, err := h.queries.ListRecentViewSources(ctx)
+	totals := snapshot[0]
+	last7 := make([]api.SiteVisitDay, 0, len(snapshot))
+	for _, row := range snapshot {
+		last7 = append(last7, api.SiteVisitDay{Day: row.Day, Count: row.VisitCount})
+	}
+	onlineSources, err := h.queries.CountRecentViewSources(ctx)
 	if err != nil {
 		slog.Warn("读取近期浏览来源失败，在线来源按 0 返回", "err", err)
-		sources = nil
-	}
-
-	last7 := make([]api.SiteVisitDay, 0, len(days))
-	for _, row := range days {
-		last7 = append(last7, api.SiteVisitDay{Day: row.Day, Count: row.VisitCount})
+		onlineSources = 0
 	}
 
 	writeJSON(w, http.StatusOK, api.SiteVisitStats{
@@ -167,7 +171,7 @@ func (h *Handler) GetVisitStats(w http.ResponseWriter, r *http.Request) {
 		Total:     totals.TotalCount,
 		Last7Days: last7,
 		OnlineSources: api.SiteVisitOnlineSources{
-			Count:         int64(len(sources)),
+			Count:         onlineSources,
 			WindowSeconds: api.SiteVisitOnlineSourcesWindowSeconds(120),
 			Note:          visitOnlineNote,
 		},

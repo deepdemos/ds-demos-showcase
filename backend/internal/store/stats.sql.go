@@ -9,6 +9,22 @@ import (
 	"context"
 )
 
+const countRecentViewSources = `-- name: CountRecentViewSources :one
+SELECT count(DISTINCT viewer_key)::bigint AS viewer_count
+FROM demo_views
+WHERE created_at >= now() - interval '2 minutes'
+`
+
+// 在线来源：最近 2 分钟有**作品浏览记录**的不同来源数。
+// 这是唯一现成的、非账号的来源信号；不是全站页面在线人数，标签也不能这么写。
+// 只要个数就不要把 viewer_key 全量拉回进程——去重计数交给数据库做。
+func (q *Queries) CountRecentViewSources(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countRecentViewSources)
+	var viewer_count int64
+	err := row.Scan(&viewer_count)
+	return viewer_count, err
+}
+
 const ensureSiteStatsToday = `-- name: EnsureSiteStatsToday :exec
 INSERT INTO site_stats_daily (day, metric, value)
 VALUES (current_date, 'pv', 0)
@@ -58,45 +74,12 @@ func (q *Queries) GetPublicDemoStats(ctx context.Context) (GetPublicDemoStatsRow
 	return i, err
 }
 
-const getSiteVisitTotals = `-- name: GetSiteVisitTotals :one
-SELECT
-    COALESCE((SELECT value FROM site_stats_daily
-               WHERE day = current_date AND metric = 'pv'), 0)::bigint AS today_count,
-    COALESCE((SELECT value FROM site_stats_daily
-               WHERE day = current_date - 1 AND metric = 'pv'), 0)::bigint AS yesterday_count,
-    COALESCE((SELECT sum(value) FROM site_stats_daily
-               WHERE metric = 'pv'), 0)::bigint AS total_count,
-    to_char(current_date, 'YYYY-MM-DD') AS today_day,
-    to_char(current_date - 1, 'YYYY-MM-DD') AS yesterday_day
-`
-
-type GetSiteVisitTotalsRow struct {
-	TodayCount     int64
-	YesterdayCount int64
-	TotalCount     int64
-	TodayDay       string
-	YesterdayDay   string
-}
-
-// 历史缺行按 0 计；累计是 `pv` 指标的全部历史行之和（每天至多一行）。
-func (q *Queries) GetSiteVisitTotals(ctx context.Context) (GetSiteVisitTotalsRow, error) {
-	row := q.db.QueryRow(ctx, getSiteVisitTotals)
-	var i GetSiteVisitTotalsRow
-	err := row.Scan(
-		&i.TodayCount,
-		&i.YesterdayCount,
-		&i.TotalCount,
-		&i.TodayDay,
-		&i.YesterdayDay,
-	)
-	return i, err
-}
-
 const listActiveClassificationCounts = `-- name: ListActiveClassificationCounts :many
 SELECT dimension,
        count(*)::bigint AS classification_count
 FROM classifications
 WHERE status = 'active'
+  AND dimension IN ('genre', 'technique', 'subject')
 GROUP BY dimension
 ORDER BY dimension
 `
@@ -107,6 +90,8 @@ type ListActiveClassificationCountsRow struct {
 }
 
 // 分类规模只算 active：被合并掉的项不再出现在筛选器里，也不该撑大「分类数」。
+// 维度在这里显式列全：`classificationTotal` 的定义就是这三个维度之和，
+// 将来 CHECK 放开新维度时，这里不改就不会悄悄把它算进总数（改维度要一起改口径）。
 func (q *Queries) ListActiveClassificationCounts(ctx context.Context) ([]ListActiveClassificationCountsRow, error) {
 	rows, err := q.db.Query(ctx, listActiveClassificationCounts)
 	if err != nil {
@@ -171,60 +156,61 @@ func (q *Queries) ListPublicDemoTypeCounts(ctx context.Context) ([]ListPublicDem
 	return items, nil
 }
 
-const listRecentViewSources = `-- name: ListRecentViewSources :many
-SELECT viewer_key
-FROM demo_views
-WHERE created_at >= now() - interval '2 minutes'
-GROUP BY viewer_key
-ORDER BY viewer_key
+const listSiteVisitSnapshot = `-- name: ListSiteVisitSnapshot :many
+WITH days AS (
+    SELECT d::date AS day,
+           COALESCE(s.value, 0)::bigint AS visit_count
+    FROM generate_series(current_date - 6, current_date, interval '1 day') AS d
+    LEFT JOIN site_stats_daily s ON s.day = d::date AND s.metric = 'pv'
+)
+SELECT
+    to_char(days.day, 'YYYY-MM-DD') AS day,
+    days.visit_count,
+    to_char(current_date, 'YYYY-MM-DD') AS today_day,
+    (SELECT visit_count FROM days WHERE day = current_date) AS today_count,
+    to_char(current_date - 1, 'YYYY-MM-DD') AS yesterday_day,
+    (SELECT visit_count FROM days WHERE day = current_date - 1) AS yesterday_count,
+    COALESCE((SELECT sum(value) FROM site_stats_daily
+               WHERE metric = 'pv'), 0)::bigint AS total_count
+FROM days
+ORDER BY days.day
 `
 
-// 在线来源：最近 2 分钟有**作品浏览记录**的不同来源数。
-// 这是唯一现成的、非账号的来源信号；不是全站页面在线人数，标签也不能这么写。
-func (q *Queries) ListRecentViewSources(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, listRecentViewSources)
+type ListSiteVisitSnapshotRow struct {
+	Day            string
+	VisitCount     int64
+	TodayDay       string
+	TodayCount     int64
+	YesterdayDay   string
+	YesterdayCount int64
+	TotalCount     int64
+}
+
+// today / yesterday / last7Days 必须在同一个快照里取。
+// 拆成两条语句时，跨午夜或并发写入会让「today」和「last7Days 末项」对不上
+// （第二条语句看到的是另一个快照）。这里用一条语句：CTE 算 7 天格子，
+// 汇总列从同一个 CTE 里取，today 与 last7Days 末项、yesterday 与倒数第二项
+// 在语法上就是同一个值。
+// 历史缺行按 0 计；累计是 `pv` 指标的全部历史行之和（每天至多一行）。
+// generate_series 保证正好 7 行，前端拿到的永远 7 项（升序）。
+func (q *Queries) ListSiteVisitSnapshot(ctx context.Context) ([]ListSiteVisitSnapshotRow, error) {
+	rows, err := q.db.Query(ctx, listSiteVisitSnapshot)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListSiteVisitSnapshotRow{}
 	for rows.Next() {
-		var viewer_key string
-		if err := rows.Scan(&viewer_key); err != nil {
-			return nil, err
-		}
-		items = append(items, viewer_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSiteVisitLast7Days = `-- name: ListSiteVisitLast7Days :many
-SELECT to_char(d::date, 'YYYY-MM-DD') AS day,
-       COALESCE(s.value, 0)::bigint AS visit_count
-FROM generate_series(current_date - 6, current_date, interval '1 day') AS d
-LEFT JOIN site_stats_daily s ON s.day = d::date AND s.metric = 'pv'
-ORDER BY d
-`
-
-type ListSiteVisitLast7DaysRow struct {
-	Day        string
-	VisitCount int64
-}
-
-// 用 generate_series 补齐没有访问的日期，前端拿到的永远正好 7 项（升序）。
-func (q *Queries) ListSiteVisitLast7Days(ctx context.Context) ([]ListSiteVisitLast7DaysRow, error) {
-	rows, err := q.db.Query(ctx, listSiteVisitLast7Days)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListSiteVisitLast7DaysRow{}
-	for rows.Next() {
-		var i ListSiteVisitLast7DaysRow
-		if err := rows.Scan(&i.Day, &i.VisitCount); err != nil {
+		var i ListSiteVisitSnapshotRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.VisitCount,
+			&i.TodayDay,
+			&i.TodayCount,
+			&i.YesterdayDay,
+			&i.YesterdayCount,
+			&i.TotalCount,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

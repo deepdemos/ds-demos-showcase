@@ -187,6 +187,11 @@ func TestIntegrationSiteVisitStats(t *testing.T) {
 	if got.Last7Days[6].Day != got.Today.Day || got.Last7Days[6].Count != 2 {
 		t.Fatalf("近 7 天最后一项 = %+v，期望今天 %s / 2", got.Last7Days[6], got.Today.Day)
 	}
+	// today/yesterday 与 last7Days 来自同一条快照查询：末项、倒数第二项必须逐字段相等。
+	if got.Last7Days[5].Day != got.Yesterday.Day || got.Last7Days[5].Count != got.Yesterday.Count {
+		t.Fatalf("近 7 天倒数第二项 = %+v，期望昨日 %s / %d",
+			got.Last7Days[5], got.Yesterday.Day, got.Yesterday.Count)
+	}
 	if got.OnlineSources.Count != 2 || got.OnlineSources.WindowSeconds != 120 {
 		t.Fatalf("在线来源 = %+v，期望 2 个 / 120 秒", got.OnlineSources)
 	}
