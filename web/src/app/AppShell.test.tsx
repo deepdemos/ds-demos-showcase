@@ -110,4 +110,12 @@ describe('AppShell 导航', () => {
     expect(within(nav).getByRole('link', { name: '作品库' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: '登录' }).length).toBeGreaterThan(0);
   });
+
+  test('页脚有切回默认版的出口，且不写死当前 default', () => {
+    renderShell();
+    expect(screen.getByRole('link', { name: '切回默认版' })).toHaveAttribute(
+      'href',
+      '/_frontend/default?next=%2F',
+    );
+  });
 });

@@ -17,6 +17,10 @@ describe('auth-layout', () => {
     expect(screen.queryByRole('navigation', { name: '主导航' })).toBeNull();
     expect(screen.getByRole('link', { name: 'DeepDemos 展示' })).toHaveAttribute('href', '/');
     expect(screen.getByRole('link', { name: '回作品库' })).toHaveAttribute('href', '/demos');
+    expect(screen.getByRole('link', { name: '切回默认版' })).toHaveAttribute(
+      'href',
+      '/_frontend/default?next=%2Flogin',
+    );
     expect(screen.getByText('登录表单')).toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { getUnreadNotificationCount } from '@/api';
+import { SwitchToDefaultLink, VariantFallbackNotice } from '@/components/layout/variant-rescue';
 import { Button, Input, Menu, NavList, type MenuItem } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
 import { primaryNav, userNav } from './navigation';
@@ -73,6 +74,7 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-gray-900">
+      <VariantFallbackNotice />
       <RouteTitle />
       <a
         href="#main"
@@ -207,6 +209,7 @@ export function AppShell() {
           <Link className="underline" to="/about">
             关于
           </Link>
+          <SwitchToDefaultLink />
           {import.meta.env.DEV ? (
             <Link className="underline" to="/dev-room">
               开发房间
