@@ -22,7 +22,7 @@ WHERE ($1::text IS NULL OR l.entity_type = $1::text)
   AND ($6::timestamptz IS NULL OR l.created_at >= $6::timestamptz)
   AND ($7::timestamptz IS NULL OR l.created_at <= $7::timestamptz)
   AND ($8::text IS NULL
-       OR l.reason ILIKE '%' || $8::text || '%')
+       OR strpos(lower(l.reason), lower($8::text)) > 0)
 `
 
 type CountAdminAuditParams struct {
@@ -70,7 +70,7 @@ WHERE ($1::text IS NULL OR l.entity_type = $1::text)
   AND ($6::timestamptz IS NULL OR l.created_at >= $6::timestamptz)
   AND ($7::timestamptz IS NULL OR l.created_at <= $7::timestamptz)
   AND ($8::text IS NULL
-       OR l.reason ILIKE '%' || $8::text || '%')
+       OR strpos(lower(l.reason), lower($8::text)) > 0)
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT $10 OFFSET $9
 `

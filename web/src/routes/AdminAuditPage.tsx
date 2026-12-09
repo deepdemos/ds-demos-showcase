@@ -144,7 +144,8 @@ export function AdminAuditPage() {
       return;
     }
     setFormError(null);
-    setFilters({ ...draft, entityId });
+    // 归一化去掉前导零：'0012' 与 '12' 是同一次查询，否则 queryKey 会裂成两份缓存。
+    setFilters({ ...draft, entityId: entityId === '' ? '' : String(parsed) });
     setPage(1);
   };
 

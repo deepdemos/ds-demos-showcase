@@ -40,6 +40,30 @@ func TestAdminAuditNotWiredReturns503(t *testing.T) {
 	}
 }
 
+func TestAuditSnapshotKeepsLargeIntegers(t *testing.T) {
+	got := auditSnapshot([]byte(`{"entity_id":9007199254740993,"nested":{"id":9007199254740995}}`))
+	if got == nil {
+		t.Fatal("大整数快照被吞成 nil")
+	}
+	number, ok := (*got)["entity_id"].(json.Number)
+	if !ok || number.String() != "9007199254740993" {
+		t.Fatalf("entity_id = %#v，想要 json.Number(9007199254740993)", (*got)["entity_id"])
+	}
+	nested, ok := (*got)["nested"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("nested = %#v，想要对象", (*got)["nested"])
+	}
+	if number, ok := nested["id"].(json.Number); !ok || number.String() != "9007199254740995" {
+		t.Fatalf("nested.id = %#v，想要 json.Number(9007199254740995)", nested["id"])
+	}
+	if got := auditSnapshot([]byte("null")); got != nil {
+		t.Fatalf("null 快照 = %#v，想要 nil", *got)
+	}
+	if got := auditSnapshot([]byte("{不是 JSON")); got != nil {
+		t.Fatalf("坏快照 = %#v，想要 nil", *got)
+	}
+}
+
 func TestIntegrationAdminAuditPermissionsFiltersAndReadOnly(t *testing.T) {
 	h, idSvc, pool := newModelTestHandler(t)
 	ctx := context.Background()
@@ -95,6 +119,26 @@ RETURNING id`, entityID+1, reason+"-系统", requestID,
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_log WHERE request_id=$1`, requestID)
 	})
+
+	// reason 里带 `%` / `_`：关键词必须按字面子串匹配，不能被当成 LIKE 通配符。
+	// 旧写法搜 `100%` 会连只有 "100" 的行一起命中，搜 `batch_job` 会命中 "batchXjob"。
+	var percentAuditID, decoyAuditID int64
+	if err := pool.QueryRow(ctx, `
+INSERT INTO audit_log
+  (actor_type, actor_role, action, entity_type, entity_id, after, reason, request_id)
+VALUES ('system', 'system', 'create', 'proposal', $1, '{"status":"pending"}'::jsonb, $2, $3)
+RETURNING id`, entityID+2, "字面 100% 与 batch_job 都在", requestID,
+	).Scan(&percentAuditID); err != nil {
+		t.Fatalf("插入含 %% 的审计失败: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+INSERT INTO audit_log
+  (actor_type, actor_role, action, entity_type, entity_id, after, reason, request_id)
+VALUES ('system', 'system', 'create', 'proposal', $1, '{"status":"pending"}'::jsonb, $2, $3)
+RETURNING id`, entityID+3, "干扰 100 与 batchXjob 都在", requestID,
+	).Scan(&decoyAuditID); err != nil {
+		t.Fatalf("插入干扰审计失败: %v", err)
+	}
 
 	// 未登录 401；普通用户与 moderator 403；admin 200。
 	if rec := adminAuditRequest(t, h, "", ""); rec.Code != http.StatusUnauthorized {
@@ -164,6 +208,40 @@ RETURNING id`, entityID+1, reason+"-系统", requestID,
 	}
 	if list.Items[0].ActorId != nil || list.Items[0].ActorName != "" {
 		t.Fatalf("系统行操作者 = %+v，想要 actorId=null / 空名", list.Items[0])
+	}
+
+	// reason 是字面子串：`%` / `_` 不许当通配符（旧 ILIKE 写法两处都会多命中干扰行）。
+	for _, tc := range []struct {
+		keyword string
+		wantID  int64
+	}{
+		{"100%", percentAuditID},
+		{"batch_job", percentAuditID},
+		{"BATCH_JOB", percentAuditID}, // 大小写不敏感仍要成立
+	} {
+		rec := adminAuditRequest(t, h, adminSID, "?pageSize=100&reason="+url.QueryEscape(tc.keyword))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("reason=%q = %d（body=%s）", tc.keyword, rec.Code, rec.Body.String())
+		}
+		var filtered api.AuditLogList
+		if err := json.Unmarshal(rec.Body.Bytes(), &filtered); err != nil {
+			t.Fatalf("reason=%q 不是合法 JSON: %v", tc.keyword, err)
+		}
+		if len(filtered.Items) != 1 || filtered.Items[0].Id != tc.wantID || filtered.Total != 1 {
+			t.Fatalf("reason=%q 命中 items=%+v total=%d，想要只有 %d（干扰行 %d 不该进来）",
+				tc.keyword, filtered.Items, filtered.Total, tc.wantID, decoyAuditID)
+		}
+	}
+	// 去掉 `%` 后 "100" 才是真子串：两行都该命中，证明上面不是把关键词整段丢掉。
+	rec = adminAuditRequest(t, h, adminSID, "?pageSize=100&reason=100")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reason=100 = %d（body=%s）", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("reason=100 不是合法 JSON: %v", err)
+	}
+	if list.Total != 2 || len(list.Items) != 2 {
+		t.Fatalf("reason=100 命中 total=%d items=%d，想要 2 行", list.Total, len(list.Items))
 	}
 
 	// 分页：pageSize=1 时 total 仍是全部命中数。

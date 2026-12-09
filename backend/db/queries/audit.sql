@@ -18,7 +18,7 @@ WHERE (sqlc.narg('entity_type')::text IS NULL OR l.entity_type = sqlc.narg('enti
   AND (sqlc.narg('from_time')::timestamptz IS NULL OR l.created_at >= sqlc.narg('from_time')::timestamptz)
   AND (sqlc.narg('to_time')::timestamptz IS NULL OR l.created_at <= sqlc.narg('to_time')::timestamptz)
   AND (sqlc.narg('reason')::text IS NULL
-       OR l.reason ILIKE '%' || sqlc.narg('reason')::text || '%')
+       OR strpos(lower(l.reason), lower(sqlc.narg('reason')::text)) > 0)
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT sqlc.arg('row_limit') OFFSET sqlc.arg('row_offset');
 
@@ -34,7 +34,7 @@ WHERE (sqlc.narg('entity_type')::text IS NULL OR l.entity_type = sqlc.narg('enti
   AND (sqlc.narg('from_time')::timestamptz IS NULL OR l.created_at >= sqlc.narg('from_time')::timestamptz)
   AND (sqlc.narg('to_time')::timestamptz IS NULL OR l.created_at <= sqlc.narg('to_time')::timestamptz)
   AND (sqlc.narg('reason')::text IS NULL
-       OR l.reason ILIKE '%' || sqlc.narg('reason')::text || '%');
+       OR strpos(lower(l.reason), lower(sqlc.narg('reason')::text)) > 0);
 
 -- name: ListAuditActionCatalog :many
 SELECT key, description, is_active FROM audit_actions ORDER BY is_active DESC, key;

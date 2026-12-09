@@ -1,6 +1,6 @@
 {
-  "buildId": "sha256:b355e732965a5fcd",
-  "sourceManifestSha256": "4a2fcbe06f2bb1457c2900578bc991228c560407dfd67113459eb9234fd377d3",
+  "buildId": "sha256:c4137f672d5dd3b9",
+  "sourceManifestSha256": "c065fe45075fe47d22bf38d863516274c4039e0d64d91a8817a3318f2fe8db3b",
   "note": "边沿配置覆盖所有启用变种；每套产物落在自己的 /<id>/；build-meta 只登记启用变种。buildId 只落在产物旁元数据，不写入源清单。",
   "variants": {
     "classic": {
@@ -11,6 +11,7 @@
         "^\\/about$",
         "^\\/admin$",
         "^\\/admin\\/appeals$",
+        "^\\/admin\\/audit$",
         "^\\/admin\\/featured$",
         "^\\/admin\\/inbox$",
         "^\\/admin\\/models$",

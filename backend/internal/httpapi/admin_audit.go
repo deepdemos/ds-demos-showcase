@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -209,8 +211,16 @@ func auditSnapshot(raw []byte) *map[string]interface{} {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
 	}
+	// UseNumber 保真 64 位整数：默认解码成 float64 会把超过 2^53-1 的 id 悄悄截断，
+	// 而快照正是拿来追溯「改了哪个 id」的。
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
 	var snapshot map[string]interface{}
-	if err := json.Unmarshal(raw, &snapshot); err != nil || snapshot == nil {
+	if err := decoder.Decode(&snapshot); err != nil {
+		slog.Warn("审计快照不是合法 JSON 对象，按空值返回", "err", err)
+		return nil
+	}
+	if snapshot == nil {
 		return nil
 	}
 	return &snapshot
