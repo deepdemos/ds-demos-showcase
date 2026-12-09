@@ -22,7 +22,8 @@ import (
 // 都要还能指回原行。合并把自己的引用搬走；退役只改状态。
 //
 // 读列表带两个计数：`demoCount` 数全部引用（合并要搬的就是它们），
-// `childCount` 数子项（有子项时合并与退役都要先改挂）。
+// `childCount` 只数 **active** 子项（有活着的子项时合并与退役都要先改挂；
+// 已退役的子项不挡路，否则它们会永久锁死父项）。
 
 const permClassificationEdit = "classification.edit"
 
@@ -142,8 +143,9 @@ func (h *Handler) UpdateAdminClassification(w http.ResponseWriter, r *http.Reque
 
 // MergeAdminClassification 对应 POST /api/v1/admin/classifications/{id}/merge。
 //
-// 设计 §4.4：先拒绝维度不同 / 自合并 / 源有子项；再把引用搬到目标（撞主键的先删）；
-// 最后把源标成 deprecated 并写 merged_into_id。源行不删。
+// 设计 §4.4：先拒绝维度不同 / 自合并 / 源有活着的子项；再把引用搬到目标（撞主键的先删）；
+// 然后把源标成 deprecated 并写 merged_into_id；最后把「已经指向源项」的行改指目标，
+// 多跳链收敛成单跳。源行不删。
 func (h *Handler) MergeAdminClassification(w http.ResponseWriter, r *http.Request, id int64) {
 	if h.queries == nil || h.identity == nil || h.pool == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
@@ -246,9 +248,24 @@ func (h *Handler) MergeAdminClassification(w http.ResponseWriter, r *http.Reques
 		unavailable(w, err)
 		return
 	}
-	if err := q.MergeClassification(ctx, store.MergeClassificationParams{
+	moved, err := q.MergeClassification(ctx, store.MergeClassificationParams{
 		ID:           id,
 		MergedIntoID: pgtype.Int8{Int64: target.ID, Valid: true},
+	})
+	if err != nil {
+		unavailable(w, err)
+		return
+	}
+	if moved != 1 {
+		// 行是按 id 锁住的，正常走不到这里；真到了就是状态在判定与写入之间变了，
+		// 此时写审计等于承认一次没发生的动作。
+		writeError(w, http.StatusConflict, api.Conflict, "分类项状态已变化，请重试")
+		return
+	}
+	// 多跳收敛：之前已经指向源项的行改指目标项，`merged_into_id` 永远是终点。
+	if err := q.RedirectMergedInto(ctx, store.RedirectMergedIntoParams{
+		SourceID: pgtype.Int8{Int64: id, Valid: true},
+		TargetID: pgtype.Int8{Int64: target.ID, Valid: true},
 	}); err != nil {
 		unavailable(w, err)
 		return
@@ -328,8 +345,14 @@ func (h *Handler) RetireAdminClassification(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := q.RetireClassification(ctx, id); err != nil {
+	retired, err := q.RetireClassification(ctx, id)
+	if err != nil {
 		unavailable(w, err)
+		return
+	}
+	if retired != 1 {
+		// 与合并同一口径：没改到行就不写审计。
+		writeError(w, http.StatusConflict, api.Conflict, "分类项状态已变化，请重试")
 		return
 	}
 	if err := insertClassificationAudit(ctx, q, actor, "status_set", id,

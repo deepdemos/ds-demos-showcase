@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,6 +44,7 @@ const (
 	proposalDescriptionMax = 2000
 	proposalHomepageMax    = 500
 	proposalCategoryMax    = 64
+	proposalSlugMax        = 64
 
 	// 频控兜底：设置键 `proposal.max_per_day` 缺行时用这个数。
 	proposalDailyCapFallback = 10
@@ -272,6 +274,10 @@ func normalizeProposalPayload(kind string, raw map[string]interface{}) (map[stri
 // 与设计 §4.7 / G9 一致：payload 是 `{dimension, slug, label}`，
 // 去重键 `dimension:slug` 与批准执行器写进 `classifications` 的键同源。
 // `label` 缺省用 slug —— 执行器也是这个兜底，提交侧先补齐，审核员看到的形状才一致。
+//
+// 维度是不是真的存在、是不是 `open`，**不在这里判断**：那是
+// `GetClassificationDimensionMode` 一处的事（见 SubmitProposal）。词表在库里，
+// 在这里再抄一份取值域，改词表就得改代码，两份迟早不一致。
 func normalizeClassificationPayload(raw map[string]interface{}) (map[string]interface{}, string, error) {
 	allowed := map[string]bool{"dimension": true, "slug": true, "label": true}
 	for key := range raw {
@@ -284,16 +290,16 @@ func normalizeClassificationPayload(raw map[string]interface{}) (map[string]inte
 	if err != nil {
 		return nil, "", err
 	}
-	switch dimension {
-	case "genre", "technique", "subject":
-	default:
-		return nil, "", fmt.Errorf("dimension 只能是 genre / technique / subject")
-	}
 
-	slug, err := requiredText(raw, "slug", 64, "slug")
+	rawSlug, err := requiredText(raw, "slug", proposalSlugMax, "slug")
 	if err != nil {
 		return nil, "", err
 	}
+	slug, err := classificationSlug(rawSlug)
+	if err != nil {
+		return nil, "", err
+	}
+
 	label, err := optionalText(raw, "label", proposalNameMax, "展示名")
 	if err != nil {
 		return nil, "", err
@@ -307,6 +313,28 @@ func normalizeClassificationPayload(raw map[string]interface{}) (map[string]inte
 		"slug":      slug,
 		"label":     label,
 	}, dimension + ":" + slug, nil
+}
+
+// classificationSlug 收窄用户提交的分类 slug。
+//
+// 两件事，都因为 slug 不只是展示用的字符串：
+//   - 它是去重键 `dimension:slug` 的后半段，里面再出现冒号，键就拆不开了；
+//   - 空白与控制字符会让同一条分类在库里长出两个写法（`霓虹 都市` 与 `霓虹都市`）。
+//
+// 归一化只做仓库对用户输入一贯的那一步（`strings.ToLower`，形状见 catalog.go 的
+// 查询串处理），**不折成 ASCII**：题材的 slug 本来就是中文（`魔方` / `霓虹都市`），
+// 走 slug.Fold 会得到空串，那就把中文题材挡在门外了。
+func classificationSlug(slug string) (string, error) {
+	folded := strings.ToLower(slug)
+	for _, r := range folded {
+		switch {
+		case r == ':':
+			return "", errors.New("slug 不能包含冒号（它是去重键的分隔符）")
+		case unicode.IsSpace(r), unicode.IsControl(r):
+			return "", errors.New("slug 不能包含空白或控制字符")
+		}
+	}
+	return folded, nil
 }
 
 // normalizeBenchmarkPayload 校验 new_benchmark 的形状（#525 的提交侧）。

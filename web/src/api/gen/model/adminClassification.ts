@@ -72,7 +72,8 @@ export interface AdminClassification {
      */
   demoCount: number;
   /**
-     * 以它为父项的分类项数（含已退役的子项）
+     * 以它为父项、且仍是 `active` 的子项数。已退役的子项不计入——它们不需要改挂，
+     * 也不该把父项永久锁死；而 `active` 子项只要还剩一个，合并与退役都会被拒绝。
      * @minimum 0
      */
   childCount: number;

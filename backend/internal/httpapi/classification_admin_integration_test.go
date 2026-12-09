@@ -201,12 +201,70 @@ func TestIntegrationAdminClassificationRenameAndRetire(t *testing.T) {
 	if rec := classAdminCall(t, h, http.MethodPost, "/api/v1/admin/classifications/"+itoa(int(itemID))+"/retire", adminSID, ""); rec.Code != http.StatusConflict {
 		t.Fatalf("重复退役 = %d，想要 409；body=%s", rec.Code, rec.Body.String())
 	}
+	// 编号不是正整数：契约里退役的 400 就指这一条，不是「未登录」或「没权限」的别名。
+	if rec := classAdminCall(t, h, http.MethodPost, "/api/v1/admin/classifications/0/retire", adminSID, ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("退役编号 0 = %d，想要 400；body=%s", rec.Code, rec.Body.String())
+	}
 
 	// 有子项时不能退役。
 	parentID := mkClassID(t, pool, "genre", "it-cls-retire-parent-"+tag, "父级", nil)
-	mkClassID(t, pool, "genre", "it-cls-retire-child-"+tag, "子级", &parentID)
+	childID := mkClassID(t, pool, "genre", "it-cls-retire-child-"+tag, "子级", &parentID)
 	if rec := classAdminCall(t, h, http.MethodPost, "/api/v1/admin/classifications/"+itoa(int(parentID))+"/retire", adminSID, ""); rec.Code != http.StatusConflict {
 		t.Fatalf("退役有子项的分类 = %d，想要 409；body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 子项退役之后不该再挡父项：childCount 只数 active 子项。含退役子项的话，
+	// 退役过的子项会把父项永久锁死 —— 既不能退役也不能合并，也没有操作能解开。
+	if rec := classAdminCall(t, h, http.MethodPost, "/api/v1/admin/classifications/"+itoa(int(childID))+"/retire", adminSID, ""); rec.Code != http.StatusOK {
+		t.Fatalf("退役子项 = %d，想要 200；body=%s", rec.Code, rec.Body.String())
+	}
+	if p := findClass(adminListClassifications(t, h, adminSID), parentID); p == nil || p.ChildCount != 0 {
+		t.Fatalf("子项退役后父级 = %+v，想要 childCount 0", p)
+	}
+	if rec := classAdminCall(t, h, http.MethodPost, "/api/v1/admin/classifications/"+itoa(int(parentID))+"/retire", adminSID, ""); rec.Code != http.StatusOK {
+		t.Fatalf("退役只剩退役子项的分类 = %d，想要 200；body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestIntegrationAdminClassificationMergeChain 钉住多跳收敛：
+// A 已经合并到 B，再把 B 合并到 C —— A 的归宿必须**直接**变成 C。
+//
+// 不收敛的话 `merged_into_id` 会分裂成「可能是终点，也可能只是下一站」：
+// 读的人得自己爬链，链上一环被清理就断在半路。
+func TestIntegrationAdminClassificationMergeChain(t *testing.T) {
+	h, idSvc, pool := newSortHandler(t)
+	h.WithPool(pool)
+	adminSID := mkAdmin(t, pool, idSvc, "cls-chain")
+	tag := uniq()
+
+	aID := mkClassID(t, pool, "genre", "it-cls-chain-a-"+tag, "A", nil)
+	bID := mkClassID(t, pool, "genre", "it-cls-chain-b-"+tag, "B", nil)
+	cID := mkClassID(t, pool, "genre", "it-cls-chain-c-"+tag, "C", nil)
+
+	for _, hop := range []struct {
+		name     string
+		sourceID int64
+		targetID int64
+	}{{"A→B", aID, bID}, {"B→C", bID, cID}} {
+		if rec := classAdminCall(t, h, http.MethodPost, "/api/v1/admin/classifications/"+itoa(int(hop.sourceID))+"/merge", adminSID,
+			`{"targetId":`+itoa(int(hop.targetID))+`}`); rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d，想要 200；body=%s", hop.name, rec.Code, rec.Body.String())
+		}
+	}
+
+	var aMerged int64
+	if err := pool.QueryRow(context.Background(),
+		`SELECT merged_into_id FROM classifications WHERE id = $1`, aID).Scan(&aMerged); err != nil {
+		t.Fatalf("回读 A 的归宿失败: %v", err)
+	}
+	if aMerged != cID {
+		t.Fatalf("A.merged_into_id = %d，想要 C(%d)——多跳链没收敛成单跳", aMerged, cID)
+	}
+
+	// 读接口必须给出同一答案，否则前端还得自己爬链。
+	if a := findClass(adminListClassifications(t, h, adminSID), aID); a == nil ||
+		a.MergedIntoId == nil || *a.MergedIntoId != cID {
+		t.Fatalf("列表里的 A = %+v，想要 mergedIntoId = C(%d)", a, cID)
 	}
 }
 

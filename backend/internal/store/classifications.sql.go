@@ -15,9 +15,15 @@ const countClassificationChildren = `-- name: CountClassificationChildren :one
 SELECT count(*)::int AS child_count
 FROM classifications
 WHERE parent_id = $1
+  AND status = 'active'
 `
 
-// 含已退役的子项：只要还挂着 parent_id，父项就不能退役或合并掉。
+// 只数 **active** 子项。
+//
+// 已退役的子项不会因为父项退役或合并而变得不可用，也不需要再改挂到别处；
+// 把它一起数进来，退役子项就会永久锁死父项（既不能退役也不能合并，且没有任何
+// 操作能解开）。提示文案让人去「先把子项改挂到别处」，指的正是这些还活着、
+// 投稿时还能被选中的子项。
 func (q *Queries) CountClassificationChildren(ctx context.Context, parentID pgtype.Int8) (int32, error) {
 	row := q.db.QueryRow(ctx, countClassificationChildren, parentID)
 	var child_count int32
@@ -64,7 +70,8 @@ SELECT c.id, c.dimension, c.slug, c.label, c.description,
        (SELECT count(*) FROM demo_classifications dc
         WHERE dc.classification_id = c.id)::int AS demo_count,
        (SELECT count(*) FROM classifications child
-        WHERE child.parent_id = c.id)::int AS child_count
+        WHERE child.parent_id = c.id
+          AND child.status = 'active')::int AS child_count
 FROM classifications c
 JOIN classification_dimensions dm ON dm.dimension = c.dimension
 WHERE c.id = $1
@@ -223,7 +230,8 @@ SELECT c.id, c.dimension, c.slug, c.label, c.description,
        (SELECT count(*) FROM demo_classifications dc
         WHERE dc.classification_id = c.id)::int AS demo_count,
        (SELECT count(*) FROM classifications child
-        WHERE child.parent_id = c.id)::int AS child_count
+        WHERE child.parent_id = c.id
+          AND child.status = 'active')::int AS child_count
 FROM classifications c
 JOIN classification_dimensions dm ON dm.dimension = c.dimension
 ORDER BY dm.sort, c.sort, c.dimension, c.slug
@@ -535,7 +543,7 @@ func (q *Queries) LockClassificationsForUpdate(ctx context.Context, dollar_1 []i
 	return items, nil
 }
 
-const mergeClassification = `-- name: MergeClassification :exec
+const mergeClassification = `-- name: MergeClassification :execrows
 UPDATE classifications
 SET status = 'deprecated',
     merged_into_id = $2,
@@ -550,9 +558,14 @@ type MergeClassificationParams struct {
 }
 
 // 软删：源行保留，`merged_into_id` 就是「它去了哪」的唯一线索。
-func (q *Queries) MergeClassification(ctx context.Context, arg MergeClassificationParams) error {
-	_, err := q.db.Exec(ctx, mergeClassification, arg.ID, arg.MergedIntoID)
-	return err
+// 带 `AND status = 'active'`：调用方按受影响行数确认「这一次真的改了 1 行」，
+// 0 行说明状态在判定与写入之间变了，不该继续写审计。
+func (q *Queries) MergeClassification(ctx context.Context, arg MergeClassificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, mergeClassification, arg.ID, arg.MergedIntoID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const moveDemoClassificationRefs = `-- name: MoveDemoClassificationRefs :exec
@@ -569,6 +582,28 @@ type MoveDemoClassificationRefsParams struct {
 // 合并迁关联：源项的历史引用整体改指目标项，作品本身不动。
 func (q *Queries) MoveDemoClassificationRefs(ctx context.Context, arg MoveDemoClassificationRefsParams) error {
 	_, err := q.db.Exec(ctx, moveDemoClassificationRefs, arg.ClassificationID, arg.ClassificationID_2)
+	return err
+}
+
+const redirectMergedInto = `-- name: RedirectMergedInto :exec
+UPDATE classifications
+SET merged_into_id = $1,
+    updated_at = now()
+WHERE merged_into_id = $2
+`
+
+type RedirectMergedIntoParams struct {
+	TargetID pgtype.Int8
+	SourceID pgtype.Int8
+}
+
+// 多跳合并收敛成单跳：A 已经指向 B，现在 B 又被合并到 C —— A 直接改指 C。
+//
+// 必须与 MergeClassification 同一事务、且在它之后：先写 B→C，再来改「指向 B 的行」。
+// 不重定向的话，历史引用得爬两跳才到归宿，中间任何一环被清理都会断在半路；
+// 而且 `merged_into_id` 的语义会分裂成「可能是终点，也可能只是下一站」。
+func (q *Queries) RedirectMergedInto(ctx context.Context, arg RedirectMergedIntoParams) error {
+	_, err := q.db.Exec(ctx, redirectMergedInto, arg.TargetID, arg.SourceID)
 	return err
 }
 
@@ -590,7 +625,7 @@ func (q *Queries) RenameClassification(ctx context.Context, arg RenameClassifica
 	return err
 }
 
-const retireClassification = `-- name: RetireClassification :exec
+const retireClassification = `-- name: RetireClassification :execrows
 UPDATE classifications
 SET status = 'deprecated',
     updated_at = now()
@@ -599,7 +634,11 @@ WHERE id = $1
 `
 
 // 退役只改状态，不动引用：详情页仍要显示历史值（TAG-008）。
-func (q *Queries) RetireClassification(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, retireClassification, id)
-	return err
+// 与 MergeClassification 同口径：受影响行数必须是 1，调用方才写审计。
+func (q *Queries) RetireClassification(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, retireClassification, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -703,8 +703,9 @@ export const getListAdminClassificationsUrl = () => {
  *
  * `demoCount` 统计 `demo_classifications` 的全部引用（含未发布、已下架的作品），
  * 因为合并要搬走的就是这些行；它**不是**公开目录里那个「筛选后会看到几件」的口径。
- * `childCount` 统计以它为父项的分类项（含已退役的子项）——有子项时合并与退役都
- * 会被拒绝，先把子项改挂到别处。
+ * `childCount` 统计以它为父项、且仍是 `active` 的子项——有活着的子项时合并与退役
+ * 都会被拒绝，先把子项改挂到别处。已退役的子项不计入：它们既不需要改挂，也不该
+ * 把父项永久锁死。
  *
  * `mergedIntoId` 非空表示这一项已被合并：它仍然是 `deprecated`，历史引用指过来时
  * 可以顺着这个 id 找到归宿。
@@ -876,9 +877,13 @@ export const getMergeAdminClassificationUrl = (id: number,) => {
  * 同一件作品同时挂着源项与目标项时，搬过去会产生主键冲突——这种重复直接丢掉
  * 源行，而不是让整次合并失败。
  *
- * 拒绝的情况：源与目标是同一项（400）；源或目标不存在（404）；维度不同、源已有
- * 子项、源或目标已经不是 `active`（409）。目标必须是 `active` 且没有归宿，否则
- * 「合并到一条已退役的值」等于把引用藏起来。
+ * 已经指向源项的行（`mergedIntoId = 源项`，即早先被合并进来的项）会在同一事务里
+ * 改指目标项：A→B 之后再把 B→C，A 的归宿直接变成 C。不收敛的话，每个读的人都要
+ * 自己爬链，链上一环被清理就断在半路。
+ *
+ * 拒绝的情况：源与目标是同一项（400）；源或目标不存在（404）；维度不同、源还有
+ * `active` 子项、源或目标已经不是 `active`（409）。目标必须是 `active` 且没有归宿，
+ * 否则「合并到一条已退役的值」等于把引用藏起来。
  * @summary 合并分类项（软删，不删行）
  */
 export const mergeAdminClassification = async (id: number,
@@ -920,6 +925,11 @@ export type retireAdminClassificationResponse200 = {
   status: 200
 }
 
+export type retireAdminClassificationResponse400 = {
+  data: Error
+  status: 400
+}
+
 export type retireAdminClassificationResponse401 = {
   data: Error
   status: 401
@@ -948,7 +958,7 @@ export type retireAdminClassificationResponse503 = {
 export type retireAdminClassificationResponseSuccess = (retireAdminClassificationResponse200) & {
   headers: Headers;
 };
-export type retireAdminClassificationResponseError = (retireAdminClassificationResponse401 | retireAdminClassificationResponse403 | retireAdminClassificationResponse404 | retireAdminClassificationResponse409 | retireAdminClassificationResponse503) & {
+export type retireAdminClassificationResponseError = (retireAdminClassificationResponse400 | retireAdminClassificationResponse401 | retireAdminClassificationResponse403 | retireAdminClassificationResponse404 | retireAdminClassificationResponse409 | retireAdminClassificationResponse503) & {
   headers: Headers;
 };
 
@@ -966,8 +976,9 @@ export const getRetireAdminClassificationUrl = (id: number,) => {
  * 把分类项标成 `deprecated`。已有作品引用**不搬、不删**：详情页继续显示它并标注
  * 「已退役」（TAG-008），投稿页不再允许选它。
  *
- * 拒绝有子项的分类项（409）——先把子项改挂到别处；也拒绝已经不存在的项（404）
- * 与已经退役/已合并的项（409）。
+ * 拒绝还有 `active` 子项的分类项（409）——先把子项改挂到别处；已退役的子项不算，
+ * 它们既不需要改挂，也不该把父项锁死。也拒绝已经不存在的项（404）与已经退役/已合并
+ * 的项（409）。
  * @summary 退役分类项（不删行）
  */
 export const retireAdminClassification = async (id: number, options?: RequestInit): Promise<retireAdminClassificationResponse> => {

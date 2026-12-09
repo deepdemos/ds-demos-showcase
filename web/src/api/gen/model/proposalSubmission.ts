@@ -40,7 +40,9 @@ export interface ProposalSubmission {
      * 按 kind 的形状（与 `ck_proposals_payload` 同源的必填子集，应用层再收窄）。
      * `new_benchmark` 要求 `name`；`homepage_url` / `publisher` / `description` / `category` 可选。
      * `new_classification` 要求 `dimension` 与 `slug`，`label` 可选（缺省用 slug）。
-     * `dimension` 必须是 `open` 维度；`fixed` 维度回 422，管理员先建值。
+     * `slug` 是去重键 `dimension:slug` 的后半段，且大小写归一：折成小写后不能含
+     * 冒号、空白或控制字符（中文 slug 原样保留）；违者回 400。
+     * `dimension` 必须真实存在且是 `open` 维度；`fixed` 维度回 422，管理员先建值。
      * 通过后只生成提案，不写 `classifications` 表。
      */
   payload: ProposalSubmissionPayload;

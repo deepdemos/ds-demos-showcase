@@ -197,7 +197,7 @@
     ],
     "POST /api/v1/admin/classifications/{id}/retire": [
       {
-        "case": "有子项或已退役的分类项回 409，行不删",
+        "case": "编号不是正整数回 400；有子项或已退役的分类项回 409，行不删",
         "test": {
           "file": "backend/internal/httpapi/classification_admin_integration_test.go",
           "name": "TestIntegrationAdminClassificationRenameAndRetire"

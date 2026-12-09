@@ -176,11 +176,13 @@ func TestIntegrationSubmitProposalNewClassification(t *testing.T) {
 	if rec := submitProposal(t, h, sid, fixed); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("fixed 维度 = %d，想要 422：%s", rec.Code, rec.Body.String())
 	}
-	// 未登记维度 / 缺 slug / 多余字段：400。
+	// 未登记维度 / 缺 slug / 多余字段 / slug 里带冒号：400。
+	// 最后一条是去重键的事：`subject:<slug>` 里再出现冒号就拆不开了。
 	for _, bad := range []string{
 		`{"kind":"new_classification","payload":{"dimension":"mood","slug":"` + tag + `"}}`,
 		`{"kind":"new_classification","payload":{"dimension":"subject"}}`,
 		`{"kind":"new_classification","payload":{"dimension":"subject","slug":"` + tag + `","scores":[]}}`,
+		`{"kind":"new_classification","payload":{"dimension":"subject","slug":"cs:go-` + tag + `"}}`,
 	} {
 		if rec := submitProposal(t, h, sid, bad); rec.Code != http.StatusBadRequest {
 			t.Fatalf("非法分类提案 %s = %d，想要 400", bad, rec.Code)
