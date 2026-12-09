@@ -71,9 +71,25 @@ export type ListDemosParams = {
    */
   model?: string[];
   /**
-   * 关键词，匹配标题或简介（子串匹配，不区分大小写）。
+   * 按作者筛选，可重复（`?author=alice&author=bob`），维度内 OR、维度间 AND。
+   *
+   * 取值是**公开用户名**（`profiles.username`，即 `GET /api/v1/users/{username}`
+   * 里的那个标识），大小写不敏感；不是内部 `users.id`——把它暴露成查询参数
+   * 既没有可读性，也等于让外部依赖数据库主键。
+   *
+   * 与分类筛选一样，**不存在的用户名不报错、也不命中**。作者注销后其作品
+   * 若仍在列表上，旧用户名（`username_history`）不代表当前作者，也不命中。
+   * @maxItems 50
+   */
+  author?: string[];
+  /**
+   * 关键词，匹配标题、简介与分类文本（分类的 `label` 或 `slug`），
+   * 子串匹配、不区分大小写。
    *
    * 空串与全空格等同没传；超过 100 个字返回 400，不静默截断。
+   *
+   * 只命中分类时，`matchedIn` 返回 `classification`——结果卡片的标题里
+   * 看不到关键词，界面要能说明为什么这条算命中。
    * @maxLength 100
    */
   q?: string;

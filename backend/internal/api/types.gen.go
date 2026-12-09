@@ -158,8 +158,9 @@ const (
 
 // Defines values for DemoDetailMatchedIn.
 const (
-	DemoDetailMatchedInDescription DemoDetailMatchedIn = "description"
-	DemoDetailMatchedInTitle       DemoDetailMatchedIn = "title"
+	DemoDetailMatchedInClassification DemoDetailMatchedIn = "classification"
+	DemoDetailMatchedInDescription    DemoDetailMatchedIn = "description"
+	DemoDetailMatchedInTitle          DemoDetailMatchedIn = "title"
 )
 
 // Defines values for DemoDetailModerationState.
@@ -178,8 +179,9 @@ const (
 
 // Defines values for DemoSummaryMatchedIn.
 const (
-	DemoSummaryMatchedInDescription DemoSummaryMatchedIn = "description"
-	DemoSummaryMatchedInTitle       DemoSummaryMatchedIn = "title"
+	DemoSummaryMatchedInClassification DemoSummaryMatchedIn = "classification"
+	DemoSummaryMatchedInDescription    DemoSummaryMatchedIn = "description"
+	DemoSummaryMatchedInTitle          DemoSummaryMatchedIn = "title"
 )
 
 // Defines values for ErrorCode.
@@ -1202,10 +1204,11 @@ type DemoDetail struct {
 	// `archived` / `removed` 可见但为墓碑态。
 	LifecycleState LifecycleState `json:"lifecycleState"`
 
-	// MatchedIn 这条结果是因为**标题**命中搜索词，还是只有**简介**命中。
+	// MatchedIn 这条结果是因为**标题**、**简介**还是**分类文本**命中搜索词。
+	// 优先级依次为标题 → 简介 → 分类：多处同时命中时只报最靠前的一处。
 	//
-	// 没有搜索词时恒为 `title`。只匹配简介时，列表上显示的标题里看不到关键词，
-	// 界面必须标出来——否则用户会以为「搜出来的东西不相关」。
+	// 没有搜索词时恒为 `title`。只匹配简介或分类时，列表上显示的标题里
+	// 看不到关键词，界面必须标出来——否则用户会以为「搜出来的东西不相关」。
 	MatchedIn DemoDetailMatchedIn `json:"matchedIn"`
 
 	// Models 这一版声明的模型（`demo_revision_models`），按名字排序。
@@ -1254,10 +1257,11 @@ type DemoDetail struct {
 	ViewCount int64 `json:"viewCount"`
 }
 
-// DemoDetailMatchedIn 这条结果是因为**标题**命中搜索词，还是只有**简介**命中。
+// DemoDetailMatchedIn 这条结果是因为**标题**、**简介**还是**分类文本**命中搜索词。
+// 优先级依次为标题 → 简介 → 分类：多处同时命中时只报最靠前的一处。
 //
-// 没有搜索词时恒为 `title`。只匹配简介时，列表上显示的标题里看不到关键词，
-// 界面必须标出来——否则用户会以为「搜出来的东西不相关」。
+// 没有搜索词时恒为 `title`。只匹配简介或分类时，列表上显示的标题里
+// 看不到关键词，界面必须标出来——否则用户会以为「搜出来的东西不相关」。
 type DemoDetailMatchedIn string
 
 // DemoDetailModerationState 当前版本的审核态。
@@ -1369,10 +1373,11 @@ type DemoSummary struct {
 	// `archived` / `removed` 可见但为墓碑态。
 	LifecycleState LifecycleState `json:"lifecycleState"`
 
-	// MatchedIn 这条结果是因为**标题**命中搜索词，还是只有**简介**命中。
+	// MatchedIn 这条结果是因为**标题**、**简介**还是**分类文本**命中搜索词。
+	// 优先级依次为标题 → 简介 → 分类：多处同时命中时只报最靠前的一处。
 	//
-	// 没有搜索词时恒为 `title`。只匹配简介时，列表上显示的标题里看不到关键词，
-	// 界面必须标出来——否则用户会以为「搜出来的东西不相关」。
+	// 没有搜索词时恒为 `title`。只匹配简介或分类时，列表上显示的标题里
+	// 看不到关键词，界面必须标出来——否则用户会以为「搜出来的东西不相关」。
 	MatchedIn DemoSummaryMatchedIn `json:"matchedIn"`
 	Slug      string               `json:"slug"`
 
@@ -1380,10 +1385,11 @@ type DemoSummary struct {
 	Title *string `json:"title"`
 }
 
-// DemoSummaryMatchedIn 这条结果是因为**标题**命中搜索词，还是只有**简介**命中。
+// DemoSummaryMatchedIn 这条结果是因为**标题**、**简介**还是**分类文本**命中搜索词。
+// 优先级依次为标题 → 简介 → 分类：多处同时命中时只报最靠前的一处。
 //
-// 没有搜索词时恒为 `title`。只匹配简介时，列表上显示的标题里看不到关键词，
-// 界面必须标出来——否则用户会以为「搜出来的东西不相关」。
+// 没有搜索词时恒为 `title`。只匹配简介或分类时，列表上显示的标题里
+// 看不到关键词，界面必须标出来——否则用户会以为「搜出来的东西不相关」。
 type DemoSummaryMatchedIn string
 
 // DemoTimeline defines model for DemoTimeline.
@@ -2760,9 +2766,23 @@ type ListDemosParams struct {
 	// 与「访客看已发布版本、作者看当前版本」是同一套规则的另一面。
 	Model *[]string `form:"model,omitempty" json:"model,omitempty"`
 
-	// Q 关键词，匹配标题或简介（子串匹配，不区分大小写）。
+	// Author 按作者筛选，可重复（`?author=alice&author=bob`），维度内 OR、维度间 AND。
+	//
+	// 取值是**公开用户名**（`profiles.username`，即 `GET /api/v1/users/{username}`
+	// 里的那个标识），大小写不敏感；不是内部 `users.id`——把它暴露成查询参数
+	// 既没有可读性，也等于让外部依赖数据库主键。
+	//
+	// 与分类筛选一样，**不存在的用户名不报错、也不命中**。作者注销后其作品
+	// 若仍在列表上，旧用户名（`username_history`）不代表当前作者，也不命中。
+	Author *[]string `form:"author,omitempty" json:"author,omitempty"`
+
+	// Q 关键词，匹配标题、简介与分类文本（分类的 `label` 或 `slug`），
+	// 子串匹配、不区分大小写。
 	//
 	// 空串与全空格等同没传；超过 100 个字返回 400，不静默截断。
+	//
+	// 只命中分类时，`matchedIn` 返回 `classification`——结果卡片的标题里
+	// 看不到关键词，界面要能说明为什么这条算命中。
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Page 页码，从 1 开始
