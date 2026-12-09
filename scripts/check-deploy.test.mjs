@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkBareMetalCommands, checkDeploy, parseBodySize, MAX_UPLOAD_BYTES } from './check-deploy.mjs';
+import { checkBareMetalCommands, checkDeploy, checkEdgeCache, parseBodySize, MAX_UPLOAD_BYTES } from './check-deploy.mjs';
 
 /**
  * 部署门禁的自测。
@@ -14,6 +14,7 @@ const goodNginx = `
 upstream deepdemos_api { server 127.0.0.1:8080; }
 
 server {
+    absolute_redirect off;
     client_max_body_size 220m;
     include /etc/nginx/conf.d/deepdemos-security-headers.conf;
 
@@ -22,9 +23,46 @@ server {
     location /preview/ { proxy_pass http://deepdemos_api; }
     location /download/ { proxy_pass http://deepdemos_api; }
     location /_frontend/ { proxy_pass http://deepdemos_api; }
-    location = / { try_files /__spa_document_missing__ $spa_document_fallback; }
-    location / { try_files $uri $uri/ $spa_document_fallback; }
-    location @spa_document_classic { try_files /classic/index.html =404; }
+
+    location = / {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache";
+        add_header Vary "Cookie";
+        try_files /__spa_document_missing__ $spa_document_fallback;
+    }
+
+    location / {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache";
+        add_header Vary "Cookie";
+        try_files $uri $uri/ $spa_document_fallback;
+    }
+
+    location @spa_document_classic {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache";
+        add_header Vary "Cookie";
+        try_files /classic/index.html =404;
+    }
+
+    location = /classic/ {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache";
+        add_header Vary "Cookie";
+        try_files /classic/index.html =404;
+    }
+
+    location /classic/assets/ {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    location /assets/ {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        return 308 /classic$request_uri;
+    }
 }
 `;
 
@@ -49,6 +87,7 @@ WantedBy=multi-user.target
 const run = (over = {}) =>
   checkDeploy({
     nginx: over.nginx ?? goodNginx,
+    dockerNginx: over.dockerNginx ?? '',
     headers: over.headers ?? goodHeaders,
     unit: over.unit ?? goodUnit,
   });
@@ -173,7 +212,8 @@ test('CSP 缺 script-src → 红（等于允许任意脚本）', () => {
 });
 
 test('nginx 没有 include 安全头文件 → 红（location 里的 add_header 会覆盖 server 级）', () => {
-  const r = run({ nginx: goodNginx.replace('include /etc/nginx/conf.d/deepdemos-security-headers.conf;', '') });
+  const stripped = goodNginx.split('include /etc/nginx/conf.d/deepdemos-security-headers.conf;').join('');
+  const r = run({ nginx: stripped });
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('安全头文件')),
@@ -197,4 +237,85 @@ test('client_max_body_size 支持 k/m/g 三种单位', () => {
   assert.equal(parseBodySize('client_max_body_size 300000000;'), 300000000);
   assert.equal(parseBodySize('没有这一行'), 0);
   assert.equal(MAX_UPLOAD_BYTES, 200 * 1024 * 1024);
+});
+
+test('边缘配置逐块检查：fixture 合法 → 空', () => {
+  assert.deepEqual(checkEdgeCache(goodNginx, 'fixture'), []);
+});
+
+test('带 add_header 的 location 少了安全头 include → 红', () => {
+  const broken = goodNginx.replace(
+    `    location /classic/assets/ {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+`,
+    `    location /classic/assets/ {
+`,
+  );
+  const problems = checkEdgeCache(broken, 'fixture');
+  assert.ok(
+    problems.some((p) => p.includes('有 add_header 却没有 include 安全头')),
+    problems.join('; '),
+  );
+});
+
+test('文档出口少了 Vary: Cookie → 红', () => {
+  const broken = goodNginx.replace(
+    `    location = / {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache";
+        add_header Vary "Cookie";
+`,
+    `    location = / {
+        include /etc/nginx/conf.d/deepdemos-security-headers.conf;
+        add_header Cache-Control "no-cache";
+`,
+  );
+  const problems = checkEdgeCache(broken, 'fixture');
+  assert.ok(
+    problems.some((p) => p.includes('有 no-cache 但没有 Vary: Cookie')),
+    problems.join('; '),
+  );
+});
+
+test('资源段给 immutable 加了 always → 红（404 会被缓存一年）', () => {
+  const broken = goodNginx.replace(
+    'add_header Cache-Control "public, max-age=31536000, immutable";',
+    'add_header Cache-Control "public, max-age=31536000, immutable" always;',
+  );
+  const problems = checkEdgeCache(broken, 'fixture');
+  assert.ok(
+    problems.some((p) => p.includes('immutable 也加了 always')),
+    problems.join('; '),
+  );
+});
+
+test('/assets 308 少了 no-store → 红', () => {
+  const broken = goodNginx.replace(
+    '        add_header Cache-Control "no-store" always;\n        return 308',
+    '        return 308',
+  );
+  const problems = checkEdgeCache(broken, 'fixture');
+  assert.ok(
+    problems.some((p) => p.includes('308 没有 no-store')),
+    problems.join('; '),
+  );
+});
+
+test('容器配置单独坏了也红（宿主好、容器坏，不是只查第一份）', () => {
+  const broken = goodNginx.replace('location /classic/assets/ {', 'location /classic/assets-broken/ {');
+  const r = run({ dockerNginx: broken });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.startsWith('nginx.conf.template')),
+    r.problems.join('; '),
+  );
+});
+
+test('absolute_redirect off 缺失 → 红（Location 会带内部端口）', () => {
+  const broken = goodNginx.replace('    absolute_redirect off;\n', '');
+  const problems = checkEdgeCache(broken, 'fixture');
+  assert.ok(
+    problems.some((p) => p.includes('absolute_redirect off')),
+    problems.join('; '),
+  );
 });
