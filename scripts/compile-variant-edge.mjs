@@ -201,7 +201,7 @@ function renderVariantFrontend(target, variant, layoutEntry, frontends) {
     return `    # ---- 前端（${id}，已下线）：产物可留，但资源与页面都不再可达 ----
     location ${assets} {
         include ${target.securityInclude};
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Cache-Control "public, max-age=31536000, immutable";
         try_files $uri =404;
     }
 
@@ -214,7 +214,7 @@ function renderVariantFrontend(target, variant, layoutEntry, frontends) {
   return `    # ---- 前端（${id}）：带哈希的产物可以长缓存 ----
     location ${assets} {
         include ${target.securityInclude};
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Cache-Control "public, max-age=31536000, immutable";
         try_files $uri =404;
     }
 
