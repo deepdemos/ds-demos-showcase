@@ -124,8 +124,17 @@ export function checkDeploy({ nginx, headers, unit }) {
     if (!block.test(nginx)) problems.push(`deepdemos.conf 里没有 ${path} 的反代段（那个前缀会 404）`);
   }
 
-  if (!/try_files\s+\$uri\s+\$uri\/\s+\/index\.html\s*;/.test(nginx)) {
-    problems.push('deepdemos.conf 里没有 SPA 回退 try_files $uri $uri/ /index.html（刷新深链会 404）');
+  const spaFallback = /try_files\s+\$uri\s+\$uri\/\s+\$spa_document_fallback\s*;/.test(nginx);
+  const rootDocument = /location = \/\s*\{[\s\S]*?try_files\s+\/__spa_document_missing__\s+\$spa_document_fallback\s*;/.test(
+    nginx,
+  );
+  const namedDocument = /location\s+@spa_document_\w+\s*\{[\s\S]*?try_files\s+\/[^\s;]+\/index\.html\s+=\s*404\s*;/.test(
+    nginx,
+  );
+  if (!spaFallback || !rootDocument || !namedDocument) {
+    problems.push(
+      'deepdemos.conf 没有按判定表选文档的 SPA 回退（$uri $uri/ $spa_document_fallback + @spa_document_<id> 的 index.html 的 =404）',
+    );
   }
 
   const size = parseBodySize(nginx);
