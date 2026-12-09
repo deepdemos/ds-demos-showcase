@@ -94,20 +94,23 @@ file-size 扫描 git 跟踪的源码（.go .ts .tsx .js .jsx .mjs .cjs .css）�
 
 ### 部署配置门禁（`check-deploy.mjs`）
 
-`deploy/nginx/deepdemos.conf` 里四段反代（`/api/`、`/healthz`、`/preview/`、`/download/`）、
-SPA 回退 `try_files … /index.html`、上传上限（不小于契约允许的 200 MiB）都在，
-`deploy/nginx/security-headers.conf` 里有 CSP / nosniff / Referrer-Policy，
+宿主 `deploy/nginx/deepdemos.conf` 里五段反代（`/api/`、`/healthz`、`/preview/`、`/download/`、
+`/_frontend/`）、判定表 SPA 回退（`$uri $uri/ $spa_document_fallback` + `@spa_document_<id>`）、
+上传上限（不小于契约允许的 200 MiB）都在；宿主配置与 `deploy/docker/nginx.conf.template` 还逐块检查
+文档 `no-cache + Vary: Cookie`、资源 `immutable` 不带 `always`、带 `add_header` 的 location 必须
+include 安全头。`deploy/nginx/security-headers.conf` 里有 CSP / nosniff / Referrer-Policy，
 `deploy/systemd/deepdemos-api.service` 有 `EnvironmentFile=` 与 `ExecStart=`，
 `docs/部署.md` §2.1 的 Go 构建入口和安装产物与 §4 的数据库命令及 `ExecStart=` 一致。
+`check-docker-deploy.mjs` 另外要求镜像把每个启用变种的 dist 装到 `/usr/share/nginx/html/<id>/`。
 
-**它能证明什么**：这些块没有被整段删掉或改歪。
-**它不能证明什么**：二进制能否在目标机安装运行、主机名对不对、上传真的能过、单元真的能起——宿主与 WSL 的 rootfs 里都没有
-`nginx`，`deploy/nginx/deepdemos.conf` 没被 `nginx -t` 加载过；
-`deploy/systemd/deepdemos-api.service` 也没被 `systemctl start` 起过
-（WSL 里 systemd 是 PID 1，但这个单元从没安装过）。这些只在部署机按 `docs/部署.md` §7 的清单验。
-安全头是唯一被真跑过的一份：容器镜像把同一个 `security-headers.conf` 拷进去并 include，
-2026-11-10 的容器实测里那些头确实发出去了（`docs/部署.md` §10.4）——那证明的是片段能用，
-不是这份主配置能用。
+**它能证明什么**：这些块没有被整段删掉或改歪；容器模板在 nginx 1.27 上过了 `nginx -t` 与 `docs/部署.md` §7 的
+curl 断言（2026-12-09）。
+**它不能证明什么**：二进制能否在目标机安装运行、主机名对不对、上传真的能过、单元真的能起——宿主 nginx
+没加载过 `deploy/nginx/deepdemos.conf`（证书与 1.24 的 `http2` 差异只能在宿主机验），
+`deploy/systemd/deepdemos-api.service` 也没被 `systemctl start` 起过。这些只在部署机按 `docs/部署.md` §7 的清单验。
+安全头不再是唯一被真跑过的一份：2026-12-09 起容器模板本身也过了 `nginx -t` 与缓存/回退断言；
+但宿主主配置仍未加载。`security-headers.conf` 在 2026-11-10 的容器实测里确实发出了头
+（`docs/部署.md` §10.4）——那证明的是片段能用，不是宿主主配置能用。
 
 ### 作品形态文档门禁（`check-shape-docs.mjs`）
 
