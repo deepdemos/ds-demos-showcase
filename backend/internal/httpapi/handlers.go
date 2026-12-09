@@ -219,6 +219,10 @@ func textPtr(t pgtype.Text) *string {
 }
 
 // requireActor：接线检查 → 读 cookie → Authorizer.Require → 映射 401/403/503。
+//
+// 返回的 ctx 带 queryTimeout，只适合随后的只读查询；写事务（版本恢复这类
+// 大写入）要对 `cancel()` 之后用 r.Context()——5 秒的窗口会把「版本大」
+// 截成一次假的 503，而客户端断开时 r.Context() 自己会取消。
 func (h *Handler) requireActor(w http.ResponseWriter, r *http.Request) (identity.Actor, context.Context, context.CancelFunc, bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	if h.authz == nil {
@@ -271,14 +275,23 @@ func demoActorOf(a identity.Actor) demo.Actor {
 	return demo.Actor{AccountID: a.AccountID, UserID: a.UserID, Role: a.Role}
 }
 
-func hasStaffDemoReadPerm(ctx context.Context, authz *identity.Authorizer, sub string) bool {
+// hasStaffDemoReadPerm 判「审核或发布」这一对读取权限。
+//
+// 返回 error 是刻意的：authz.Check 的失败（查库超时、连接断）不能当成「没有权限」。
+// 吞掉它，调用方就会把一次后端故障渲染成 404「作品不存在」或 403「没有权限」，
+// 用户拿着这两种答案去问，谁也查不到真正的原因。
+func hasStaffDemoReadPerm(ctx context.Context, authz *identity.Authorizer, sub string) (bool, error) {
 	if authz == nil || sub == "" {
-		return false
+		return false, nil
 	}
 	for _, perm := range []string{demo.PermReview, demo.PermPublish} {
-		if ok, err := authz.Check(ctx, sub, perm); err == nil && ok {
-			return true
+		ok, err := authz.Check(ctx, sub, perm)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

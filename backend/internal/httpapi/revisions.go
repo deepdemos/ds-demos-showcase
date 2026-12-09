@@ -3,10 +3,12 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
@@ -32,7 +34,13 @@ func (h *Handler) ListDemoRevisions(w http.ResponseWriter, r *http.Request, slug
 	}
 	defer cancel()
 
-	if !h.maySeeRevisions(ctx, slug, actor) {
+	allowed, err := h.maySeeRevisions(ctx, slug, actor)
+	if err != nil {
+		slog.Error("revisions: 判可读权限失败", "slug", slug, "err", err)
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return
+	}
+	if !allowed {
 		// 与编辑同口径：不承认 slug 存在。审核员看得到别人的，作者看得到自己的。
 		writeError(w, http.StatusNotFound, api.NotFound, "作品不存在")
 		return
@@ -69,13 +77,16 @@ func (h *Handler) RestoreDemoRevision(w http.ResponseWriter, r *http.Request, sl
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂不可用")
 		return
 	}
-	actor, ctx, cancel, ok := h.requireActor(w, r)
+	actor, _, cancel, ok := h.requireActor(w, r)
 	if !ok {
 		return
 	}
-	defer cancel()
+	// 鉴权用完就把短超时释放掉：恢复是写事务（要复刻上一版的清单与文件引用），
+	// 5 秒的 queryTimeout 会把「版本大」截成一次假的 503。写路径跟着 r.Context() 走，
+	// 客户端断开或服务关闭时它自己会取消。
+	cancel()
 
-	res, err := h.demos.Restore(ctx, slug, revNo, actor.UserID)
+	res, err := h.demos.Restore(r.Context(), slug, revNo, actor.UserID)
 	if err != nil {
 		h.writeDemoError(w, err)
 		return
@@ -91,13 +102,18 @@ func (h *Handler) RestoreDemoRevision(w http.ResponseWriter, r *http.Request, sl
 
 // maySeeRevisions 先确认作品存在，再按作者或审核读取权限放行。
 // 保持两段式与「先查归属」的时序，权限段改由 Authorizer.Check 执行。
-func (h *Handler) maySeeRevisions(ctx context.Context, slug string, actor identity.Actor) bool {
+//
+// 返回 error 只表示后端故障；作品真的不存在是 (false, nil)，那才是 404。
+func (h *Handler) maySeeRevisions(ctx context.Context, slug string, actor identity.Actor) (bool, error) {
 	row, err := h.queries.GetDemoBySlug(ctx, slug)
 	if err != nil {
-		return false
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
 	}
 	if row.AuthorSub != "" && row.AuthorSub == actor.Sub {
-		return true
+		return true, nil
 	}
 	return hasStaffDemoReadPerm(ctx, h.authz, actor.Sub)
 }

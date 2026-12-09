@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -741,6 +742,33 @@ func TestIntegrationSuspendedAllowedBannedDenied(t *testing.T) {
 		t.Fatalf("设置封禁失败: %v", err)
 	}
 	check(http.StatusForbidden, "封禁账号")
+}
+
+// 权限查询失败不能当成「没有权限」：那会把一次后端故障渲染成
+// 403「没有权限」或 404「作品不存在」，日志里一个字都没有。
+type fakePermissions struct {
+	allowed bool
+	err     error
+}
+
+func (f fakePermissions) HasPermission(context.Context, string, string) (bool, error) {
+	return f.allowed, f.err
+}
+
+func TestHasStaffDemoReadPermPropagatesBackendFailure(t *testing.T) {
+	boom := errors.New("db timeout")
+	check := func(name string, authz *identity.Authorizer, sub string, want bool, wantErr error) {
+		t.Run(name, func(t *testing.T) {
+			if ok, err := hasStaffDemoReadPerm(context.Background(), authz, sub); ok != want || !errors.Is(err, wantErr) {
+				t.Fatalf("= (%v, %v)，期望 (%v, %v)", ok, err, want, wantErr)
+			}
+		})
+	}
+	check("后端故障原样上抛", identity.NewAuthorizer(nil, fakePermissions{err: boom}), "sub-a", false, boom)
+	check("没有权限", identity.NewAuthorizer(nil, fakePermissions{}), "sub-a", false, nil)
+	check("持权限", identity.NewAuthorizer(nil, fakePermissions{allowed: true}), "sub-a", true, nil)
+	check("匿名调用者无权限", identity.NewAuthorizer(nil, fakePermissions{allowed: true}), "", false, nil)
+	check("未接线无权限", nil, "sub-a", false, nil)
 }
 
 // requireActor 的 HTTP 映射不能复用登录页文案：受保护端点未登录必须是「请先登录」。
