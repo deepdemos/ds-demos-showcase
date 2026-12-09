@@ -5,10 +5,10 @@ import { configDefaults, defineConfig } from 'vitest/config';
 
 const backendURL = process.env.BACKEND_URL ?? 'http://127.0.0.1:8080';
 
-export default defineConfig(({ command }) => ({
-  // 构建产物一律落在 /<id>/；当前只有 classic，对应 /classic/。
+export default defineConfig(({ command, isPreview }) => ({
+  // 构建与 preview 都按 /<id>/；当前只有 classic，对应 /classic/。
   // dev 与测试仍留在根，e2e 的 APP_URL 与本地习惯不用改。
-  base: command === 'build' ? '/classic/' : '/',
+  base: command === 'build' || isPreview ? '/classic/' : '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },

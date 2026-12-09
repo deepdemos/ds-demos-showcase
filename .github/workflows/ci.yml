@@ -94,7 +94,9 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - name: 构建产物必须落在 /classic/ 前缀
-        run: grep -q '/classic/assets/' dist/index.html
+        run: |
+          grep -q '/classic/assets/' dist/index.html
+          ! grep -Eq '(src|href)="/assets/' dist/index.html
       - name: 失败处理指引
         if: failure()
         run: echo "::error title=CI 门禁::CI 失败。先读 docs/development-workflow.md：CI 红或发现 bug 必须先提交 issue，再修复；PR 必须关联 issue。"
@@ -284,13 +286,14 @@ jobs:
           node scripts/generate-variant-source.mjs
           node scripts/compile-variant-edge.mjs
           git diff --exit-code deploy/variants deploy/nginx/deepdemos.conf deploy/docker/nginx.conf.template
+          test -z "$(git status --porcelain deploy/variants deploy/nginx/deepdemos.conf deploy/docker/nginx.conf.template)"
       - name: 变种清单门禁（default / enabled / routes / 布局）
         run: node scripts/check-variants.mjs
       - name: 作品形态文档门禁（代码 / 数据库清单 / 作者文档三方一致）
         run: node scripts/check-shape-docs.mjs
       - name: 失败处理指引
         if: failure()
-        run: echo "::error title=CI 门禁::file-size 失败（有文件超过 800 行 / 标准对象取值域出现重复或走样 / 单一出处出现新副本 / 端点缺反例 / 部署配置缺项 / 门禁脚本自检失败）。先读 docs/development-workflow.md：先建 issue，再拆分修复，PR 关联 issue。"
+        run: echo "::error title=CI 门禁::file-size 失败（有文件超过 800 行 / 标准对象取值域出现重复或走样 / 单一出处出现新副本 / 端点缺反例 / 部署配置缺项 / 变种清单或边缘配置与生成器不一致 / 门禁脚本自检失败）。先读 docs/development-workflow.md：先建 issue，再拆分修复，PR 关联 issue。"
 
   # 契约门禁：目录表是唯一事实源——权限键、审计动作、审计实体类型、GC 对象类型，
   # 以及生命周期 registry.yaml 对它们的引用；表结构与可变常量两道静态门禁；
