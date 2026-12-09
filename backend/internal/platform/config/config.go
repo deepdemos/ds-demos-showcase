@@ -62,6 +62,11 @@ type Config struct {
 	// 默认 log（只记不拦）——先在真实流量上观察一轮，再切 enforce。
 	// 取值的解析在 httpapi.ParseCSRFMode，那里会对拼错的值报错而不是静默降级。
 	CSRFMode string
+	// VariantCookieSecure 控制变种切换端点写 Cookie 是否启用生产模式：
+	// 空串 / "1" / "true" 使用 `__Host-dd_variant` + `Secure: true`（默认，安全优先）；
+	// "0" / "false" 用于本地 HTTP 开发，使用无前缀 `dd_variant` + `Secure: false`。
+	// 取值校验在 httpapi.ParseVariantCookieSecure，拼错值会启动失败以免误把生产降级。
+	VariantCookieSecure string
 }
 
 // Load 从环境变量读取配置。
@@ -82,6 +87,7 @@ func Load() Config {
 		StorageRoot:         getenv("STORAGE_ROOT", "./var/storage"),
 		ModelCatalogURL:     os.Getenv("MODEL_CATALOG_URL"),
 		CSRFMode:            getenv("CSRF_MODE", "log"),
+		VariantCookieSecure: os.Getenv("VARIANT_COOKIE_SECURE"),
 		UploadMaxPackageMiB: intenv("UPLOAD_MAX_PACKAGE_MIB", 200),
 	}
 }
