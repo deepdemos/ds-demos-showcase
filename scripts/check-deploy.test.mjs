@@ -22,7 +22,9 @@ server {
     location /preview/ { proxy_pass http://deepdemos_api; }
     location /download/ { proxy_pass http://deepdemos_api; }
     location /_frontend/ { proxy_pass http://deepdemos_api; }
-    location / { try_files $uri $uri/ /index.html; }
+    location = / { try_files /__spa_document_missing__ $spa_document_fallback; }
+    location / { try_files $uri $uri/ $spa_document_fallback; }
+    location @spa_document_classic { try_files /classic/index.html =404; }
 }
 `;
 
@@ -145,7 +147,7 @@ test('少了 /_frontend/ 反代段 → 红，并点出是哪个前缀', () => {
 });
 
 test('少了 SPA 回退 → 红（刷新深链会 404）', () => {
-  const r = run({ nginx: goodNginx.replace('try_files $uri $uri/ /index.html;', 'try_files $uri =404;') });
+  const r = run({ nginx: goodNginx.replace('try_files $uri $uri/ $spa_document_fallback;', 'try_files $uri =404;') });
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('SPA 回退')),

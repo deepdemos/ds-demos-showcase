@@ -1,11 +1,23 @@
-# 容器版 nginx：80 明文 + 反代 api 容器。
+# 容器版 nginx（由 scripts/compile-variant-edge.mjs 生成）
 #
-# 与 deploy/nginx/deepdemos.conf 的关系：那份是「宿主机装 nginx、自己管证书」的写法，
-# 这份是「所有东西都在 compose 里」的写法。两份的路由分工、缓存策略、安全头必须一致，
-# 差别只有两处：上游是容器名而不是 127.0.0.1，TLS 交给外层（反代 / LB / Cloudflare）。
-#
-# 上游地址是运行时变量：官方 nginx 镜像会用 envsubst 渲染 /etc/nginx/templates/*.template，
-# 所以镜像本身与部署环境无关。
+# 与 deploy/nginx/deepdemos.conf 共用前端 location 生成器；差异只有上游、站点根、
+# TLS/80-only 与 security-headers include 路径。上游由官方镜像 envsubst。
+# 前端 location 覆盖所有启用变种；根文档由 frontends.json 的 default 决定。
+
+map $http_cookie $variant_cookie {
+    default "";
+
+}
+
+map "$variant_cookie:$uri" $spa_document_fallback {
+    default @spa_document_classic;
+
+}
+
+map $variant_cookie $variant_fallback_notice {
+    default "";
+
+}
 
 upstream deepdemos_api {
     server ${API_UPSTREAM};
@@ -16,7 +28,9 @@ server {
     listen 80;
     server_name _;
 
-    # 上传上限：契约允许 200 MiB 的压缩包，留一点余量给 multipart 头
+    # 308/302 的 Location 保持相对，避免泄露内部端口。
+    absolute_redirect off;
+
     client_max_body_size 220m;
     client_body_timeout  300s;
 
@@ -29,8 +43,7 @@ server {
     gzip_types        text/plain text/css application/javascript application/json
                       image/svg+xml application/xml;
 
-    # 安全响应头单独成文件：add_header 在 location 里会整体覆盖 server 级，
-    # 所以每个自己加了 Cache-Control 的 location 都必须再 include 一次。
+    # add_header 在 location 里会整体覆盖 server 级，所以每个加缓存头的 location 都重新 include。
     include /etc/nginx/snippets/security-headers.conf;
 
     location /api/ {
@@ -51,10 +64,9 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         include /etc/nginx/snippets/security-headers.conf;
-        add_header Cache-Control "no-store";
+        add_header Cache-Control "no-store" always;
     }
 
-    # 预览要给 iframe 用，不能套 frame-ancestors 'none'；预览响应自带 sandbox CSP。
     location /preview/ {
         proxy_pass http://deepdemos_api;
         proxy_http_version 1.1;
@@ -76,6 +88,7 @@ server {
         proxy_read_timeout 300s;
     }
 
+    # ---- 后端：前端变种切换（非契约端点，写 cookie 后 302 相对跳转）----
     location /_frontend/ {
         proxy_pass http://deepdemos_api;
         proxy_http_version 1.1;
@@ -87,18 +100,97 @@ server {
         proxy_redirect off;
     }
 
-    location /assets/ {
+    # ---- 前端（classic）：带哈希的产物可以长缓存 ----
+    location /classic/assets/ {
         include /etc/nginx/snippets/security-headers.conf;
         add_header Cache-Control "public, max-age=31536000, immutable";
         try_files $uri =404;
     }
 
-    location = /index.html {
+    # 直接访问产物根与 index.html：不依赖 cookie；缺产物时非默认回退默认。
+    location = /classic/ {
         include /etc/nginx/snippets/security-headers.conf;
-        add_header Cache-Control "no-cache";
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /classic/index.html =404;
     }
 
+    location = /classic/index.html {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /classic/index.html =404;
+    }
+
+    # 产物子路径只服务真实文件；不要把 /<id>/foo 当成 SPA 路由。
+    location /classic/ {
+        try_files $uri $uri/ =404;
+    }
+
+    # 具名回退：所有未命中文件的 SPA 路由都走这里，文档缓存头不会在内部重定向后丢。
+    location @spa_document_classic {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /classic/index.html =404;
+    }
+
+    # 一次性兼容：旧默认版 HTML 里的 /assets/* 仍指向 classic 的资产。
+    # 只保留一个发布周期；新 HTML 已引用 /classic/assets/*。
+    location /assets/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        return 308 /classic$request_uri;
+    }
+
+    # 下线变种的文档回退：默认版 HTML + 一条短时提示 cookie（默认版 UI 读取后删除）。
+    location @spa_document_fallback {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        add_header Set-Cookie "dd_variant_fallback=$variant_fallback_notice; Path=/; Max-Age=60; SameSite=Lax" always;
+        try_files /classic/index.html =404;
+    }
+
+    # 独立兜底页：不读 SPA、不依赖任何 JS；即使变种脚本整体崩掉也能回到默认版。
+    # 裸 /_frontend 必须精确命中；/_frontend/<id> 仍由 #732 的切换端点接管。
+    location = /_frontend {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        add_header X-Robots-Tag "noindex" always;
+        default_type text/html;
+        charset utf-8;
+        return 200 '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>前端不可用 · DeepDemos</title><h1>这套前端暂时不可用</h1><p>当前选择的变种没有启用，或它的页面脚本坏了。可以回到默认版继续浏览。</p><p><a href="/_frontend/default?next=/">切回默认版</a></p></html>';
+    }
+
+    # 稳定别名：页面不写死当前 default；边缘按 frontends.json 解析。
+    location = /_frontend/default {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        return 302 /_frontend/classic$is_args$args;
+    }
+
+    # ---- 前端：根文档由 cookie 判定表选择当前 default 或变种 ----
+    # / 与 /index.html 不读磁盘上的 index.html：否则 nginx 的 index 模块会先发某个产物。
+    location = / {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /__spa_document_missing__ $spa_document_fallback;
+    }
+
+    location = /index.html {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files /__spa_document_missing__ $spa_document_fallback;
+    }
+
+    # 未命中的 URL 交给判定表：已声明路由落变种文档，其余落默认文档。
     location / {
-        try_files $uri $uri/ /index.html;
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Cookie" always;
+        try_files $uri $uri/ $spa_document_fallback;
     }
 }
