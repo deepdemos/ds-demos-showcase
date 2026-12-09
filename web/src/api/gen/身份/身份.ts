@@ -769,7 +769,7 @@ export const getGetUserProfileUrl = (username: string,) => {
  * 对外是同一句话，不泄露账号状态。
  *
  * 社区贡献还没有数据源（依赖关注/获赞），这个响应不带；公开收藏夹走
- * \`GET /api/v1/users/{username}/collections\`。
+ * `GET /api/v1/users/{username}/collections`。
  * @summary 作者公开资料
  */
 export const getUserProfile = async (username: string, options?: RequestInit): Promise<getUserProfileResponse> => {
@@ -972,7 +972,7 @@ export const getListUserCollectionsUrl = (username: string,
  * 即使请求者是本人也一样——这个端点不读会话，登录与否结果相同。
  *
  * 不存在的用户名 / 非 active 账号回 404；存在的作者没有公开收藏夹回
- * 200 + \`items: []\`——「没有公开夹」是答案，不是错误。
+ * 200 + `items: []`——「没有公开夹」是答案，不是错误。
  *
  * 分页与作者公开作品一致：默认每页 12 条，最大 50。
  * @summary 作者的公开收藏夹

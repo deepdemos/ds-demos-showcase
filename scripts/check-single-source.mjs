@@ -48,6 +48,22 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
+ * 收藏夹的 `visibility` 是「公开 / 私有」隐私开关，与作品的渠道可见性同名不同义。
+ * 只豁免**整行判定都属于收藏表列**（`c.` / `collections.`）的行：同一行里只要还出现
+ * 别的表（`d.visibility` / `demos.visibility`）或裸 `visibility`，整行照旧算副本——
+ * 否则把 demos 的判定顺手塞进收藏查询就会被一起放行。
+ */
+export function isCollectionOnlyVisibilityLine(line) {
+  let found = false;
+  for (const match of line.matchAll(/([A-Za-z_][A-Za-z0-9_]*\.)?visibility\s+(?:IN\s*\(|=\s*')/g)) {
+    const qualifier = match[1]?.slice(0, -1);
+    if (qualifier !== 'c' && qualifier !== 'collections') return false;
+    found = true;
+  }
+  return found;
+}
+
+/**
  * 规则表。每条规则声明「这个判定在哪儿写算唯一出处」，其余位置一律算副本。
  *
  * `include` 决定扫哪些扩展名；`allowed` 是终局出处；`hint` 是红了之后该怎么改。
@@ -61,9 +77,14 @@ export const RULES = [
     pattern: /visibility\s+(?:IN\s*\(|=\s*')/g,
     include: [/\.sql$/],
     // 库结构与触发器不算副本：那是约束的**定义处**，不是应用里的第二个判定。
-    // 收藏夹的 visibility 是「公开 / 私有」隐私开关，与作品的渠道可见性同名不同义，
-    // 收藏域自己的判定在 collections.sql 内由 COL-002 与收藏夹测试守。
-    exclude: [/^db\/(schema|migrations)\//, /^backend\/db\/queries\/collections\.sql$/],
+    // 收藏夹的 visibility 是「公开 / 私有」隐私开关，与作品的渠道可见性同名不同义。
+    // 但豁免只到行、不到文件：只放过 `c.visibility` / `collections.visibility` 的行，
+    // 同文件里将来针对 demos 的判定仍然算副本（判定逻辑见 isCollectionOnlyVisibilityLine）。
+    exclude: [/^db\/(schema|migrations)\//],
+    lineExempt: {
+      files: [/^backend\/db\/queries\/collections\.sql$/],
+      test: isCollectionOnlyVisibilityLine,
+    },
     allowed: ['db/queries/demos.sql'],
     hint: '把判定收进视图 demo_public（或唯一的可见性函数），调用处只 join/调用它',
   },
@@ -175,9 +196,13 @@ export function scan(files, rules = RULES) {
       if (rule.allowed.includes(file)) continue;
       if (rule.exclude?.some((re) => re.test(file))) continue;
       const text = readFileSync(join(ROOT, file), 'utf8');
+      // 行级豁免与文件级 exclude 不同：同一文件里只有特定写法的行不算副本。
+      const lineExempt =
+        rule.lineExempt && rule.lineExempt.files.some((re) => re.test(file));
       // 每行只算一次：一行里写两遍同一个判定仍然是同一个出处，不该被算成 2。
       let count = 0;
       for (const line of text.split('\n')) {
+        if (lineExempt && rule.lineExempt.test(line)) continue;
         rule.pattern.lastIndex = 0;
         if (rule.pattern.test(line)) count += 1;
       }

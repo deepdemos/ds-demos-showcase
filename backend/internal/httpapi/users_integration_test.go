@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -262,6 +263,17 @@ func TestIntegrationPublicUserCollectionsVisibility(t *testing.T) {
 		api.ListUserCollectionsParams{Page: &pageThree, PageSize: &pageSize}))
 	if third.Total != 2 || len(third.Items) != 0 {
 		t.Fatalf("越界页 = %d 条 / total %d，想要 0 / 2", len(third.Items), third.Total)
+	}
+
+	// 大 page：page-1 超过 MaxInt32/pageSize 后，int32((page-1)*pageSize) 会溢出成
+	// 负 OFFSET（PostgreSQL 报错 → 503）或回绕到别的页。越界页必须是 200 + 空列表，
+	// 且 page / total 原样带出。
+	hugePage, hugeSize := math.MaxInt32, 50
+	huge := decodeUserCollections(t, userCollectionsReq(t, h, author.Username, "",
+		api.ListUserCollectionsParams{Page: &hugePage, PageSize: &hugeSize}))
+	if huge.Total != 2 || len(huge.Items) != 0 || huge.Page != hugePage || huge.PageSize != hugeSize {
+		t.Fatalf("大 page = %d 条 / total %d / page %d / pageSize %d，想要 0 / 2 / %d / %d",
+			len(huge.Items), huge.Total, huge.Page, huge.PageSize, hugePage, hugeSize)
 	}
 }
 

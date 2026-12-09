@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 
@@ -215,16 +216,30 @@ func (h *Handler) ListUserCollections(w http.ResponseWriter, r *http.Request, us
 		return
 	}
 
+	total, err := h.queries.CountPublicCollectionsByAuthor(ctx, name)
+	if err != nil {
+		unavailable(w, err)
+		return
+	}
+
+	// page 来自查询串，契约只写了 minimum: 1，没有上限。page-1 与 pageSize 相乘
+	// 会先越过 int32：负 OFFSET 让 PostgreSQL 直接报错（503），或回绕到别的页。
+	// 越界页按分页语义回 200 + 空列表，total 照常带出——不拿 503 当答案。
+	if page-1 > math.MaxInt32/pageSize {
+		writeJSON(w, http.StatusOK, api.ProfileCollectionList{
+			Items:    []api.Collection{},
+			Total:    int(total),
+			Page:     page,
+			PageSize: pageSize,
+		})
+		return
+	}
+
 	rows, err := h.queries.ListPublicCollectionsByAuthor(ctx, store.ListPublicCollectionsByAuthorParams{
 		Username:  name,
 		RowLimit:  int32(pageSize),
 		RowOffset: int32((page - 1) * pageSize),
 	})
-	if err != nil {
-		unavailable(w, err)
-		return
-	}
-	total, err := h.queries.CountPublicCollectionsByAuthor(ctx, name)
 	if err != nil {
 		unavailable(w, err)
 		return

@@ -114,7 +114,7 @@ ORDER BY c.is_default DESC, c.id;
 
 -- name: ListPublicCollectionsByAuthor :many
 -- 作者页的公开收藏夹：默认夹永远私有（COL-002），所以 NOT is_default 与
--- visibility = 'public' 两道都要有，不能只靠默认夹的 CHECK 兜。
+-- c.visibility = 'public' 两道都要有，不能只靠默认夹的 CHECK 兜。
 SELECT c.id,
        c.name,
        c.description,

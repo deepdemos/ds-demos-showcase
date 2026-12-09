@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RULES, compare, applyUpdate, scan } from './check-single-source.mjs';
+import { RULES, compare, applyUpdate, isCollectionOnlyVisibilityLine, scan } from './check-single-source.mjs';
 
 // 这道门禁自己必须被验：它的全部价值在于「新增副本就红」，
 // 如果它悄悄放过了副本，那它比没有更糟（会让人以为收敛过了）。
@@ -94,8 +94,20 @@ test('exclude 生效：测试文件与库结构不算副本', () => {
   assert.deepEqual(hits, {});
 });
 
-test('收藏夹 visibility 同名不同义，不参与作品渠道可见性规则', () => {
+test('收藏夹 visibility 只按行豁免收藏表列，同文件里的 demos 判定照抓', () => {
   const visibilityRule = RULES.find((r) => r.id === 'visibility-sql');
+  // 收藏表列：整行都是收藏夹自己的隐私开关，不算副本。
+  assert.equal(isCollectionOnlyVisibilityLine("  AND c.visibility = 'public'"), true);
+  assert.equal(isCollectionOnlyVisibilityLine("  AND collections.visibility = 'public'"), true);
+  // 别的表 / 裸写：同一行出现就不豁免——这正是「不要整文件放行」要守的缝。
+  assert.equal(isCollectionOnlyVisibilityLine("  AND d.visibility = 'listed'"), false);
+  assert.equal(isCollectionOnlyVisibilityLine("  AND visibility = 'listed'"), false);
+  assert.equal(
+    isCollectionOnlyVisibilityLine("  AND c.visibility = 'public' OR d.visibility = 'listed'"),
+    false,
+    '同一行混进 demos 判定时不能整行放过',
+  );
+  // 真实文件里现在只剩收藏表列的判定，扫描应为空。
   const hits = scan(['backend/db/queries/collections.sql'], [visibilityRule]);
   assert.deepEqual(hits, {});
 });
