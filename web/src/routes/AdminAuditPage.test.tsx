@@ -116,7 +116,7 @@ describe('AdminAuditPage', () => {
     );
   });
 
-  test('对象 ID 不是正整数时不发请求', async () => {
+  test('对象 ID 不是正整数或超出安全整数范围时不发请求', async () => {
     vi.mocked(listAdminAudit).mockResolvedValue({ status: 200, data: response() } as never);
     renderPage();
 
@@ -125,7 +125,18 @@ describe('AdminAuditPage', () => {
     fireEvent.change(screen.getByLabelText('对象 ID'), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: '筛选' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('对象 ID 必须是正整数');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '对象 ID 必须是正整数，且不超过 9007199254740991',
+    );
+    expect(listAdminAudit).not.toHaveBeenCalled();
+
+    // 2^53 以上的 id 在 JS 里会丢精度：不挡就会带着四舍五入后的 id 发出去。
+    fireEvent.change(screen.getByLabelText('对象 ID'), { target: { value: '9007199254740993' } });
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '对象 ID 必须是正整数，且不超过 9007199254740991',
+    );
     expect(listAdminAudit).not.toHaveBeenCalled();
   });
 

@@ -134,8 +134,13 @@ export function AdminAuditPage() {
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const entityId = draft.entityId.trim();
-    if (entityId !== '' && (!/^\d+$/.test(entityId) || Number(entityId) < 1)) {
-      setFormError('对象 ID 必须是正整数');
+    const parsed = entityId === '' ? 0 : Number(entityId);
+    // 超过 2^53-1 的 id 在 JS 里已经没有精度：发过去会静默筛错行，所以挡在提交前。
+    if (
+      entityId !== '' &&
+      (!/^\d+$/.test(entityId) || !Number.isSafeInteger(parsed) || parsed < 1)
+    ) {
+      setFormError('对象 ID 必须是正整数，且不超过 9007199254740991');
       return;
     }
     setFormError(null);

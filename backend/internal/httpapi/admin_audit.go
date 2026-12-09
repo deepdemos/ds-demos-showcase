@@ -21,6 +21,9 @@ import (
 const (
 	auditPageSizeDefault = 50
 	auditPageSizeMax     = 100
+	// 行偏移以 int32 交给 Postgres；超过它就溢成负数，PG 报「OFFSET must not be negative」，
+	// 客户端看到的却是 503 —— 那是入参问题，该按 400 挡在 Go 侧。
+	auditMaxRowOffset = 1<<31 - 1
 )
 
 // ListAdminAudit 对应 GET /api/v1/admin/audit。
@@ -48,6 +51,10 @@ func (h *Handler) ListAdminAudit(w http.ResponseWriter, r *http.Request, params 
 	}
 	if page < 1 || pageSize < 1 || pageSize > auditPageSizeMax {
 		writeError(w, http.StatusBadRequest, api.InvalidParam, "page 必须 ≥ 1，pageSize 必须在 1–100")
+		return
+	}
+	if page-1 > auditMaxRowOffset/pageSize {
+		writeError(w, http.StatusBadRequest, api.InvalidParam, "page 超出范围")
 		return
 	}
 	if params.EntityId != nil && *params.EntityId < 1 {

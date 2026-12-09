@@ -178,8 +178,17 @@ RETURNING id`, entityID+1, reason+"-系统", requestID,
 		t.Fatalf("分页结果 = items=%d total=%d page=%d pageSize=%d", len(list.Items), list.Total, list.Page, list.PageSize)
 	}
 
-	// 非法参数：page=0、entityId=0、from > to 都是 400，不冒充空列表。
-	for _, bad := range []string{"?page=0", "?entityId=0", "?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z"} {
+	// 非法参数：page=0、对象 id 非正、from > to 都是 400，不冒充空列表；
+	// 大页码在这里也必须是 400 —— 否则 offset 溢出 int32，PG 报错后变成 503。
+	for _, bad := range []string{
+		"?page=0",
+		"?page=100000000",
+		"?pageSize=0",
+		"?pageSize=101",
+		"?entityId=0",
+		"?batchId=not-a-uuid",
+		"?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z",
+	} {
 		if rec := adminAuditRequest(t, h, adminSID, bad); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s = %d，想要 400（body=%s）", bad, rec.Code, rec.Body.String())
 		}
