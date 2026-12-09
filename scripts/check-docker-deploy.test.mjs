@@ -44,6 +44,7 @@ ENTRYPOINT ["/app/entrypoint.sh"]
 const goodWeb = `
 FROM nginx:1.27-alpine
 COPY deploy/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /src/web/dist /usr/share/nginx/html/classic
 `;
 
 const run = (over = {}) =>
@@ -51,6 +52,7 @@ const run = (over = {}) =>
     compose: over.compose ?? goodCompose,
     apiDockerfile: over.apiDockerfile ?? goodApi,
     webDockerfile: over.webDockerfile ?? goodWeb,
+    frontends: over.frontends ?? { default: 'classic', enabled: ['classic'] },
   });
 
 test('三份文件齐全 → 绿', () => {
@@ -106,6 +108,29 @@ test('api 镜像以 root 跑 → 红', () => {
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('非 root')),
+    r.problems.join('; '),
+  );
+});
+
+test('web 镜像把 dist 装到根 → 红（根路径不再放前端产物）', () => {
+  const r = run({
+    webDockerfile: goodWeb.replace(
+      '/usr/share/nginx/html/classic',
+      '/usr/share/nginx/html',
+    ),
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('装到了 /usr/share/nginx/html 根')),
+    r.problems.join('; '),
+  );
+});
+
+test('启用变种没有对应产物 → 红（产物缺失会静默回退）', () => {
+  const r = run({ webDockerfile: goodWeb.replace('COPY --from=build /src/web/dist /usr/share/nginx/html/classic\n', '') });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('没有把 classic 的 dist 装到')),
     r.problems.join('; '),
   );
 });
