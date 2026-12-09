@@ -379,7 +379,7 @@ type ListPublicCollectionsByAuthorRow struct {
 }
 
 // 作者页的公开收藏夹：默认夹永远私有（COL-002），所以 NOT is_default 与
-// visibility = 'public' 两道都要有，不能只靠默认夹的 CHECK 兜。
+// c.visibility = 'public' 两道都要有，不能只靠默认夹的 CHECK 兜。
 func (q *Queries) ListPublicCollectionsByAuthor(ctx context.Context, arg ListPublicCollectionsByAuthorParams) ([]ListPublicCollectionsByAuthorRow, error) {
 	rows, err := q.db.Query(ctx, listPublicCollectionsByAuthor, arg.Username, arg.RowOffset, arg.RowLimit)
 	if err != nil {
