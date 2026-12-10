@@ -11,7 +11,7 @@
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好，
- * 共 98 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 102 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -33,6 +33,10 @@
  */
 import type {
   AdminAppealList,
+  AdminClassification,
+  AdminClassificationList,
+  AdminClassificationMerge,
+  AdminClassificationUpdate,
   AdminFeaturedList,
   AdminInbox,
   AdminModelDelist,
@@ -736,6 +740,347 @@ export const removeDemoChannel = async (slug: string,
 
   const data: removeDemoChannelResponse['data'] = body ? JSON.parse(body) : undefined
   return { data, status: res.status, headers: res.headers } as removeDemoChannelResponse
+}
+
+
+export type listAdminClassificationsResponse200 = {
+  data: AdminClassificationList
+  status: 200
+}
+
+export type listAdminClassificationsResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type listAdminClassificationsResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type listAdminClassificationsResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type listAdminClassificationsResponseSuccess = (listAdminClassificationsResponse200) & {
+  headers: Headers;
+};
+export type listAdminClassificationsResponseError = (listAdminClassificationsResponse401 | listAdminClassificationsResponse403 | listAdminClassificationsResponse503) & {
+  headers: Headers;
+};
+
+export type listAdminClassificationsResponse = (listAdminClassificationsResponseSuccess | listAdminClassificationsResponseError)
+
+export const getListAdminClassificationsUrl = () => {
+
+
+
+
+  return `/api/v1/admin/classifications`
+}
+
+/**
+ * 列出**全部状态**的分类项，按维度顺序与 `sort` 排序。管理端用它替代手工 SQL：
+ * 合并、退役、改名之前先看清「这一项被谁用着、下面还有没有子项、它是不是已经被
+ * 合并到别处去了」。
+ *
+ * `demoCount` 统计 `demo_classifications` 的全部引用（含未发布、已下架的作品），
+ * 因为合并要搬走的就是这些行；它**不是**公开目录里那个「筛选后会看到几件」的口径。
+ * `childCount` 统计以它为父项、且仍是 `active` 的子项——有活着的子项时合并与退役
+ * 都会被拒绝，先把子项改挂到别处。已退役的子项不计入：它们既不需要改挂，也不该
+ * 把父项永久锁死。
+ *
+ * `mergedIntoId` 非空表示这一项已被合并：它仍然是 `deprecated`，历史引用指过来时
+ * 可以顺着这个 id 找到归宿。
+ * @summary 管理端分类词表（含退役态与引用计数）
+ */
+export const listAdminClassifications = async ( options?: RequestInit): Promise<listAdminClassificationsResponse> => {
+
+  const res = await fetch(getListAdminClassificationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAdminClassificationsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listAdminClassificationsResponse
+}
+
+
+export type updateAdminClassificationResponse200 = {
+  data: AdminClassification
+  status: 200
+}
+
+export type updateAdminClassificationResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type updateAdminClassificationResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type updateAdminClassificationResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type updateAdminClassificationResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type updateAdminClassificationResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type updateAdminClassificationResponseSuccess = (updateAdminClassificationResponse200) & {
+  headers: Headers;
+};
+export type updateAdminClassificationResponseError = (updateAdminClassificationResponse400 | updateAdminClassificationResponse401 | updateAdminClassificationResponse403 | updateAdminClassificationResponse404 | updateAdminClassificationResponse503) & {
+  headers: Headers;
+};
+
+export type updateAdminClassificationResponse = (updateAdminClassificationResponseSuccess | updateAdminClassificationResponseError)
+
+export const getUpdateAdminClassificationUrl = (id: number,) => {
+
+
+
+
+  return `/api/v1/admin/classifications/${id}`
+}
+
+/**
+ * 只改展示名 `label`，`slug` 保持原样——链接与投稿里回传的值都靠 slug 稳定。
+ * 改名后公开目录与作品详情页读到的都是新名字（它们 join 的就是这一列）。
+ *
+ * 不校验状态：已退役、已合并的项也可以改名，历史引用仍要能解释。
+ * @summary 分类项改名（slug 不动）
+ */
+export const updateAdminClassification = async (id: number,
+    adminClassificationUpdate: AdminClassificationUpdate, options?: RequestInit): Promise<updateAdminClassificationResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getUpdateAdminClassificationUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminClassificationUpdate)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: updateAdminClassificationResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as updateAdminClassificationResponse
+}
+
+
+export type mergeAdminClassificationResponse200 = {
+  data: AdminClassification
+  status: 200
+}
+
+export type mergeAdminClassificationResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type mergeAdminClassificationResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type mergeAdminClassificationResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type mergeAdminClassificationResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type mergeAdminClassificationResponse409 = {
+  data: Error
+  status: 409
+}
+
+export type mergeAdminClassificationResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type mergeAdminClassificationResponseSuccess = (mergeAdminClassificationResponse200) & {
+  headers: Headers;
+};
+export type mergeAdminClassificationResponseError = (mergeAdminClassificationResponse400 | mergeAdminClassificationResponse401 | mergeAdminClassificationResponse403 | mergeAdminClassificationResponse404 | mergeAdminClassificationResponse409 | mergeAdminClassificationResponse503) & {
+  headers: Headers;
+};
+
+export type mergeAdminClassificationResponse = (mergeAdminClassificationResponseSuccess | mergeAdminClassificationResponseError)
+
+export const getMergeAdminClassificationUrl = (id: number,) => {
+
+
+
+
+  return `/api/v1/admin/classifications/${id}/merge`
+}
+
+/**
+ * 把源分类项的全部作品引用搬到目标项，然后把源项标成 `deprecated` 并写
+ * `mergedIntoId`。**源行不删**：历史引用与审计快照都要还能指回它。
+ *
+ * 同一件作品同时挂着源项与目标项时，搬过去会产生主键冲突——这种重复直接丢掉
+ * 源行，而不是让整次合并失败。
+ *
+ * 已经指向源项的行（`mergedIntoId = 源项`，即早先被合并进来的项）会在同一事务里
+ * 改指目标项：A→B 之后再把 B→C，A 的归宿直接变成 C。不收敛的话，每个读的人都要
+ * 自己爬链，链上一环被清理就断在半路。
+ *
+ * 拒绝的情况：源与目标是同一项（400）；源或目标不存在（404）；维度不同、源还有
+ * `active` 子项、源或目标已经不是 `active`（409）。目标必须是 `active` 且没有归宿，
+ * 否则「合并到一条已退役的值」等于把引用藏起来。
+ * @summary 合并分类项（软删，不删行）
+ */
+export const mergeAdminClassification = async (id: number,
+    adminClassificationMerge: AdminClassificationMerge, options?: RequestInit): Promise<mergeAdminClassificationResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getMergeAdminClassificationUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminClassificationMerge)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: mergeAdminClassificationResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as mergeAdminClassificationResponse
+}
+
+
+export type retireAdminClassificationResponse200 = {
+  data: AdminClassification
+  status: 200
+}
+
+export type retireAdminClassificationResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type retireAdminClassificationResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type retireAdminClassificationResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type retireAdminClassificationResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type retireAdminClassificationResponse409 = {
+  data: Error
+  status: 409
+}
+
+export type retireAdminClassificationResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type retireAdminClassificationResponseSuccess = (retireAdminClassificationResponse200) & {
+  headers: Headers;
+};
+export type retireAdminClassificationResponseError = (retireAdminClassificationResponse400 | retireAdminClassificationResponse401 | retireAdminClassificationResponse403 | retireAdminClassificationResponse404 | retireAdminClassificationResponse409 | retireAdminClassificationResponse503) & {
+  headers: Headers;
+};
+
+export type retireAdminClassificationResponse = (retireAdminClassificationResponseSuccess | retireAdminClassificationResponseError)
+
+export const getRetireAdminClassificationUrl = (id: number,) => {
+
+
+
+
+  return `/api/v1/admin/classifications/${id}/retire`
+}
+
+/**
+ * 把分类项标成 `deprecated`。已有作品引用**不搬、不删**：详情页继续显示它并标注
+ * 「已退役」（TAG-008），投稿页不再允许选它。
+ *
+ * 拒绝还有 `active` 子项的分类项（409）——先把子项改挂到别处；已退役的子项不算，
+ * 它们既不需要改挂，也不该把父项锁死。也拒绝已经不存在的项（404）与已经退役/已合并
+ * 的项（409）。
+ * @summary 退役分类项（不删行）
+ */
+export const retireAdminClassification = async (id: number, options?: RequestInit): Promise<retireAdminClassificationResponse> => {
+
+  const res = await fetch(getRetireAdminClassificationUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: retireAdminClassificationResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as retireAdminClassificationResponse
 }
 
 

@@ -102,6 +102,74 @@
         "optional": false
       }
     },
+    "AdminClassification": {
+      "aliases": {
+        "type": "[]string",
+        "optional": false
+      },
+      "childCount": {
+        "type": "int",
+        "optional": false
+      },
+      "demoCount": {
+        "type": "int",
+        "optional": false
+      },
+      "description": {
+        "type": "string",
+        "optional": false
+      },
+      "dimension": {
+        "type": "string",
+        "optional": false
+      },
+      "id": {
+        "type": "int64",
+        "optional": false
+      },
+      "label": {
+        "type": "string",
+        "optional": false
+      },
+      "mergedIntoId": {
+        "type": "int64",
+        "optional": true
+      },
+      "parentId": {
+        "type": "int64",
+        "optional": true
+      },
+      "slug": {
+        "type": "string",
+        "optional": false
+      },
+      "sort": {
+        "type": "int",
+        "optional": false
+      },
+      "status": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "AdminClassificationList": {
+      "items": {
+        "type": "[]AdminClassification",
+        "optional": false
+      }
+    },
+    "AdminClassificationMerge": {
+      "targetId": {
+        "type": "int64",
+        "optional": false
+      }
+    },
+    "AdminClassificationUpdate": {
+      "label": {
+        "type": "string",
+        "optional": false
+      }
+    },
     "AdminFeaturedItem": {
       "channel": {
         "type": "string",
@@ -3392,6 +3460,26 @@
     "POST /api/v1/admin/benchmarks/import": {
       "method": "ImportBenchmarks",
       "pathParams": 0,
+      "params": null
+    },
+    "GET /api/v1/admin/classifications": {
+      "method": "ListAdminClassifications",
+      "pathParams": 0,
+      "params": null
+    },
+    "PATCH /api/v1/admin/classifications/{id}": {
+      "method": "UpdateAdminClassification",
+      "pathParams": 1,
+      "params": null
+    },
+    "POST /api/v1/admin/classifications/{id}/merge": {
+      "method": "MergeAdminClassification",
+      "pathParams": 1,
+      "params": null
+    },
+    "POST /api/v1/admin/classifications/{id}/retire": {
+      "method": "RetireAdminClassification",
+      "pathParams": 1,
       "params": null
     },
     "GET /api/v1/admin/demos/{slug}/channels": {

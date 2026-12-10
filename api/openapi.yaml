@@ -13,7 +13,7 @@ info:
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
     精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好，
-    共 98 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    共 102 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -3642,6 +3642,261 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/v1/admin/classifications:
+    get:
+      operationId: listAdminClassifications
+      tags: [治理]
+      summary: 管理端分类词表（含退役态与引用计数）
+      description: |
+        列出**全部状态**的分类项，按维度顺序与 `sort` 排序。管理端用它替代手工 SQL：
+        合并、退役、改名之前先看清「这一项被谁用着、下面还有没有子项、它是不是已经被
+        合并到别处去了」。
+
+        `demoCount` 统计 `demo_classifications` 的全部引用（含未发布、已下架的作品），
+        因为合并要搬走的就是这些行；它**不是**公开目录里那个「筛选后会看到几件」的口径。
+        `childCount` 统计以它为父项、且仍是 `active` 的子项——有活着的子项时合并与退役
+        都会被拒绝，先把子项改挂到别处。已退役的子项不计入：它们既不需要改挂，也不该
+        把父项永久锁死。
+
+        `mergedIntoId` 非空表示这一项已被合并：它仍然是 `deprecated`，历史引用指过来时
+        可以顺着这个 id 找到归宿。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 管理端分类词表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminClassificationList'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有 `classification.edit` 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/classifications/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    patch:
+      operationId: updateAdminClassification
+      tags: [治理]
+      summary: 分类项改名（slug 不动）
+      description: |
+        只改展示名 `label`，`slug` 保持原样——链接与投稿里回传的值都靠 slug 稳定。
+        改名后公开目录与作品详情页读到的都是新名字（它们 join 的就是这一列）。
+
+        不校验状态：已退役、已合并的项也可以改名，历史引用仍要能解释。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminClassificationUpdate'
+      responses:
+        '200':
+          description: 改名后的分类项
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminClassification'
+        '400':
+          description: 请求体不合法（label 为空或超长）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有 `classification.edit` 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 分类项不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/classifications/{id}/merge:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      operationId: mergeAdminClassification
+      tags: [治理]
+      summary: 合并分类项（软删，不删行）
+      description: |
+        把源分类项的全部作品引用搬到目标项，然后把源项标成 `deprecated` 并写
+        `mergedIntoId`。**源行不删**：历史引用与审计快照都要还能指回它。
+
+        同一件作品同时挂着源项与目标项时，搬过去会产生主键冲突——这种重复直接丢掉
+        源行，而不是让整次合并失败。
+
+        已经指向源项的行（`mergedIntoId = 源项`，即早先被合并进来的项）会在同一事务里
+        改指目标项：A→B 之后再把 B→C，A 的归宿直接变成 C。不收敛的话，每个读的人都要
+        自己爬链，链上一环被清理就断在半路。
+
+        拒绝的情况：源与目标是同一项（400）；源或目标不存在（404）；维度不同、源还有
+        `active` 子项、源或目标已经不是 `active`（409）。目标必须是 `active` 且没有归宿，
+        否则「合并到一条已退役的值」等于把引用藏起来。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminClassificationMerge'
+      responses:
+        '200':
+          description: 合并后的源分类项（已退役、带 `mergedIntoId`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminClassification'
+        '400':
+          description: 源与目标相同
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有 `classification.edit` 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 源或目标分类项不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 维度不同、源有子项，或源/目标当前状态不允许合并
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/classifications/{id}/retire:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      operationId: retireAdminClassification
+      tags: [治理]
+      summary: 退役分类项（不删行）
+      description: |
+        把分类项标成 `deprecated`。已有作品引用**不搬、不删**：详情页继续显示它并标注
+        「已退役」（TAG-008），投稿页不再允许选它。
+
+        拒绝还有 `active` 子项的分类项（409）——先把子项改挂到别处；已退役的子项不算，
+        它们既不需要改挂，也不该把父项锁死。也拒绝已经不存在的项（404）与已经退役/已合并
+        的项（409）。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 退役后的分类项
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminClassification'
+        '400':
+          description: 分类项编号不是正整数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有 `classification.edit` 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 分类项不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 分类项已有子项，或已经退役/已合并
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/v1/admin/models:
     get:
       operationId: listAdminModels
@@ -6970,6 +7225,95 @@ components:
           items:
             $ref: '#/components/schemas/AdminModelRow'
 
+    AdminClassification:
+      type: object
+      additionalProperties: false
+      required: [id, dimension, slug, label, description, parentId, mergedIntoId, aliases, sort, status, demoCount, childCount]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 库内主键；管理动作按它寻址，但公开链接用 `slug`
+        dimension:
+          type: string
+          description: 分类维度之一：`genre` / `technique` / `subject`
+        slug:
+          type: string
+          maxLength: 64
+          description: 稳定标识；改名不改变它
+        label:
+          type: string
+          maxLength: 100
+          description: 展示名
+        description:
+          type: string
+          description: 说明，可为空串
+        parentId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 父项 id，只有 `genre` 可能有；其余维度永远是 null
+        mergedIntoId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 合并归宿 id；非空表示这一项已被合并且状态是 `deprecated`
+        aliases:
+          type: array
+          items:
+            type: string
+          description: 别名；只有 `subject` 会有
+        sort:
+          type: integer
+          description: 同维度内的排序值
+        status:
+          type: string
+          description: 分类项状态：`active` / `deprecated`；合并后的源项也是 `deprecated`
+        demoCount:
+          type: integer
+          minimum: 0
+          description: |
+            引用这一项的作品数，统计**全部** `demo_classifications` 行（含未发布、
+            已下架）。与公开目录那个只数已发布作品的 `demoCount` 不是同一个口径。
+        childCount:
+          type: integer
+          minimum: 0
+          description: |
+            以它为父项、且仍是 `active` 的子项数。已退役的子项不计入——它们不需要改挂，
+            也不该把父项永久锁死；而 `active` 子项只要还剩一个，合并与退役都会被拒绝。
+
+    AdminClassificationList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminClassification'
+
+    AdminClassificationUpdate:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 新的展示名；去掉首尾空白后不能为空
+
+    AdminClassificationMerge:
+      type: object
+      additionalProperties: false
+      required: [targetId]
+      properties:
+        targetId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 归宿分类项 id；必须与源同维度、`active` 且没有归宿
+
     # 合并的入参（#598）：归宿是谁。
     #
     # 为什么用 slug 而不是内部 id：管理端模型动作的既有口径就是公开地址
@@ -8290,13 +8634,18 @@ components:
       properties:
         kind:
           type: string
-          description: 提案 kind；当前白名单只有 `new_benchmark`
+          description: 提案 kind；当前白名单是 `new_benchmark` 与 `new_classification`
         payload:
           type: object
           additionalProperties: true
           description: |
             按 kind 的形状（与 `ck_proposals_payload` 同源的必填子集，应用层再收窄）。
             `new_benchmark` 要求 `name`；`homepage_url` / `publisher` / `description` / `category` 可选。
+            `new_classification` 要求 `dimension` 与 `slug`，`label` 可选（缺省用 slug）。
+            `slug` 是去重键 `dimension:slug` 的后半段，且大小写归一：折成小写后不能含
+            冒号、空白或控制字符（中文 slug 原样保留）；违者回 400。
+            `dimension` 必须真实存在且是 `open` 维度；`fixed` 维度回 422，管理员先建值。
+            通过后只生成提案，不写 `classifications` 表。
 
     ProposalSubmissionResult:
       type: object
