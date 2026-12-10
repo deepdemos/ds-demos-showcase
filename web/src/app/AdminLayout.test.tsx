@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useSearchParams } from 'react-router';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Me } from '@/api';
@@ -76,6 +76,22 @@ describe('AdminLayout', () => {
       'href',
       '/admin/models',
     );
+  });
+
+  // #522：反馈是独立权限键，入口跟着 feedback.review 走，不与 demo.review 混用。
+  test('feedback.review 单独决定反馈入口', () => {
+    auth.me = user(['feedback.review']);
+    renderAt();
+    const nav = screen.getByRole('navigation', { name: '管理导航 - 待办' });
+    expect(within(nav).getByRole('link', { name: '反馈' })).toHaveAttribute(
+      'href',
+      '/admin/feedback',
+    );
+
+    cleanup();
+    auth.me = user(['demo.review']);
+    renderAt();
+    expect(screen.queryByRole('link', { name: '反馈' })).toBeNull();
   });
 
   test('没有管理权限时显示 403，而不是空白', () => {

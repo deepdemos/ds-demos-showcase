@@ -1,9 +1,21 @@
-import { Link } from 'react-router';
+import { useEffect } from 'react';
+import { Link, useLocation } from 'react-router';
+import { ArchiveSheet } from '@/components/archive-sheet';
 import { Page } from '@/components/layout/page';
+import { FeedbackForm } from '@/features/feedback/feedback-form';
 import shared from './detail-pages.module.css';
 
 /** 社区规范（#463）：静态页，给 removed 墓碑与页脚一个稳定落点。 */
 export function CommunityGuidelinesPage() {
+  const { hash, key } = useLocation();
+
+  // 页脚的「反馈」带着 #feedback 进来；客户端路由不会替我们把视口滚到目标上。
+  // 依赖里的 key 让「已经在这页、再点一次页脚」也能滚：hash 没变，但这是一次新的导航。
+  useEffect(() => {
+    if (!hash) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [hash, key]);
+
   return (
     <Page
       title="社区规范"
@@ -33,10 +45,9 @@ export function CommunityGuidelinesPage() {
           仍保留标题与处理时间，作者可以在墓碑页提交一次申诉；申诉处理期间作品不会恢复公开，
           也不能修改。申诉结果会显示在同一个位置。
         </p>
-        {/* #523：站内反馈通道（#522）落地前，这页不能承诺站内没有的入口，先指向 GitHub issues；
-            通道上线后把这里换成站内入口。 */}
+        {/* #522：站内反馈通道上线后，这页点名的是真实存在的入口；GitHub 留给开发者深度讨论。 */}
         <p className="mt-2">
-          对规范本身有疑问，开发者可以到{' '}
+          对规范本身有疑问，登录后可以直接在下面的反馈表里提交，也可以到{' '}
           <a
             className={shared.textLink}
             href="https://github.com/deepdemos/ds-demos-showcase/issues"
@@ -45,15 +56,22 @@ export function CommunityGuidelinesPage() {
           >
             GitHub issues
           </a>{' '}
-          提出；不要用重复提交申诉来代替沟通。
-        </p>
-
-        <p className="mt-6">
-          <Link className={shared.textLink} to="/demos">
-            返回作品库
-          </Link>
+          讨论；不要用重复提交申诉来代替沟通。
         </p>
       </div>
+
+      {/* 页脚的「反馈」落到这里：客户端路由不触发浏览器的 hash 滚动，得自己滚一次。 */}
+      <div id="feedback" className="mt-6 max-w-[66ch] scroll-mt-24">
+        <ArchiveSheet ear="站内反馈" aside="10–2000 字">
+          <FeedbackForm />
+        </ArchiveSheet>
+      </div>
+
+      <p className="mt-6">
+        <Link className={shared.textLink} to="/demos">
+          返回作品库
+        </Link>
+      </p>
     </Page>
   );
 }

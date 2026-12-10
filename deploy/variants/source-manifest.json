@@ -8,6 +8,7 @@
       "/admin/appeals",
       "/admin/audit",
       "/admin/featured",
+      "/admin/feedback",
       "/admin/inbox",
       "/admin/models",
       "/admin/proposals",

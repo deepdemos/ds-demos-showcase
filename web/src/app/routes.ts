@@ -488,6 +488,25 @@ export const pages: readonly PageEntry[] = [
     },
   },
   {
+    id: 'admin-feedback',
+    path: '/admin/feedback',
+    title: '反馈',
+    description: '站内反馈列表与处理（resolve / dismiss）。',
+    group: 'admin',
+    access: { kind: 'auth' },
+    width: 'wide',
+    availability: 'ready',
+    nav: {
+      area: 'admin',
+      label: '反馈',
+      order: 40,
+      group: '待办',
+      requiresAdmin: true,
+      // 与后端一致：feedback.review 与 demo.review / proposal.review 是分开的键。
+      permissions: ['feedback.review'],
+    },
+  },
+  {
     id: 'admin-models',
     path: '/admin/models',
     title: '模型导入',

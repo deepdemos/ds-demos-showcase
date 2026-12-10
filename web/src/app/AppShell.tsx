@@ -277,6 +277,7 @@ export function AppShell({ entries = pages }: { entries?: readonly PageEntry[] }
           <div className="pp-site-footer__inner">
             <span className="mr-auto text-[var(--ink-4)]">DeepDemos 展示</span>
             <Link to="/community-guidelines">社区规范</Link>
+            <Link to="/community-guidelines#feedback">反馈</Link>
             <Link to="/me/history">浏览历史</Link>
             <Link to="/about">关于</Link>
             <SwitchToDefaultLink />

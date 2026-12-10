@@ -12,7 +12,7 @@
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
  * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -39,6 +39,7 @@ import type {
   AdminClassificationMerge,
   AdminClassificationUpdate,
   AdminFeaturedList,
+  AdminFeedbackList,
   AdminInbox,
   AdminModelDelist,
   AdminModelList,
@@ -56,6 +57,7 @@ import type {
   GetAdminInboxParams,
   ListAdminAppealsParams,
   ListAdminAuditParams,
+  ListAdminFeedbackParams,
   ListAdminModelsParams,
   ListAdminProposalsParams,
   ListAdminUsersParams,
@@ -2871,7 +2873,7 @@ export type reviewEntityResponseError = (reviewEntityResponse400 | reviewEntityR
 
 export type reviewEntityResponse = (reviewEntityResponseSuccess | reviewEntityResponseError)
 
-export const getReviewEntityUrl = (kind: 'demo' | 'proposal',
+export const getReviewEntityUrl = (kind: 'demo' | 'proposal' | 'feedback',
     id: string,) => {
 
 
@@ -2887,12 +2889,15 @@ export const getReviewEntityUrl = (kind: 'demo' | 'proposal',
  * - kind=proposal：id 是提案编号，委托提案裁决（含权限、执行器、审计）。
  *   其中 `new_model` 同事务创建候选、认领上游条目（如有）并将声明挂到来源作品当前未发布版本。
  *   来源作品不可用或没有未发布版本时返回 409。候选仍须经模型治理确认才进入 `active`。
+ * - kind=feedback：id 是反馈编号，`resolve` / `dismiss` 落 `resolved` / `dismissed`，
+ *   写 `entity_type=feedback` / `action=review` 审计，并给提交人发一条站内通知。
+ *   需要 `feedback.review` 权限（与 `demo.review` / `proposal.review` 分开）。
  *
  * 旧路径保留为兼容别名，前端走这里；新增 kind 时只加一个分派分支，不再新开端点。
  * 响应里的 slug 是「对象标识」：demo 是 slug，proposal 是编号字符串（kind 字段可区分）。
  * @summary 统一审核裁决入口
  */
-export const reviewEntity = async (kind: 'demo' | 'proposal',
+export const reviewEntity = async (kind: 'demo' | 'proposal' | 'feedback',
     id: string,
     reviewDecision: ReviewDecision, options?: RequestInit): Promise<reviewEntityResponse> => {
 
@@ -2924,6 +2929,83 @@ const res = await fetch(getReviewEntityUrl(kind,id),
 
   const data: reviewEntityResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as reviewEntityResponse
+}
+
+
+export type listAdminFeedbackResponse200 = {
+  data: AdminFeedbackList
+  status: 200
+}
+
+export type listAdminFeedbackResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type listAdminFeedbackResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type listAdminFeedbackResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type listAdminFeedbackResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type listAdminFeedbackResponseSuccess = (listAdminFeedbackResponse200) & {
+  headers: Headers;
+};
+export type listAdminFeedbackResponseError = (listAdminFeedbackResponse400 | listAdminFeedbackResponse401 | listAdminFeedbackResponse403 | listAdminFeedbackResponse503) & {
+  headers: Headers;
+};
+
+export type listAdminFeedbackResponse = (listAdminFeedbackResponseSuccess | listAdminFeedbackResponseError)
+
+export const getListAdminFeedbackUrl = (params?: ListAdminFeedbackParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/admin/feedback?${stringifiedParams}` : `/api/v1/admin/feedback`
+}
+
+/**
+ * 按状态筛，默认 `open`；**按提交时间正序**（先来先处理，与申诉列表同一口径）。
+ *
+ * 需要 `feedback.review` 权限。裁决走统一入口 `POST /api/v1/admin/reviews/{kind}/{id}`（`kind=feedback`），
+ * 本端点只负责「看得见」。
+ *
+ * 列表带提交人显示名与处理时间：`open` 之外的状态不该是一条看不见去向的记录。
+ * @summary 反馈列表
+ */
+export const listAdminFeedback = async (params?: ListAdminFeedbackParams, options?: RequestInit): Promise<listAdminFeedbackResponse> => {
+
+  const res = await fetch(getListAdminFeedbackUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAdminFeedbackResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listAdminFeedbackResponse
 }
 
 

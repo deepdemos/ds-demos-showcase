@@ -14,7 +14,7 @@ info:
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
     精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
     公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
-    共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -5451,6 +5451,9 @@ paths:
         - kind=proposal：id 是提案编号，委托提案裁决（含权限、执行器、审计）。
           其中 `new_model` 同事务创建候选、认领上游条目（如有）并将声明挂到来源作品当前未发布版本。
           来源作品不可用或没有未发布版本时返回 409。候选仍须经模型治理确认才进入 `active`。
+        - kind=feedback：id 是反馈编号，`resolve` / `dismiss` 落 `resolved` / `dismissed`，
+          写 `entity_type=feedback` / `action=review` 审计，并给提交人发一条站内通知。
+          需要 `feedback.review` 权限（与 `demo.review` / `proposal.review` 分开）。
 
         旧路径保留为兼容别名，前端走这里；新增 kind 时只加一个分派分支，不再新开端点。
         响应里的 slug 是「对象标识」：demo 是 slug，proposal 是编号字符串（kind 字段可区分）。
@@ -5462,13 +5465,13 @@ paths:
           required: true
           schema:
             type: string
-            enum: [demo, proposal]
-          description: review_kinds.key；demo 的 id 是 slug，proposal 的 id 是编号
+            enum: [demo, proposal, feedback]
+          description: review_kinds.key；demo 的 id 是 slug，proposal / feedback 的 id 是编号
         - name: id
           in: path
           required: true
           schema: { type: string, maxLength: 128 }
-          description: demo kind 时是作品 slug
+          description: demo kind 时是作品 slug；proposal / feedback kind 时是正整数编号
       requestBody:
         required: true
         content:
@@ -5514,6 +5517,65 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           description: 提案执行器尚未接入，或提案 payload 校验失败（如兜底名、目录镜像缺条目、来源非法）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/feedback:
+    get:
+      operationId: listAdminFeedback
+      tags: [治理]
+      summary: 反馈列表
+      description: |
+        按状态筛，默认 `open`；**按提交时间正序**（先来先处理，与申诉列表同一口径）。
+
+        需要 `feedback.review` 权限。裁决走统一入口 `POST /api/v1/admin/reviews/{kind}/{id}`（`kind=feedback`），
+        本端点只负责「看得见」。
+
+        列表带提交人显示名与处理时间：`open` 之外的状态不该是一条看不见去向的记录。
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, resolved, dismissed]
+            default: open
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: 反馈列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFeedbackList'
+        '400':
+          description: status / 分页参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少 feedback.review 权限
           content:
             application/json:
               schema:
@@ -5700,6 +5762,54 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           description: 没有提案审核权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/feedback:
+    post:
+      operationId: submitFeedback
+      tags: [实体]
+      summary: 提交一条站内反馈
+      description: |
+        登录用户的说法通道（#522）。**只要求登录，不设权限键**——反馈的全部价值是
+        「普通用户不用 GitHub 也能把话说出来」，加一道权限等于把它关掉。
+
+        正文按**字符**（rune）计 10–2000：少于 10 是不成句的噪声，多于 2000 是
+        提工单而不是提反馈。两端都由应用层先挡，`feedbacks` 表的 CHECK 兜底。
+
+        不做匿名、不做回复线程、不做附件（#522 非目标）。提交后没有回执详情页，
+        处理结果由站内通知送达（`feedback.resolved` / `feedback.dismissed`）。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackSubmission'
+      responses:
+        '201':
+          description: 已受理
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackReceipt'
+        '400':
+          description: 正文缺失 / 不是合法 JSON / 字数不在 10–2000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
           content:
             application/json:
               schema:
@@ -9668,6 +9778,79 @@ components:
           type: integer
           minimum: 1
 
+    AdminFeedback:
+      type: object
+      additionalProperties: false
+      required: [id, body, status, authorName, createdAt]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        body:
+          type: string
+        status:
+          type: string
+          enum: [open, resolved, dismissed]
+        authorName:
+          type: string
+          description: 提交人显示名（`profiles.display_name` → username）；已注销账号为空串
+        createdAt:
+          type: string
+          format: date-time
+        handledAt:
+          type: string
+          format: date-time
+          nullable: true
+        handledByName:
+          type: string
+          nullable: true
+          description: 处理人显示名；管理员注销后为 null，但 handledAt 仍在
+
+    AdminFeedbackList:
+      type: object
+      additionalProperties: false
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminFeedback'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+
+    FeedbackSubmission:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 10
+          maxLength: 2000
+          description: 正文，按字符（rune）计 10–2000；首尾空白在落库前去掉
+
+    FeedbackReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, status, createdAt]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [open]
+        createdAt:
+          type: string
+          format: date-time
+
     AuditActionOption:
       type: object
       additionalProperties: false
@@ -9881,11 +10064,15 @@ components:
       properties:
         decision:
           type: string
-          enum: [approve, reject]
+          enum: [approve, reject, resolve, dismiss]
+          description: |
+            取值域是 §EN-2 的 `ReviewDecision`；**本次裁决可用的子集由 kind 决定**
+            （`review_kinds.decisions`）：demo / proposal 是 approve / reject，
+            feedback 是 resolve / dismiss。越界的值回 400，不静默当成通过。
         reason:
           type: string
           maxLength: 500
-          description: 给作者看的说明；驳回时应当写清哪里不合格
+          description: 给作者 / 提交人看的说明；驳回或 dismiss 时应当写清为什么
 
     ReviewResult:
       type: object
@@ -9894,13 +10081,13 @@ components:
       properties:
         slug:
           type: string
-          description: 对象标识：demo 是作品 slug；proposal 是提案编号字符串
+          description: 对象标识：demo 是作品 slug；proposal / feedback 是编号字符串
         moderationState:
           type: string
-          enum: [approved, rejected]
+          enum: [approved, rejected, resolved, dismissed]
         kind:
           type: string
-          enum: [demo, proposal]
+          enum: [demo, proposal, feedback]
           description: 统一入口的分派种类；旧 demo 专用端点可省略
 
     PublishRequest:

@@ -124,6 +124,10 @@ describe('AppShell 导航', () => {
   test('默认路由渲染页脚且不锁死视口高度', () => {
     const { container } = renderShell('/');
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+    // 站内反馈入口挂在页脚，落到规范页那张表上。
+    expect(
+      within(screen.getByRole('contentinfo')).getByRole('link', { name: '反馈' }),
+    ).toHaveAttribute('href', '/community-guidelines#feedback');
     expect(container.firstElementChild).toHaveClass('min-h-screen');
     expect(container.firstElementChild).not.toHaveClass('h-dvh');
     expect(screen.getByRole('main')).not.toHaveClass('overflow-hidden');
