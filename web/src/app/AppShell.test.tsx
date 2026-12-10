@@ -113,6 +113,14 @@ describe('AppShell 导航', () => {
     expect(screen.getAllByRole('button', { name: '登录' }).length).toBeGreaterThan(0);
   });
 
+  test('页脚有切回默认版的出口，且不写死当前 default', () => {
+    renderShell();
+    expect(screen.getByRole('link', { name: '切回默认版' })).toHaveAttribute(
+      'href',
+      '/_frontend/default?next=%2F',
+    );
+  });
+
   test('默认路由渲染页脚且不锁死视口高度', () => {
     const { container } = renderShell('/');
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();

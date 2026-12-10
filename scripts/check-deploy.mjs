@@ -41,7 +41,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { COOKIE_SPEC, FRONTEND_SWITCH_GO, checkVariantsCookie } from './check-variants-cookie.mjs';
+import {
+  COOKIE_SPEC,
+  EDGE_COMPILER,
+  FRONTEND_SWITCH_GO,
+  WEB_FALLBACK,
+  checkVariantsCookie,
+} from './check-variants-cookie.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const NGINX = join(ROOT, 'deploy', 'nginx', 'deepdemos.conf');
@@ -246,6 +252,8 @@ function main() {
   const cookieResult = checkVariantsCookie({
     cookieSpecText: readOrExit(COOKIE_SPEC, '变种 Cookie 规范'),
     goSource: readOrExit(FRONTEND_SWITCH_GO, 'Go 切换端点'),
+    webFallbackSource: readOrExit(WEB_FALLBACK, '默认版回退提示'),
+    edgeSource: readOrExit(EDGE_COMPILER, '边缘编译器'),
   });
   const problems = [...result.problems, ...checkBareMetalCommands(docs, unit), ...cookieResult.problems];
   if (problems.length > 0) {

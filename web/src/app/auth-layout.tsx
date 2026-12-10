@@ -1,5 +1,6 @@
 import { Link, Outlet } from 'react-router';
 import { DeskBackdrop } from '@/components/desk-backdrop';
+import { SwitchToDefaultLink, VariantFallbackNotice } from '@/components/layout/variant-rescue';
 import { Icon } from '@/components/ui';
 import { RouteTitle } from './RouteTitle';
 
@@ -12,6 +13,7 @@ import { RouteTitle } from './RouteTitle';
 export function AUTH() {
   return (
     <div className="pp-shell flex min-h-screen flex-col">
+      <VariantFallbackNotice />
       <RouteTitle />
       <DeskBackdrop variant="auth" />
       <header className="pp-topbar-wrap">
@@ -50,6 +52,7 @@ export function AUTH() {
         <div className="pp-site-footer__inner">
           <span className="mr-auto text-[var(--ink-4)]">DeepDemos 展示</span>
           <Link to="/community-guidelines">社区规范</Link>
+          <SwitchToDefaultLink />
         </div>
       </footer>
     </div>
