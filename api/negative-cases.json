@@ -17,6 +17,15 @@
         }
       }
     ],
+    "GET /api/v1/admin/classifications": [
+      {
+        "case": "没有 classification.edit 权限的用户回 403，不返回词表",
+        "test": {
+          "file": "backend/internal/httpapi/classification_admin_integration_test.go",
+          "name": "TestIntegrationAdminClassificationList"
+        }
+      }
+    ],
     "GET /api/v1/admin/reviews/demo": [
       {
         "case": "没有 demo.review 权限的用户 403，不返回待审列表",
@@ -165,6 +174,33 @@
         "test": {
           "file": "backend/internal/httpapi/handlers_test.go",
           "name": "TestHealthzDatabaseDownDoesNotLeak"
+        }
+      }
+    ],
+    "PATCH /api/v1/admin/classifications/{id}": [
+      {
+        "case": "展示名为空回 400；不存在回 404",
+        "test": {
+          "file": "backend/internal/httpapi/classification_admin_integration_test.go",
+          "name": "TestIntegrationAdminClassificationRenameAndRetire"
+        }
+      }
+    ],
+    "POST /api/v1/admin/classifications/{id}/merge": [
+      {
+        "case": "跨维度合并与源有子项都回 409，源行不删",
+        "test": {
+          "file": "backend/internal/httpapi/classification_admin_integration_test.go",
+          "name": "TestIntegrationAdminClassificationMerge"
+        }
+      }
+    ],
+    "POST /api/v1/admin/classifications/{id}/retire": [
+      {
+        "case": "编号不是正整数回 400；有子项或已退役的分类项回 409，行不删",
+        "test": {
+          "file": "backend/internal/httpapi/classification_admin_integration_test.go",
+          "name": "TestIntegrationAdminClassificationRenameAndRetire"
         }
       }
     ],
@@ -1050,6 +1086,29 @@
         }
       }
     ],
+    "GET /api/v1/users/{username}/collections": [
+      {
+        "case": "默认夹与私有夹不出现在公开列表，即使请求者是本人",
+        "test": {
+          "file": "backend/internal/httpapi/users_integration_test.go",
+          "name": "TestIntegrationPublicUserCollectionsVisibility"
+        }
+      },
+      {
+        "case": "未知用户名 / 格式不合法 / 非 active 账号一律 404，不返回空列表",
+        "test": {
+          "file": "backend/internal/httpapi/users_integration_test.go",
+          "name": "TestIntegrationPublicProfileUnknownUser"
+        }
+      },
+      {
+        "case": "pageSize 超过上限返回 400，不静默截断",
+        "test": {
+          "file": "backend/internal/httpapi/users_integration_test.go",
+          "name": "TestIntegrationPublicUserCollectionsVisibility"
+        }
+      }
+    ],
     "GET /api/v1/collections": [
       {
         "case": "未登录返回 401，不返回空列表当成功",
@@ -1599,6 +1658,29 @@
         }
       }
     ],
+    "GET /api/v1/admin/audit": [
+      {
+        "case": "未登录 401；普通用户与 moderator 均 403（audit.read 仅 admin）",
+        "test": {
+          "file": "backend/internal/httpapi/admin_audit_test.go",
+          "name": "TestIntegrationAdminAuditPermissionsFiltersAndReadOnly"
+        }
+      },
+      {
+        "case": "分页越界、entityId 非正、from 晚于 to 都返回 400，不冒充空列表",
+        "test": {
+          "file": "backend/internal/httpapi/admin_audit_test.go",
+          "name": "TestIntegrationAdminAuditPermissionsFiltersAndReadOnly"
+        }
+      },
+      {
+        "case": "数据库或身份服务未接线时返回 503",
+        "test": {
+          "file": "backend/internal/httpapi/admin_audit_test.go",
+          "name": "TestAdminAuditNotWiredReturns503"
+        }
+      }
+    ],
     "GET /api/v1/admin/settings": [
       {
         "case": "未登录访问返回 401，普通登录用户可 200 读取合并结果（SET-005）",
@@ -1660,6 +1742,38 @@
         "test": {
           "file": "backend/internal/httpapi/featured_guard_integration_test.go",
           "name": "TestIntegrationFeaturedRejections"
+        }
+      }
+    ],
+    "GET /api/v1/stats/public": [
+      {
+        "case": "没有数据库时回 503 而不是 200 加零值，避免把「读不到」伪装成「没有数据」",
+        "test": {
+          "file": "backend/internal/httpapi/stats_integration_test.go",
+          "name": "TestPublicStatsUnavailableWithoutDatabase"
+        }
+      },
+      {
+        "case": "社区内容数没有来源时返回 null，不用评论数/账号数/作品数编一个数",
+        "test": {
+          "file": "backend/internal/httpapi/stats_integration_test.go",
+          "name": "TestIntegrationPublicSiteStats"
+        }
+      }
+    ],
+    "GET /api/v1/stats/visits": [
+      {
+        "case": "没有数据库时回 503 而不是全零统计",
+        "test": {
+          "file": "backend/internal/httpapi/stats_integration_test.go",
+          "name": "TestVisitStatsUnavailableWithoutDatabase"
+        }
+      },
+      {
+        "case": "400 失败请求、/healthz 与统计端点自身不计入 PV",
+        "test": {
+          "file": "backend/internal/httpapi/stats_integration_test.go",
+          "name": "TestIntegrationSiteVisitStats"
         }
       }
     ]
