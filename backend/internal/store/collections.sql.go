@@ -88,6 +88,25 @@ func (q *Queries) CountCustomCollections(ctx context.Context, accountID int64) (
 	return total, err
 }
 
+const countPublicCollectionsByAuthor = `-- name: CountPublicCollectionsByAuthor :one
+SELECT count(*)::bigint AS total
+FROM collections c
+JOIN accounts a ON a.id = c.account_id
+JOIN profiles p ON p.account_id = a.id
+WHERE lower(p.username) = lower($1::text)
+  AND a.status = 'active'
+  AND c.visibility = 'public'
+  AND NOT c.is_default
+`
+
+// 与 ListPublicCollectionsByAuthor 的 WHERE 逐字一致：total 与列表条数对不上时页数会算错。
+func (q *Queries) CountPublicCollectionsByAuthor(ctx context.Context, username string) (int64, error) {
+	row := q.db.QueryRow(ctx, countPublicCollectionsByAuthor, username)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
 const createCollection = `-- name: CreateCollection :one
 INSERT INTO collections (account_id, name, description, visibility)
 SELECT $1, $2, $3,
@@ -309,6 +328,71 @@ func (q *Queries) ListCollectionsByAccount(ctx context.Context, accountID int64)
 			&i.Name,
 			&i.Description,
 			&i.IsDefault,
+			&i.Visibility,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ItemCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublicCollectionsByAuthor = `-- name: ListPublicCollectionsByAuthor :many
+SELECT c.id,
+       c.name,
+       c.description,
+       c.visibility,
+       c.created_at,
+       c.updated_at,
+       (SELECT count(*) FROM collection_items ci WHERE ci.collection_id = c.id)::bigint AS item_count
+FROM collections c
+JOIN accounts a ON a.id = c.account_id
+JOIN profiles p ON p.account_id = a.id
+WHERE lower(p.username) = lower($1::text)
+  AND a.status = 'active'
+  AND c.visibility = 'public'
+  AND NOT c.is_default
+ORDER BY c.updated_at DESC, c.id DESC
+LIMIT $3 OFFSET $2
+`
+
+type ListPublicCollectionsByAuthorParams struct {
+	Username  string
+	RowOffset int32
+	RowLimit  int32
+}
+
+type ListPublicCollectionsByAuthorRow struct {
+	ID          int64
+	Name        string
+	Description string
+	Visibility  string
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+	ItemCount   int64
+}
+
+// 作者页的公开收藏夹：默认夹永远私有（COL-002），所以 NOT is_default 与
+// c.visibility = 'public' 两道都要有，不能只靠默认夹的 CHECK 兜。
+func (q *Queries) ListPublicCollectionsByAuthor(ctx context.Context, arg ListPublicCollectionsByAuthorParams) ([]ListPublicCollectionsByAuthorRow, error) {
+	rows, err := q.db.Query(ctx, listPublicCollectionsByAuthor, arg.Username, arg.RowOffset, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublicCollectionsByAuthorRow{}
+	for rows.Next() {
+		var i ListPublicCollectionsByAuthorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
 			&i.Visibility,
 			&i.CreatedAt,
 			&i.UpdatedAt,

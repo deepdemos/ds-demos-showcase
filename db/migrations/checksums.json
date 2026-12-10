@@ -55,5 +55,6 @@
   "db/migrations/0044_model_govern_permission.sql": "ada49b78ad4c64531bedf2f3d241ffbf110b1bbc1968296a436a36bdeb57b2f8",
   "db/migrations/0045_catalog_license.sql": "c248ea02c07c3e41b4751036a16c624eab8656fd083c760b3bf5771766d58595",
   "db/migrations/0046_public_demos_during_review.sql": "53b1a82838d15454630b650f941b461fb3a3c8df827984f27cb8fa91aaa6fa42",
-  "db/migrations/0047_notification_compat_window.sql": "904f27e7db4c5de99e13014613f7281da080265529f00b857a700d472d109d4e"
+  "db/migrations/0047_notification_compat_window.sql": "904f27e7db4c5de99e13014613f7281da080265529f00b857a700d472d109d4e",
+  "db/migrations/0048_site_stats_daily.sql": "01034731e4c2dcd560d35159675499fb3e801134aa400d74bc37cbf85ca9e25c"
 }

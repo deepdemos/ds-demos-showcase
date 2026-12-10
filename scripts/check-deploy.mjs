@@ -14,8 +14,8 @@
  *
  * 只判「结构还在」：
  *
- *   1. `deploy/nginx/deepdemos.conf` 里四段反代（/api/ /healthz /preview/ /download/）都在；
- *   2. SPA 回退 `try_files $uri $uri/ /index.html` 在；
+ *   1. `deploy/nginx/deepdemos.conf` 与容器模板里五段反代（/api/ /healthz /preview/ /download/ /_frontend/）都在；
+ *   2. SPA 回退按判定表走（`$uri $uri/ $spa_document_fallback` + `@spa_document_<id>`）；
  *   3. `client_max_body_size` 不小于契约允许的 200 MiB；
  *   4. `deploy/nginx/security-headers.conf` 有 CSP、nosniff、Referrer-Policy，
  *      且 CSP 含 `script-src 'self'`、`frame-ancestors`、`object-src 'none'`；
@@ -25,9 +25,9 @@
  * # 它不能证明什么
  *
  * 语法正确、主机名对不对、上传真的能过、systemd 单元真的能起——**一条都证明不了**。
- * `deploy/nginx/deepdemos.conf` 与 `deploy/systemd/deepdemos-api.service`
- * 都没有被 `nginx -t` / `systemctl start` 加载过：宿主与 WSL 的 rootfs 里都没有 nginx，**这份主配置的**
- * 反代一次都没跑过，只能靠 `docs/部署.md` §7 的验证清单在部署机上验。
+ * 2026-12-09 已在 WSL2 Docker 用 nginx 1.27-alpine 跑过 `nginx -t`，并在隔离配置与完整 compose 栈上
+ * 验过缓存头、308、开关端点与兜底页；但生产的 TLS/证书与 `systemctl start` 仍未验，部署机仍要按
+ * `docs/部署.md` §7 的验证清单走一遍。
  *
  * 唯一被真正加载过的是安全头：容器镜像把同一个 `deploy/nginx/security-headers.conf` 拷进
  * `/etc/nginx/snippets/` 并 include 四次；`docs/部署.md` §10.4 的记录只 grep 了 CSP 与 nosniff，
@@ -41,17 +41,80 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { COOKIE_SPEC, FRONTEND_SWITCH_GO, checkVariantsCookie } from './check-variants-cookie.mjs';
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const NGINX = join(ROOT, 'deploy', 'nginx', 'deepdemos.conf');
+export const DOCKER_NGINX = join(ROOT, 'deploy', 'docker', 'nginx.conf.template');
 export const HEADERS = join(ROOT, 'deploy', 'nginx', 'security-headers.conf');
 export const UNIT = join(ROOT, 'deploy', 'systemd', 'deepdemos-api.service');
 
 /** 契约允许 200 MiB 的压缩包；nginx 侧不能比它小。 */
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
-const PROXY_PATHS = ['/api/', '/healthz', '/preview/', '/download/'];
+const PROXY_PATHS = ['/api/', '/healthz', '/preview/', '/download/', '/_frontend/'];
 
 const CSP_MUST = ['script-src', 'frame-ancestors', "object-src 'none'", "default-src 'self'"];
+
+/**
+ * 边缘配置的缓存头/安全头逐块检查（宿主与容器两份配置都要过）。
+ *
+ * 为什么要逐块：add_header 在 location 里会整体覆盖 server 级，所以「server 级 include 了安全头」
+ * 不代表每个带 add_header 的 location 都有；同理，文档出口少了 Vary: Cookie 会被 CDN 按 URL
+ * 混发两套 HTML，资源段给 404 也带 immutable 会把错误缓存一年。
+ */
+export function checkEdgeCache(config, label) {
+  const problems = [];
+  if (!/absolute_redirect\s+off;/.test(config)) {
+    problems.push(`${label} 没有 absolute_redirect off（302/308 会带内部端口）`);
+  }
+
+  const blocks = [...config.matchAll(/location\s+([^\n{]+?)\s*\{([\s\S]*?)\n\s*\}/g)].map((match) => ({
+    selector: match[1].trim(),
+    body: match[2],
+  }));
+  if (blocks.length === 0) problems.push(`${label} 没有 location 块`);
+
+  let documents = 0;
+  let assets = 0;
+  for (const { selector, body } of blocks) {
+    if (/add_header/.test(body) && !/include\s+\S*security-headers\.conf/.test(body)) {
+      problems.push(`${label} 的 location ${selector} 有 add_header 却没有 include 安全头（会整体覆盖 server 级）`);
+    }
+
+    const noCache = /add_header\s+Cache-Control\s+"no-cache"/.test(body);
+    const vary = /add_header\s+Vary\s+"Cookie"/.test(body);
+    if (noCache) {
+      documents += 1;
+      if (!vary) problems.push(`${label} 的文档出口 ${selector} 有 no-cache 但没有 Vary: Cookie`);
+    } else if (vary) {
+      problems.push(`${label} 的 ${selector} 有 Vary: Cookie 但没有 no-cache`);
+    }
+
+    const immutable = /add_header\s+Cache-Control\s+"[^"]*immutable"/.test(body);
+    if (immutable) {
+      assets += 1;
+      if (!/\/assets\/$/.test(selector)) {
+        problems.push(`${label} 的 ${selector} 有 immutable 但不在 /<id>/assets/ 资源段`);
+      }
+      if (/add_header\s+Cache-Control\s+"[^"]*immutable"[^;]*\balways\b/.test(body)) {
+        problems.push(`${label} 的资源段 ${selector} 把 immutable 也加了 always（404 会被缓存一年）`);
+      }
+      if (noCache) problems.push(`${label} 的 ${selector} 同时有 no-cache 与 immutable`);
+    }
+  }
+  if (documents === 0) problems.push(`${label} 没有任何 no-cache 的文档出口`);
+  if (assets === 0) problems.push(`${label} 没有任何 immutable 的资源段`);
+
+  const shim = blocks.find((block) => /return\s+308\s+\/classic\$request_uri;/.test(block.body));
+  if (!shim) {
+    problems.push(`${label} 没有 /assets/* → /classic 的 308 shim`);
+  } else if (!/Cache-Control\s+"no-store"/.test(shim.body)) {
+    problems.push(`${label} 的 /assets 308 没有 no-store`);
+  }
+
+  return problems;
+}
 const BARE_METAL_BINARIES = ['api', 'migrate', 'admin-grant'];
 
 export function checkBareMetalCommands(docs, unit) {
@@ -114,16 +177,26 @@ export function parseBodySize(text) {
   return value * scale;
 }
 
-export function checkDeploy({ nginx, headers, unit }) {
-  const problems = [];
+export function checkDeploy({ nginx, dockerNginx = '', headers, unit }) {
+  const problems = [...checkEdgeCache(nginx, 'deepdemos.conf')];
+  if (dockerNginx) problems.push(...checkEdgeCache(dockerNginx, 'nginx.conf.template'));
 
   for (const path of PROXY_PATHS) {
     const block = new RegExp(`location\\s+(?:=\\s+)?${path.replace(/[/]/g, '\\/')}`)
     if (!block.test(nginx)) problems.push(`deepdemos.conf 里没有 ${path} 的反代段（那个前缀会 404）`);
   }
 
-  if (!/try_files\s+\$uri\s+\$uri\/\s+\/index\.html\s*;/.test(nginx)) {
-    problems.push('deepdemos.conf 里没有 SPA 回退 try_files $uri $uri/ /index.html（刷新深链会 404）');
+  const spaFallback = /try_files\s+\$uri\s+\$uri\/\s+\$spa_document_fallback\s*;/.test(nginx);
+  const rootDocument = /location = \/\s*\{[\s\S]*?try_files\s+\/__spa_document_missing__\s+\$spa_document_fallback\s*;/.test(
+    nginx,
+  );
+  const namedDocument = /location\s+@spa_document_\w+\s*\{[\s\S]*?try_files\s+\/[^\s;]+\/index\.html\s+=\s*404\s*;/.test(
+    nginx,
+  );
+  if (!spaFallback || !rootDocument || !namedDocument) {
+    problems.push(
+      'deepdemos.conf 没有按判定表选文档的 SPA 回退（$uri $uri/ $spa_document_fallback + @spa_document_<id> 的 index.html 的 =404）',
+    );
   }
 
   const size = parseBodySize(nginx);
@@ -164,18 +237,23 @@ function readOrExit(path, label) {
 function main() {
   const unit = readOrExit(UNIT, 'systemd 单元');
   const result = checkDeploy({
-    nginx: readOrExit(NGINX, 'nginx 配置'),
+    nginx: readOrExit(NGINX, '裸机 nginx 配置'),
+    dockerNginx: readOrExit(DOCKER_NGINX, '容器 nginx 配置'),
     headers: readOrExit(HEADERS, '安全头文件'),
     unit,
   });
   const docs = readOrExit(join(ROOT, 'docs', '部署.md'), '部署文档');
-  const problems = [...result.problems, ...checkBareMetalCommands(docs, unit)];
+  const cookieResult = checkVariantsCookie({
+    cookieSpecText: readOrExit(COOKIE_SPEC, '变种 Cookie 规范'),
+    goSource: readOrExit(FRONTEND_SWITCH_GO, 'Go 切换端点'),
+  });
+  const problems = [...result.problems, ...checkBareMetalCommands(docs, unit), ...cookieResult.problems];
   if (problems.length > 0) {
     console.error('部署门禁失败：');
     for (const p of problems) console.error(`  - ${p}`);
     process.exit(1);
   }
-  console.log('部署门禁通过（四段反代、SPA 回退、上传上限、安全头、服务单元、裸机命令）');
+  console.log('部署门禁通过（五段反代、SPA 回退、缓存头逐块、上传上限、安全头、服务单元、裸机命令、变种 Cookie）');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {

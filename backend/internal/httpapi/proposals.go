@@ -41,24 +41,14 @@ var proposalSources = map[string]bool{
 }
 
 func (h *Handler) proposalReviewer(ctx context.Context, r *http.Request) (demo.Actor, error) {
-	if h.identity == nil || h.queries == nil {
+	if h.authz == nil {
 		return demo.Actor{}, errNotWired
 	}
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
+	actor, err := h.authz.RequirePermission(ctx, readSessionCookie(r), demo.PermProposalReview)
 	if err != nil {
 		return demo.Actor{}, err
 	}
-	ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{
-		Sub:           account.Sub,
-		PermissionKey: "proposal.review",
-	})
-	if err != nil {
-		return demo.Actor{}, err
-	}
-	if !ok {
-		return demo.Actor{}, errForbidden
-	}
-	return demo.Actor{AccountID: account.ID, UserID: account.UserID, Role: account.Role}, nil
+	return demoActorOf(actor), nil
 }
 
 func proposalPayloadMap(payload []byte) map[string]any {

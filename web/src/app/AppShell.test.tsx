@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Me } from '@/api';
 import { getUnreadNotificationCount } from '@/api';
 import { AppShell } from './AppShell';
+import type { PageEntry } from './routes';
 
 const auth = vi.hoisted(() => ({
   me: null as Me | null,
@@ -39,14 +40,15 @@ function me(permissions: string[] = []): Me {
   } as Me;
 }
 
-function renderShell() {
+function renderShell(initialPath = '/', entries?: readonly PageEntry[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/']}>
+      <MemoryRouter initialEntries={[initialPath]}>
         <Routes>
-          <Route element={<AppShell />}>
+          <Route element={<AppShell entries={entries} />}>
             <Route path="/" element={<div>正文</div>} />
+            <Route path="/full-canvas" element={<div>全屏画布</div>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -109,5 +111,31 @@ describe('AppShell 导航', () => {
     const nav = screen.getByRole('navigation', { name: '主导航（移动端）' });
     expect(within(nav).getByRole('link', { name: '作品库' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: '登录' }).length).toBeGreaterThan(0);
+  });
+
+  test('默认路由渲染页脚且不锁死视口高度', () => {
+    const { container } = renderShell('/');
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveClass('min-h-screen');
+    expect(container.firstElementChild).not.toHaveClass('h-dvh');
+    expect(screen.getByRole('main')).not.toHaveClass('overflow-hidden');
+  });
+
+  test('chrome 为 full 的路由锁满单屏视口并隐藏站点页脚', () => {
+    const fullEntry: PageEntry = {
+      id: 'full-canvas',
+      path: '/full-canvas',
+      title: '全屏画布',
+      group: 'public',
+      access: { kind: 'public' },
+      width: 'wide',
+      availability: 'ready',
+      chrome: 'full',
+    };
+    const { container } = renderShell('/full-canvas', [fullEntry]);
+    expect(screen.queryByRole('contentinfo')).toBeNull();
+    expect(container.firstElementChild).toHaveClass('h-dvh', 'overflow-hidden');
+    expect(screen.getByRole('banner')).toHaveClass('shrink-0');
+    expect(screen.getByRole('main')).toHaveClass('min-h-0', 'flex-1', 'overflow-hidden');
   });
 });
