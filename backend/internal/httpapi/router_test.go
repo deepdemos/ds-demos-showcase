@@ -11,6 +11,7 @@ import (
 
 // stub 只记录「哪个处理函数被调用了」，用来验证路由确实按契约注册。
 type stub struct {
+	api.Unimplemented
 	hits []string
 }
 
@@ -411,6 +412,18 @@ func (s *stub) UpdateAdminSettings(http.ResponseWriter, *http.Request) {
 	s.hits = append(s.hits, "update-settings")
 }
 
+func (s *stub) ListAdminUsers(http.ResponseWriter, *http.Request, api.ListAdminUsersParams) {
+	s.hits = append(s.hits, "admin-users")
+}
+
+func (s *stub) SetAdminUserStatus(http.ResponseWriter, *http.Request, int64) {
+	s.hits = append(s.hits, "admin-user-status")
+}
+
+func (s *stub) SetAdminUserRole(http.ResponseWriter, *http.Request, int64) {
+	s.hits = append(s.hits, "admin-user-role")
+}
+
 // TestRouterUsesContractPaths 守住一条不变式：路由表来自契约，而不是人手写的地址清单。
 // 契约改了路径而生成物没重跑、或有人绕过生成物手写路由，这里就会红。
 func TestRouterUsesContractPaths(t *testing.T) {
@@ -497,6 +510,11 @@ func TestRouterUsesContractPaths(t *testing.T) {
 		{http.MethodPut, "/api/v1/admin/featured", "replace-featured"},
 		{http.MethodGet, "/api/v1/admin/settings", "admin-settings"},
 		{http.MethodPut, "/api/v1/admin/settings", "update-settings"},
+		// 账号管理（#432）：列表在 /admin/users，动作段夹在 /admin/users/{id} 后面，
+		// 不能被别的 /admin 静态段或参数路由抢走。
+		{http.MethodGet, "/api/v1/admin/users", "admin-users"},
+		{http.MethodPost, "/api/v1/admin/users/7/status", "admin-user-status"},
+		{http.MethodPost, "/api/v1/admin/users/7/role", "admin-user-role"},
 	}
 
 	for _, tc := range cases {
