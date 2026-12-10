@@ -100,6 +100,17 @@ func TestIntegrationDemoRuntime(t *testing.T) {
 		claims.ExpiresAt != *token.ExpiresAt || claims.ExpiresAt-claims.IssuedAt != 3600 {
 		t.Fatalf("签发 claims 不匹配: %+v %v", claims, err)
 	}
+
+	// 暂停不切断会话（#498），但运行时不为它签发令牌：与游客同一种空令牌响应。
+	// 封禁同此，两者都以账号状态为闸，不依赖能力声明。
+	for _, status := range []string{"suspended", "banned"} {
+		exec("UPDATE accounts SET status = $2 WHERE sub = $1", sub, status)
+		w := request(router, http.MethodPost, slug+"/token", session, "", "")
+		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"expiresAt":null,"token":null}` {
+			t.Fatalf("%s 账号签发响应: %d %s", status, w.Code, w.Body.String())
+		}
+	}
+	exec("UPDATE accounts SET status = 'active' WHERE sub = $1", sub)
 	identityPath := slug + "/identity?sub=ignored"
 	w := request(router, http.MethodGet, identityPath, "", *token.Token, "")
 	var public map[string]any
