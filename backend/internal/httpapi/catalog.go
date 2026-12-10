@@ -50,13 +50,26 @@ func (h *Handler) classificationsOf(ctx context.Context, demoID int64) []api.Cla
 // 不做「slug 是否存在」的校验：筛选是查询，未收录的 slug 命中 0 行就够了。
 // 报 400 会把「用户改 URL 试试看」变成一堆红字，而那正是浏览筛选器的正常用法。
 func filterSlugs(raw *[]string) ([]string, bool) {
+	return filterValues(raw, strings.TrimSpace)
+}
+
+// filterAuthors 与 filterSlugs 同形，但用户名大小写不敏感：先转小写再去重。
+// 与 /users/{username} 的判据一致（lower(username)），不把 Alice 与 alice 当成两个人。
+func filterAuthors(raw *[]string) ([]string, bool) {
+	return filterValues(raw, func(v string) string {
+		return strings.ToLower(strings.TrimSpace(v))
+	})
+}
+
+// filterValues 是 filterSlugs / filterAuthors 的共同循环：归一化、去空、去重、限长。
+func filterValues(raw *[]string, normalize func(string) string) ([]string, bool) {
 	if raw == nil {
 		return []string{}, true
 	}
 	seen := make(map[string]struct{}, len(*raw))
 	out := make([]string, 0, len(*raw))
 	for _, v := range *raw {
-		v = strings.TrimSpace(v)
+		v = normalize(v)
 		if v == "" {
 			continue
 		}
