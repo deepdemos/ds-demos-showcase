@@ -193,6 +193,13 @@ WHERE d.published_revision_id IS NOT NULL
       $1::text = ''
       OR d.title ILIKE '%' || $1::text || '%' ESCAPE '\'
       OR COALESCE(d.description, '') ILIKE '%' || $1::text || '%' ESCAPE '\'
+      OR EXISTS (
+          SELECT 1 FROM demo_classifications dc
+          JOIN classifications cl ON cl.id = dc.classification_id
+          WHERE dc.demo_id = d.id
+            AND (cl.label ILIKE '%' || $1::text || '%' ESCAPE '\'
+                 OR cl.slug ILIKE '%' || $1::text || '%' ESCAPE '\')
+      )
   )
   AND (
       cardinality($2::text[]) = 0
@@ -230,6 +237,16 @@ WHERE d.published_revision_id IS NOT NULL
             AND m.slug = ANY($5::text[])
       )
   )
+  AND (
+      cardinality($6::text[]) = 0
+      OR EXISTS (
+          SELECT 1 FROM users u
+          JOIN accounts ac ON ac.sub = u.sub
+          JOIN profiles pf ON pf.account_id = ac.id
+          WHERE u.id = d.author_id
+            AND lower(pf.username) = ANY($6::text[])
+      )
+  )
 `
 
 type CountPublishedDemosParams struct {
@@ -238,9 +255,10 @@ type CountPublishedDemosParams struct {
 	Technique []string
 	Subject   []string
 	Model     []string
+	Author    []string
 }
 
-// 与 ListPublishedDemos 的 WHERE 必须逐字一致（含 q 与四个筛选的全部条件），
+// 与 ListPublishedDemos 的 WHERE 必须逐字一致（含 q 与五个筛选的全部条件），
 // 否则「共 N 个作品」与列表条数会对不上，分页也会算错页数。
 func (q *Queries) CountPublishedDemos(ctx context.Context, arg CountPublishedDemosParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countPublishedDemos,
@@ -249,6 +267,7 @@ func (q *Queries) CountPublishedDemos(ctx context.Context, arg CountPublishedDem
 		arg.Technique,
 		arg.Subject,
 		arg.Model,
+		arg.Author,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -1281,7 +1300,9 @@ SELECT d.id, d.slug, d.title, d.cover_url, d.created_at,
        CASE
            WHEN $1::text = '' THEN 'title'
            WHEN d.title ILIKE '%' || $1::text || '%' ESCAPE '\' THEN 'title'
-           ELSE 'description'
+           WHEN COALESCE(d.description, '') ILIKE '%' || $1::text || '%' ESCAPE '\'
+               THEN 'description'
+           ELSE 'classification'
        END::text AS matched_in
 FROM demos d
 LEFT JOIN demo_stats st ON st.demo_id = d.id
@@ -1299,6 +1320,13 @@ WHERE d.published_revision_id IS NOT NULL
       $1::text = ''
       OR d.title ILIKE '%' || $1::text || '%' ESCAPE '\'
       OR COALESCE(d.description, '') ILIKE '%' || $1::text || '%' ESCAPE '\'
+      OR EXISTS (
+          SELECT 1 FROM demo_classifications dc
+          JOIN classifications cl ON cl.id = dc.classification_id
+          WHERE dc.demo_id = d.id
+            AND (cl.label ILIKE '%' || $1::text || '%' ESCAPE '\'
+                 OR cl.slug ILIKE '%' || $1::text || '%' ESCAPE '\')
+      )
   )
   AND (
       cardinality($2::text[]) = 0
@@ -1336,14 +1364,24 @@ WHERE d.published_revision_id IS NOT NULL
             AND m.slug = ANY($5::text[])
       )
   )
+  AND (
+      cardinality($6::text[]) = 0
+      OR EXISTS (
+          SELECT 1 FROM users u
+          JOIN accounts ac ON ac.sub = u.sub
+          JOIN profiles pf ON pf.account_id = ac.id
+          WHERE u.id = d.author_id
+            AND lower(pf.username) = ANY($6::text[])
+      )
+  )
 ORDER BY
-    CASE WHEN $6::text = 'random' THEN md5(d.slug || ':' || $7::text) END,
-    CASE WHEN $6::text = 'hot'
+    CASE WHEN $7::text = 'random' THEN md5(d.slug || ':' || $8::text) END,
+    CASE WHEN $7::text = 'hot'
          THEN COALESCE(st.view_count, 0) + 2 * COALESCE(st.download_count, 0)
               + COALESCE(st.rating_count, 0) END DESC NULLS LAST,
-    CASE WHEN $6::text = 'latest' THEN d.created_at END DESC NULLS LAST,
+    CASE WHEN $7::text = 'latest' THEN d.created_at END DESC NULLS LAST,
     d.created_at DESC, d.id DESC
-LIMIT $9 OFFSET $8
+LIMIT $10 OFFSET $9
 `
 
 type ListPublishedDemosParams struct {
@@ -1352,6 +1390,7 @@ type ListPublishedDemosParams struct {
 	Technique []string
 	Subject   []string
 	Model     []string
+	Author    []string
 	Sort      string
 	Seed      string
 	RowOffset int32
@@ -1382,7 +1421,9 @@ type ListPublishedDemosRow struct {
 //
 // 已经归档（archived）或移除（removed）的作品**不在列表里**，但详情页仍可访问（墓碑），
 // 所以这里查询条件与 GetDemoBySlug 故意不同——这不是漏写。
-// `q` 是关键词：空串表示不过滤。匹配标题或简介（契约写的就是这两处）。
+// `q` 是关键词：空串表示不过滤。匹配标题、简介与分类文本（label / slug）。
+// 分类文本的命中放在最后：只有标题与简介都不命中时才归因到分类，
+// 与 `matched_in` 的优先级（title → description → classification）同一顺序。
 //
 // 用 ILIKE 而不是全文检索，是刻意的：中文没有空格，pg_trgm 把两字的词
 // （「探针」「回滚」）切不出完整三元组，索引用不上，最后还是回退成扫描。
@@ -1391,10 +1432,10 @@ type ListPublishedDemosRow struct {
 // `q` 在进 SQL 之前已经由 handler 转义过 `\` `%` `_`，所以 `ESCAPE '\'`
 // 之下它就是**字面**子串：搜 `%` 只找含 `%` 的作品，不再等于「全部作品」。
 //
-// `matched_in` 告诉前端这条是因为标题命中还是简介命中：只匹配简介时，
+// `matched_in` 告诉前端这条是因为标题、简介还是分类命中：只匹配简介或分类时，
 // 结果列表上看到的标题里没有关键词，不标出来就像「搜了但不相关」。
 //
-// # 四个筛选参数
+// # 五个筛选参数
 //
 // 语义是**维度内 OR、维度间 AND**（`docs/标签域数据结构设计.md` §5.5）。
 // 用 `EXISTS` 而不是 join：一件作品在同维度挂两项时，join 会把列表撑成重复行，
@@ -1402,6 +1443,10 @@ type ListPublishedDemosRow struct {
 //
 // 空数组表示不筛：`cardinality(@genre::text[]) = 0` 时整个 EXISTS 短路。
 // 未收录的 slug 命中 0 行，**不报错**——筛选是查询不是写入。
+//
+// `author` 比对公开用户名（profiles.username），大小写由 handler 统一转小写；
+// 不用 users.id：那是内部主键，不该出现在 URL 里。作者注销后 author_id 被 SET NULL，
+// 这条筛选自然不命中。
 //
 // 公开作品筛选读 published_revision_id，与匿名详情及公开模型页同源。
 // 作者编辑中的新声明不会提前替换公开归属；复审发布后才切换。
@@ -1427,6 +1472,7 @@ func (q *Queries) ListPublishedDemos(ctx context.Context, arg ListPublishedDemos
 		arg.Technique,
 		arg.Subject,
 		arg.Model,
+		arg.Author,
 		arg.Sort,
 		arg.Seed,
 		arg.RowOffset,

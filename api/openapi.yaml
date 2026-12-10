@@ -12,8 +12,9 @@ info:
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
-    精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
-    共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
+    公开站点概况与访问统计，
+    共 104 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -42,6 +43,8 @@ tags:
     description: 作品列表与详情
   - name: 身份
     description: 会话与当前登录者
+  - name: 统计
+    description: 公开站点概况与访问计数
 
 paths:
   /healthz:
@@ -91,6 +94,71 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClassificationCatalog'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/stats/public:
+    get:
+      operationId: getPublicStats
+      tags: [统计]
+      summary: 公开站点概况
+      description: |
+        公开概况六项：作品总数、按类型分布、作者数、近期新增、分类规模、社区内容数。
+        按当前公开数据计算，不接受任何参数；服务端最多缓存 30 秒。
+
+        口径（与作品库同一份公开性定义，见视图 `demo_public_demos`）：
+
+        - 作品总数 / 类型分布 / 作者数 / 近期新增都只算公开作品。
+        - 作者数 = 有公开作品的账号去重；访客作品不计。
+        - 近期新增 = `created_at` 在过去 7×24 小时内的公开作品。
+        - 分类规模 = `status='active'` 的分类项，按三个维度分组；`classificationTotal`
+          等于三个维度之和。
+        - 社区内容数当前没有可信来源，**固定返回 `null`**；不得用评论数、账号数或作品数顶替。
+
+        失败返回 `503`；前端区块应独立降级，不能拖垮关于页与首页。
+      responses:
+        '200':
+          description: 公开站点概况
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicSiteStats'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/stats/visits:
+    get:
+      operationId: getVisitStats
+      tags: [统计]
+      summary: 站点访问计数
+      description: |
+        访问四项：今日、昨日、累计、近 7 天；另有在线来源。
+
+        计数口径是 **PV**：一次成功的页面/接口访问记 1。当前服务端只把成功的
+        `GET` / `HEAD` `/api/v1/*` 请求记为一次访问（统计端点自身与 4xx/5xx 不计）。
+        一个页面可能发多条请求，所以它是访问量的代理，**不是 UV、不是人数、也不是严格的
+        页面浏览数**；标签不得写成 UV 或在线人数。
+
+        今日 / 昨日按数据库会话时区的自然日切分（部署默认 UTC）；近 7 天固定 7 项、按日期升序。
+        当日行在读取时惰性补出（仓库没有 cron）；历史缺行按 0 计，不回填。
+
+        在线来源 = 最近 2 分钟有**作品浏览记录**的不同来源数。它是部分信号，不是全站页面
+        在线人数；没有可靠来源时返回 0。
+      responses:
+        '200':
+          description: 访问计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteVisitStats'
         '503':
           description: 数据库不可用
           content:
@@ -634,12 +702,34 @@ paths:
             maxItems: 50
           style: form
           explode: true
+        - name: author
+          in: query
+          description: |
+            按作者筛选，可重复（`?author=alice&author=bob`），维度内 OR、维度间 AND。
+
+            取值是**公开用户名**（`profiles.username`，即 `GET /api/v1/users/{username}`
+            里的那个标识），大小写不敏感；不是内部 `users.id`——把它暴露成查询参数
+            既没有可读性，也等于让外部依赖数据库主键。
+
+            与分类筛选一样，**不存在的用户名不报错、也不命中**。作者注销后其作品
+            若仍在列表上，旧用户名（`username_history`）不代表当前作者，也不命中。
+          schema:
+            type: array
+            items:
+              type: string
+            maxItems: 50
+          style: form
+          explode: true
         - name: q
           in: query
           description: |
-            关键词，匹配标题或简介（子串匹配，不区分大小写）。
+            关键词，匹配标题、简介与分类文本（分类的 `label` 或 `slug`），
+            子串匹配、不区分大小写。
 
             空串与全空格等同没传；超过 100 个字返回 400，不静默截断。
+
+            只命中分类时，`matchedIn` 返回 `classification`——结果卡片的标题里
+            看不到关键词，界面要能说明为什么这条算命中。
           schema:
             type: string
             maxLength: 100
@@ -2246,8 +2336,8 @@ paths:
         未验证 / 受限 / 已注销一律 404——「这个作者不存在」与「作者已不可见」
         对外是同一句话，不泄露账号状态。
 
-        社区贡献与公开收藏夹还没有数据源（依赖收藏域与关注/获赞），这个响应
-        不带这两块，作者页也不拿空区块占位。
+        社区贡献还没有数据源（依赖关注/获赞），这个响应不带；公开收藏夹走
+        `GET /api/v1/users/{username}/collections`。
       parameters:
         - name: username
           in: path
@@ -2381,6 +2471,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProfileDemoList'
+        '404':
+          description: 用户名不存在，或账号不是 active
+
+  /api/v1/users/{username}/collections:
+    get:
+      operationId: listUserCollections
+      tags: [身份]
+      summary: 作者的公开收藏夹
+      description: |
+        只列**公开**的自定义夹。默认夹永远私有（COL-002），私有夹一律不出现，
+        即使请求者是本人也一样——这个端点不读会话，登录与否结果相同。
+
+        不存在的用户名 / 非 active 账号回 404；存在的作者没有公开收藏夹回
+        200 + `items: []`——「没有公开夹」是答案，不是错误。
+
+        分页与作者公开作品一致：默认每页 12 条，最大 50。
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{3,20}$'
+            minLength: 3
+            maxLength: 20
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 12 }
+      responses:
+        '200':
+          description: 公开收藏夹列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileCollectionList'
         '404':
           description: 用户名不存在，或账号不是 active
   /api/v1/collections/{id}:
@@ -3080,6 +3208,114 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/v1/admin/audit:
+    get:
+      operationId: listAdminAudit
+      tags: [治理]
+      summary: 审计日志列表
+      description: |
+        分页读取 `audit_log`，按创建时间倒序（同一时刻按 id 倒序）。**只读端点**：
+        查询审计本身不写审计行（GOV-018）。
+
+        需要 `audit.read`，只有 `admin` 有；`moderator` 不读审计（`before` 快照可能含隐私字段）。
+        支持对象类型、对象 id、动作、操作者 id、批次 id、时间范围与 `reason` 关键词筛选。
+        页面上只渲染对象类型 / 对象 id / 动作 / reason 四个筛选项——人员与时间只作为列展示，
+        不提供人员下拉或时间范围控件（GOV-019）。
+
+        `actions` / `entity_types` 随响应返回，前端下拉直接使用，不写死白名单（GOV-017）。
+        `entity_types[].routeTemplate` 用于把审计行拼成后台深链；为 null 的类型（当前只有
+        `report` 预留）不渲染链接。
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: entityType
+          in: query
+          schema:
+            type: string
+        - name: entityId
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: actorId
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: batchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          description: 创建时间下界（含）
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: 创建时间上界（含）
+          schema:
+            type: string
+            format: date-time
+        - name: reason
+          in: query
+          description: reason 关键词（不区分大小写的包含匹配）
+          schema:
+            type: string
+            maxLength: 500
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: 审计列表与筛选项目录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogList'
+        '400':
+          description: 分页越界、id 非正、batchId 不是 UUID，或 from 晚于 to
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有审计查看权限（`audit.read`，仅 admin）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/v1/admin/settings:
     get:
       operationId: listAdminSettings
@@ -3463,6 +3699,261 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: 这是最后一个渠道
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/classifications:
+    get:
+      operationId: listAdminClassifications
+      tags: [治理]
+      summary: 管理端分类词表（含退役态与引用计数）
+      description: |
+        列出**全部状态**的分类项，按维度顺序与 `sort` 排序。管理端用它替代手工 SQL：
+        合并、退役、改名之前先看清「这一项被谁用着、下面还有没有子项、它是不是已经被
+        合并到别处去了」。
+
+        `demoCount` 统计 `demo_classifications` 的全部引用（含未发布、已下架的作品），
+        因为合并要搬走的就是这些行；它**不是**公开目录里那个「筛选后会看到几件」的口径。
+        `childCount` 统计以它为父项、且仍是 `active` 的子项——有活着的子项时合并与退役
+        都会被拒绝，先把子项改挂到别处。已退役的子项不计入：它们既不需要改挂，也不该
+        把父项永久锁死。
+
+        `mergedIntoId` 非空表示这一项已被合并：它仍然是 `deprecated`，历史引用指过来时
+        可以顺着这个 id 找到归宿。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 管理端分类词表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminClassificationList'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有 `classification.edit` 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/classifications/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    patch:
+      operationId: updateAdminClassification
+      tags: [治理]
+      summary: 分类项改名（slug 不动）
+      description: |
+        只改展示名 `label`，`slug` 保持原样——链接与投稿里回传的值都靠 slug 稳定。
+        改名后公开目录与作品详情页读到的都是新名字（它们 join 的就是这一列）。
+
+        不校验状态：已退役、已合并的项也可以改名，历史引用仍要能解释。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminClassificationUpdate'
+      responses:
+        '200':
+          description: 改名后的分类项
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminClassification'
+        '400':
+          description: 请求体不合法（label 为空或超长）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有 `classification.edit` 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 分类项不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/classifications/{id}/merge:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      operationId: mergeAdminClassification
+      tags: [治理]
+      summary: 合并分类项（软删，不删行）
+      description: |
+        把源分类项的全部作品引用搬到目标项，然后把源项标成 `deprecated` 并写
+        `mergedIntoId`。**源行不删**：历史引用与审计快照都要还能指回它。
+
+        同一件作品同时挂着源项与目标项时，搬过去会产生主键冲突——这种重复直接丢掉
+        源行，而不是让整次合并失败。
+
+        已经指向源项的行（`mergedIntoId = 源项`，即早先被合并进来的项）会在同一事务里
+        改指目标项：A→B 之后再把 B→C，A 的归宿直接变成 C。不收敛的话，每个读的人都要
+        自己爬链，链上一环被清理就断在半路。
+
+        拒绝的情况：源与目标是同一项（400）；源或目标不存在（404）；维度不同、源还有
+        `active` 子项、源或目标已经不是 `active`（409）。目标必须是 `active` 且没有归宿，
+        否则「合并到一条已退役的值」等于把引用藏起来。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminClassificationMerge'
+      responses:
+        '200':
+          description: 合并后的源分类项（已退役、带 `mergedIntoId`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminClassification'
+        '400':
+          description: 源与目标相同
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有 `classification.edit` 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 源或目标分类项不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 维度不同、源有子项，或源/目标当前状态不允许合并
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/classifications/{id}/retire:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      operationId: retireAdminClassification
+      tags: [治理]
+      summary: 退役分类项（不删行）
+      description: |
+        把分类项标成 `deprecated`。已有作品引用**不搬、不删**：详情页继续显示它并标注
+        「已退役」（TAG-008），投稿页不再允许选它。
+
+        拒绝还有 `active` 子项的分类项（409）——先把子项改挂到别处；已退役的子项不算，
+        它们既不需要改挂，也不该把父项锁死。也拒绝已经不存在的项（404）与已经退役/已合并
+        的项（409）。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 退役后的分类项
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminClassification'
+        '400':
+          description: 分类项编号不是正整数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有 `classification.edit` 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 分类项不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 分类项已有子项，或已经退役/已合并
           content:
             application/json:
               schema:
@@ -5539,6 +6030,154 @@ components:
           type: string
           enum: [ok]
 
+    PublicSiteStats:
+      type: object
+      additionalProperties: false
+      required:
+        - demoTotal
+        - demosByType
+        - authorTotal
+        - recentDemoTotal
+        - recentDays
+        - classificationTotal
+        - classificationsByDimension
+        - communityContentTotal
+      properties:
+        demoTotal:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 公开作品总数（与作品库同一份公开性定义）
+        demosByType:
+          type: array
+          description: 按作品类型分布；所有 active 类型都会出现，没有公开作品的类型计 0；仍有公开作品的非 active 类型也会保留
+          items:
+            $ref: '#/components/schemas/PublicSiteDemoType'
+        authorTotal:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 有公开作品的账号数（去重）；访客作品不计
+        recentDemoTotal:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 近 `recentDays` 天内登记的公开作品数
+        recentDays:
+          type: integer
+          enum: [7]
+          description: 近期新增的窗口天数；当前固定 7
+        classificationTotal:
+          type: integer
+          format: int64
+          minimum: 0
+          description: active 分类项总数，等于三个维度之和
+        classificationsByDimension:
+          $ref: '#/components/schemas/PublicSiteClassificationCounts'
+        communityContentTotal:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 0
+          description: |
+            社区内容数。当前没有可信来源，**固定返回 `null`**；不得用评论数、账号数
+            或作品数顶替。前端显示「—（暂无来源）」。
+
+    PublicSiteDemoType:
+      type: object
+      additionalProperties: false
+      required: [code, name, count]
+      properties:
+        code:
+          type: string
+          description: 作品类型的稳定代码（如 `web` / `zip` / `url`）
+        name:
+          type: string
+          description: 类型的中文名
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 该类型下的公开作品数
+
+    PublicSiteClassificationCounts:
+      type: object
+      additionalProperties: false
+      required: [genre, technique, subject]
+      properties:
+        genre:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 形态维度的 active 分类数
+        technique:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 技术维度的 active 分类数
+        subject:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 题材维度的 active 分类数
+
+    SiteVisitStats:
+      type: object
+      additionalProperties: false
+      required: [today, yesterday, total, last7Days, onlineSources]
+      properties:
+        today:
+          $ref: '#/components/schemas/SiteVisitDay'
+        yesterday:
+          $ref: '#/components/schemas/SiteVisitDay'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 累计 PV（不是 UV、不是人数）
+        last7Days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          description: 近 7 天，按日期升序，缺失日期补 0
+          items:
+            $ref: '#/components/schemas/SiteVisitDay'
+        onlineSources:
+          $ref: '#/components/schemas/SiteVisitOnlineSources'
+
+    SiteVisitDay:
+      type: object
+      additionalProperties: false
+      required: [day, count]
+      properties:
+        day:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: 自然日（数据库会话时区，部署默认 UTC），格式 `YYYY-MM-DD`
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 该日的 PV
+
+    SiteVisitOnlineSources:
+      type: object
+      additionalProperties: false
+      required: [count, windowSeconds, note]
+      properties:
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 最近 `windowSeconds` 秒内有作品浏览记录的不同来源数
+        windowSeconds:
+          type: integer
+          enum: [120]
+          description: 统计窗口；当前固定 120 秒
+        note:
+          type: string
+          description: 口径说明；前端不得把它当成「全站在线人数」
+
     ClassificationRef:
       type: object
       additionalProperties: false
@@ -6802,6 +7441,95 @@ components:
           items:
             $ref: '#/components/schemas/AdminModelRow'
 
+    AdminClassification:
+      type: object
+      additionalProperties: false
+      required: [id, dimension, slug, label, description, parentId, mergedIntoId, aliases, sort, status, demoCount, childCount]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 库内主键；管理动作按它寻址，但公开链接用 `slug`
+        dimension:
+          type: string
+          description: 分类维度之一：`genre` / `technique` / `subject`
+        slug:
+          type: string
+          maxLength: 64
+          description: 稳定标识；改名不改变它
+        label:
+          type: string
+          maxLength: 100
+          description: 展示名
+        description:
+          type: string
+          description: 说明，可为空串
+        parentId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 父项 id，只有 `genre` 可能有；其余维度永远是 null
+        mergedIntoId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 合并归宿 id；非空表示这一项已被合并且状态是 `deprecated`
+        aliases:
+          type: array
+          items:
+            type: string
+          description: 别名；只有 `subject` 会有
+        sort:
+          type: integer
+          description: 同维度内的排序值
+        status:
+          type: string
+          description: 分类项状态：`active` / `deprecated`；合并后的源项也是 `deprecated`
+        demoCount:
+          type: integer
+          minimum: 0
+          description: |
+            引用这一项的作品数，统计**全部** `demo_classifications` 行（含未发布、
+            已下架）。与公开目录那个只数已发布作品的 `demoCount` 不是同一个口径。
+        childCount:
+          type: integer
+          minimum: 0
+          description: |
+            以它为父项、且仍是 `active` 的子项数。已退役的子项不计入——它们不需要改挂，
+            也不该把父项永久锁死；而 `active` 子项只要还剩一个，合并与退役都会被拒绝。
+
+    AdminClassificationList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminClassification'
+
+    AdminClassificationUpdate:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 新的展示名；去掉首尾空白后不能为空
+
+    AdminClassificationMerge:
+      type: object
+      additionalProperties: false
+      required: [targetId]
+      properties:
+        targetId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 归宿分类项 id；必须与源同维度、`active` 且没有归宿
+
     # 合并的入参（#598）：归宿是谁。
     #
     # 为什么用 slug 而不是内部 id：管理端模型动作的既有口径就是公开地址
@@ -7086,12 +7814,13 @@ components:
           $ref: '#/components/schemas/LifecycleState'
         matchedIn:
           type: string
-          enum: [title, description]
+          enum: [title, description, classification]
           description: |
-            这条结果是因为**标题**命中搜索词，还是只有**简介**命中。
+            这条结果是因为**标题**、**简介**还是**分类文本**命中搜索词。
+            优先级依次为标题 → 简介 → 分类：多处同时命中时只报最靠前的一处。
 
-            没有搜索词时恒为 `title`。只匹配简介时，列表上显示的标题里看不到关键词，
-            界面必须标出来——否则用户会以为「搜出来的东西不相关」。
+            没有搜索词时恒为 `title`。只匹配简介或分类时，列表上显示的标题里
+            看不到关键词，界面必须标出来——否则用户会以为「搜出来的东西不相关」。
 
     DemoRevision:
       type: object
@@ -7842,6 +8571,28 @@ components:
           type: integer
           minimum: 1
 
+    ProfileCollectionList:
+      type: object
+      additionalProperties: false
+      description: |
+        作者页的公开收藏夹。`items` 只含非默认、`visibility = public` 的夹；
+        复用 `Collection`，其中 `isDefault` 在这个端点恒为 false。
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Collection'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+
     Collection:
       type: object
       additionalProperties: false
@@ -8099,13 +8850,18 @@ components:
       properties:
         kind:
           type: string
-          description: 提案 kind；当前白名单只有 `new_benchmark`
+          description: 提案 kind；当前白名单是 `new_benchmark` 与 `new_classification`
         payload:
           type: object
           additionalProperties: true
           description: |
             按 kind 的形状（与 `ck_proposals_payload` 同源的必填子集，应用层再收窄）。
             `new_benchmark` 要求 `name`；`homepage_url` / `publisher` / `description` / `category` 可选。
+            `new_classification` 要求 `dimension` 与 `slug`，`label` 可选（缺省用 slug）。
+            `slug` 是去重键 `dimension:slug` 的后半段，且大小写归一：折成小写后不能含
+            冒号、空白或控制字符（中文 slug 原样保留）；违者回 400。
+            `dimension` 必须真实存在且是 `open` 维度；`fixed` 维度回 422，管理员先建值。
+            通过后只生成提案，不写 `classifications` 表。
 
     ProposalSubmissionResult:
       type: object
@@ -8412,6 +9168,118 @@ components:
         pageSize:
           type: integer
           minimum: 1
+
+    AuditActionOption:
+      type: object
+      additionalProperties: false
+      required: [key, description, isActive]
+      properties:
+        key:
+          type: string
+        description:
+          type: string
+          description: 中文说明；历史审计行即使动作已停用也保留可读文案
+        isActive:
+          type: boolean
+          description: 已停用的动作仍会返回（历史行需要），但前端筛选下拉不应提供
+
+    AuditEntityTypeOption:
+      type: object
+      additionalProperties: false
+      required: [key, description, isActive, routeTemplate]
+      properties:
+        key:
+          type: string
+        description:
+          type: string
+        isActive:
+          type: boolean
+        routeTemplate:
+          type: string
+          nullable: true
+          description: 后台深链模板，含 `{id}`；null 表示该类型还没有可跳转的管理页
+
+    AuditLogItem:
+      type: object
+      additionalProperties: false
+      required: [id, actorType, actorId, actorRole, actorName, action, entityType, entityId, before, after, reason, batchId, requestId, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        actorType:
+          type: string
+          enum: [user, system]
+        actorId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 操作者 accounts.id；system 或账号已删除时为 null
+        actorRole:
+          type: string
+          description: 操作发生时的角色快照（user / moderator / admin / system）
+        actorName:
+          type: string
+          description: 操作者显示名（display_name 回退 username）；系统行或账号已删除为空串
+        action:
+          type: string
+          description: 目录表 audit_actions.key
+        entityType:
+          type: string
+          description: 目录表 audit_entity_types.key
+        entityId:
+          type: integer
+          format: int64
+        before:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: 改前关键字段快照（JSON），可能为 null
+        after:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: 改后关键字段快照（JSON），可能为 null
+        reason:
+          type: string
+        batchId:
+          type: string
+          format: uuid
+          nullable: true
+        requestId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    AuditLogList:
+      type: object
+      additionalProperties: false
+      required: [items, total, page, pageSize, actions, entityTypes]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogItem'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditActionOption'
+        entityTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntityTypeOption'
 
     AppealDecision:
       type: object
