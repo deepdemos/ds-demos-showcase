@@ -112,7 +112,7 @@ test('模型页三块都渲染出来', async ({ app, screen }) => {
   await app.open('/models/deepseek-chat');
 
   await expect(screen.getByRole('heading', { name: 'DeepSeek Chat' })).toBeVisible();
-  await expect(screen.getByRole('heading', { name: '档案' })).toBeVisible();
+  await expect(screen.getByRole('heading', { name: '标本卡' })).toBeVisible();
   await expect(screen.getByRole('heading', { name: '站内表现' })).toBeVisible();
   await expect(screen.getByRole('heading', { name: '第三方基准' })).toBeVisible();
 });
