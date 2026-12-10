@@ -191,7 +191,9 @@ export function DemoCard({ demo }: { demo: DemoCardData }) {
                 <>
                   <div className="pp-folder-card__plaincover" aria-hidden="true">
                     <span className="pp-folder-card__plaincover-no">{noText ?? UNCLASSIFIED}</span>
-                    <span className="pp-folder-card__plaincover-glyph">{titleGlyph(demo.title)}</span>
+                    <span className="pp-folder-card__plaincover-glyph">
+                      {titleGlyph(demo.title)}
+                    </span>
                     <span className="pp-folder-card__plaincover-band" />
                   </div>
                   <span className="sr-only">无封面</span>
