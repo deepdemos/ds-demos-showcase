@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const COOKIE_SPEC = join(ROOT, 'deploy', 'variants', 'cookie.json');
 export const FRONTEND_SWITCH_GO = join(ROOT, 'backend', 'internal', 'httpapi', 'frontend_switch.go');
+export const WEB_FALLBACK = join(ROOT, 'web', 'src', 'lib', 'variant-fallback.ts');
+export const EDGE_COMPILER = join(ROOT, 'scripts', 'compile-variant-edge.mjs');
 
 function extractGoConst(source, name) {
   const m = source.match(new RegExp(`\\b${name}\\s*=\\s*"([^"]+)"`));
@@ -20,7 +22,57 @@ function extractGoIntConst(source, name) {
   return m ? Number(m[1]) : null;
 }
 
-export function checkVariantsCookie({ cookieSpecText, goSource }) {
+function extractJsConst(source, name) {
+  const m = source.match(new RegExp(`\\b${name}\\s*=\\s*['"\`]([^'"\`]+)['"\`]`));
+  return m ? m[1] : null;
+}
+
+/**
+ * 回退回执的名字与属性：边缘 `Set-Cookie` ↔ 默认版界面读取处。
+ *
+ * 两边分别是 nginx 生成的配置串和 Vite 产物里的字面量，没有共享的模块可以 import，
+ * 所以只能靠门禁断言。漏改一边的表现是「提示静默消失」，站点本身照常工作——
+ * 正是那种没人会发现、直到用户问「我刚才选的前端呢」的故障。
+ *
+ * 属性一并断言，因为前端要**读到并删掉**这条 cookie：`Path=/` 缺了它只有首页看得见，
+ * `HttpOnly` 让 `document.cookie` 完全看不到，`Domain=` 让删除时的属性对不上而删不掉。
+ */
+function checkFallbackCookieName({ webFallbackSource, edgeSource }) {
+  const problems = [];
+  const webName = extractJsConst(webFallbackSource, 'FALLBACK_COOKIE');
+  if (!webName) {
+    problems.push('web/src/lib/variant-fallback.ts 缺少 FALLBACK_COOKIE 常量');
+    return problems;
+  }
+  if (!/^[A-Za-z0-9_.-]+$/.test(webName)) {
+    problems.push(`FALLBACK_COOKIE (${webName}) 不是合法的 cookie 名`);
+  }
+  const setCookie = edgeSource.match(/Set-Cookie "([^"]+)"/);
+  if (!setCookie) {
+    problems.push('compile-variant-edge.mjs 的 @spa_document_fallback 没有发回退回执');
+    return problems;
+  }
+
+  const attributes = setCookie[1];
+  const edgeName = attributes.slice(0, attributes.indexOf('='));
+  if (edgeName !== webName) {
+    problems.push(
+      `回退回执名字不一致：边缘 Set-Cookie 是 ${edgeName}，界面读取的是 ${webName}`,
+    );
+  }
+  if (!/;\s*Path=\//.test(attributes)) {
+    problems.push(`回退回执缺少 Path=/（${webName} 只会在部分页面可见）`);
+  }
+  if (/;\s*HttpOnly\b/i.test(attributes)) {
+    problems.push(`回退回执不能带 HttpOnly（${webName} 前端要用 document.cookie 读它并删掉）`);
+  }
+  if (/;\s*Domain=/i.test(attributes)) {
+    problems.push(`回退回执不能带 Domain=（删除时属性对不上，${webName} 会残留）`);
+  }
+  return problems;
+}
+
+export function checkVariantsCookie({ cookieSpecText, goSource, webFallbackSource, edgeSource }) {
   const problems = [];
   let spec;
   try {
@@ -74,6 +126,8 @@ export function checkVariantsCookie({ cookieSpecText, goSource }) {
     problems.push('Go 与 cookie.json 必须一致使用 SameSite=Lax');
   }
 
+  problems.push(...checkFallbackCookieName({ webFallbackSource, edgeSource }));
+
   return { ok: problems.length === 0, problems };
 }
 
@@ -81,6 +135,8 @@ function main() {
   for (const [label, file] of [
     ['变种 Cookie 规范', COOKIE_SPEC],
     ['Go 切换端点', FRONTEND_SWITCH_GO],
+    ['默认版回退提示', WEB_FALLBACK],
+    ['边缘编译器', EDGE_COMPILER],
   ]) {
     if (!existsSync(file)) {
       console.error(`变种 Cookie 门禁失败：找不到${label} ${file}`);
@@ -90,6 +146,8 @@ function main() {
   const res = checkVariantsCookie({
     cookieSpecText: readFileSync(COOKIE_SPEC, 'utf8'),
     goSource: readFileSync(FRONTEND_SWITCH_GO, 'utf8'),
+    webFallbackSource: readFileSync(WEB_FALLBACK, 'utf8'),
+    edgeSource: readFileSync(EDGE_COMPILER, 'utf8'),
   });
   if (!res.ok) {
     console.error('变种 Cookie 门禁失败：');
