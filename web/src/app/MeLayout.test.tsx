@@ -78,7 +78,7 @@ describe('MeLayout', () => {
       'href',
       '/me/notifications',
     );
-    expect(within(nav).getByRole('link', { name: '设置' })).toHaveAttribute('href', '/me/settings');
+    expect(within(nav).queryByRole('link', { name: '设置' })).toBeNull();
     expect(screen.getByText('我的作品正文')).toBeInTheDocument();
   });
 
