@@ -114,7 +114,7 @@ sequenceDiagram
 
 ### 3.2 DDL
 
-> **DDL 见 [30-demo.sql](../db/schema/30-demo.sql)**（`demo_capabilities` / `demo_grants`）和 [0048_demo_runtime_usage.sql](../db/migrations/0048_demo_runtime_usage.sql)（`demo_usage`）。
+> **DDL 见 [30-demo.sql](../db/schema/30-demo.sql)**（`demo_capabilities` / `demo_grants`）和 [0049_demo_runtime_usage.sql](../db/migrations/0049_demo_runtime_usage.sql)（`demo_usage`）。
 
 `identity.read` 免审。按 #528，声明记录在 `demo_grants`，`granted_by` 为 NULL 代表作者自声明。有审核要求的能力需要审核人授予。
 
