@@ -81,9 +81,8 @@ export function useShowcaseState({
   const [startupPhase, setStartupPhase] = useState<StartupPhase>(() =>
     rawRecords.length === 0 ? 'empty' : 'loading',
   );
-  const [startupOverlayVisible, setStartupOverlayVisible] = useState(
-    () => rawRecords.length === 0 || !skipStartupGate,
-  );
+  // 即使跳过手动「点击进入」门禁，仍保留左上角加载遮罩直到场景就绪并以溶解动效退场。
+  const [startupOverlayVisible, setStartupOverlayVisible] = useState(true);
   const [startupFading, setStartupFading] = useState(false);
   const [startupError, setStartupError] = useState<unknown>(undefined);
   const [started, setStarted] = useState(false);

@@ -63,6 +63,7 @@ interface ShowcaseStageProps {
   startupFading: boolean;
   startupError: unknown;
   hideStartupControls: boolean;
+  startupRevealOnMount: boolean;
   effectiveReduced: boolean;
   startupPortalTarget?: HTMLElement | null;
   reducedSurfaceTransitions: boolean;
@@ -88,6 +89,7 @@ interface ShowcaseStageProps {
   onResetSearch: () => void;
   onCloseSearch: () => void;
   onCompleteStartup: () => void;
+  onStartupFadeComplete: () => void;
 }
 
 export function ShowcaseStage({
@@ -136,6 +138,7 @@ export function ShowcaseStage({
   startupFading,
   startupError,
   hideStartupControls,
+  startupRevealOnMount,
   effectiveReduced,
   startupPortalTarget,
   reducedSurfaceTransitions,
@@ -161,6 +164,7 @@ export function ShowcaseStage({
   onResetSearch,
   onCloseSearch,
   onCompleteStartup,
+  onStartupFadeComplete,
 }: ShowcaseStageProps) {
   return (
     <div id="viewport" ref={viewportRef} className={viewportClassName} style={style}>
@@ -263,9 +267,11 @@ export function ShowcaseStage({
         visible={startupOverlayVisible}
         fading={startupFading}
         hideControls={hideStartupControls}
-        reducedMotion={effectiveReduced}
+        reducedMotion={effectiveReduced || reducedSurfaceTransitions}
+        revealOnMount={startupRevealOnMount}
         error={startupError}
         onEnter={onCompleteStartup}
+        onFadeComplete={onStartupFadeComplete}
         portalTarget={startupPortalTarget}
       />
     </div>

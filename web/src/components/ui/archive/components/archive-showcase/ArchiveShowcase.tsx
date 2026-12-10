@@ -43,6 +43,7 @@ export const ArchiveShowcase = forwardRef<ArchiveShowcaseHandle, ArchiveShowcase
       activeModelSortId: controlledSortId,
       onModelSortChange,
       skipStartupGate = true,
+      skipInitialStartupReveal = false,
       reducedMotion: reducedMotionProp,
       quality: qualityProp,
       superPerformance = false,
@@ -336,7 +337,7 @@ export const ArchiveShowcase = forwardRef<ArchiveShowcaseHandle, ArchiveShowcase
       effectiveQuality,
     });
 
-    const { completeStartup } = useShowcaseRuntime({
+    const { completeStartup, finishStartupFade } = useShowcaseRuntime({
       hasRecords: rawRecords.length > 0,
       startupPortalTarget,
       stageRef,
@@ -554,7 +555,8 @@ export const ArchiveShowcase = forwardRef<ArchiveShowcaseHandle, ArchiveShowcase
         startupOverlayVisible={startupOverlayVisible}
         startupFading={startupFading}
         startupError={startupError}
-        hideStartupControls={!skipStartupGate && activeMode !== 'archive'}
+        hideStartupControls={skipStartupGate || activeMode !== 'archive'}
+        startupRevealOnMount={!skipInitialStartupReveal}
         effectiveReduced={effectiveReduced}
         startupPortalTarget={startupPortalTarget}
         reducedSurfaceTransitions={presentation.reducedSurfaceTransitions}
@@ -636,6 +638,7 @@ export const ArchiveShowcase = forwardRef<ArchiveShowcaseHandle, ArchiveShowcase
         }}
         onCloseSearch={() => navigation.closeModal()}
         onCompleteStartup={completeStartup}
+        onStartupFadeComplete={finishStartupFade}
       />
     );
   },
