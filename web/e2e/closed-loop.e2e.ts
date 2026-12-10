@@ -182,9 +182,7 @@ test('投稿 → 待审 → 通过 → 发布 → 公开可见 → 可下载', a
   await screen.getByRole('menuitem', { name: '登出' }).click();
   await app.open('/demos');
   // 作品库会把同一件作品画在精选大窗、推荐条与结果列表三处：只在结果区里断言
-  await expect(
-    screen.getByTestId('demo-results').getByText(title).first(),
-  ).toBeVisible();
+  await expect(screen.getByTestId('demo-results').getByText(title).first()).toBeVisible();
 
   // ---- 8. 匿名访问者能把作品下回去（DEMO-038~041）-----------------------
   //
