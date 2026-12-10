@@ -31,23 +31,20 @@ const (
 	historyPageSizeMax     = 100
 )
 
-// requireAccount 取当前会话账号；未登录回 401。
-//
-// 这些端点与 /me 一样是「本人数据」入口，不是公开读——所以身份错误交给
-// writeIdentityError 统一映射（401 / 403 / 503）。
+// requireAccount 兼容既有只读/本人会话调用点（preferences / notifications / collections / proposals），
+// 内部统一委托给 requireActor，确保全部走 Authorizer.Require 的会话与状态口径。
 func (h *Handler) requireAccount(w http.ResponseWriter, r *http.Request) (identity.Account, context.Context, context.CancelFunc, bool) {
-	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
-	if h.identity == nil {
-		cancel()
-		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+	actor, ctx, cancel, ok := h.requireActor(w, r)
+	if !ok {
 		return identity.Account{}, ctx, cancel, false
 	}
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
-	if err != nil {
-		h.writeIdentityError(w, err)
-		return identity.Account{}, ctx, cancel, false
-	}
-	return account, ctx, cancel, true
+	return identity.Account{
+		ID:     actor.AccountID,
+		UserID: actor.UserID,
+		Sub:    actor.Sub,
+		Role:   actor.Role,
+		Status: actor.Status,
+	}, ctx, cancel, true
 }
 
 // GetMyHistory 对应 GET /api/v1/me/history。
@@ -56,7 +53,7 @@ func (h *Handler) GetMyHistory(w http.ResponseWriter, r *http.Request, params ap
 		unavailable(w, errors.New("database not configured"))
 		return
 	}
-	account, ctx, cancel, ok := h.requireAccount(w, r)
+	actor, ctx, cancel, ok := h.requireActor(w, r)
 	if !ok {
 		return
 	}
@@ -75,13 +72,13 @@ func (h *Handler) GetMyHistory(w http.ResponseWriter, r *http.Request, params ap
 		return
 	}
 
-	enabled, err := h.queries.GetUserHistoryEnabled(ctx, account.ID)
+	enabled, err := h.queries.GetUserHistoryEnabled(ctx, actor.AccountID)
 	if err != nil {
 		unavailable(w, err)
 		return
 	}
 	rows, err := h.queries.ListAccountHistory(ctx, store.ListAccountHistoryParams{
-		AccountID: account.ID,
+		AccountID: actor.AccountID,
 		RowLimit:  int32(pageSize),
 		RowOffset: int32((page - 1) * pageSize),
 	})
@@ -89,7 +86,7 @@ func (h *Handler) GetMyHistory(w http.ResponseWriter, r *http.Request, params ap
 		unavailable(w, err)
 		return
 	}
-	total, err := h.queries.CountAccountHistory(ctx, account.ID)
+	total, err := h.queries.CountAccountHistory(ctx, actor.AccountID)
 	if err != nil {
 		unavailable(w, err)
 		return
@@ -126,13 +123,13 @@ func (h *Handler) DeleteMyHistory(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, errors.New("database not configured"))
 		return
 	}
-	account, ctx, cancel, ok := h.requireAccount(w, r)
+	actor, ctx, cancel, ok := h.requireActor(w, r)
 	if !ok {
 		return
 	}
 	defer cancel()
 
-	if _, err := h.queries.ClearAccountHistory(ctx, account.ID); err != nil {
+	if _, err := h.queries.ClearAccountHistory(ctx, actor.AccountID); err != nil {
 		unavailable(w, err)
 		return
 	}
@@ -145,7 +142,7 @@ func (h *Handler) UpdateMyHistorySettings(w http.ResponseWriter, r *http.Request
 		unavailable(w, errors.New("database not configured"))
 		return
 	}
-	account, ctx, cancel, ok := h.requireAccount(w, r)
+	actor, ctx, cancel, ok := h.requireActor(w, r)
 	if !ok {
 		return
 	}
@@ -163,7 +160,7 @@ func (h *Handler) UpdateMyHistorySettings(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, api.InvalidParam, "缺少 enabled")
 		return
 	}
-	if !h.savePreferences(w, ctx, account.ID, map[string]json.RawMessage{
+	if !h.savePreferences(w, ctx, actor.AccountID, map[string]json.RawMessage{
 		"history.record": json.RawMessage(strconv.FormatBool(*body.Enabled)),
 	}) {
 		return
