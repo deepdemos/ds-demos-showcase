@@ -32,13 +32,13 @@ export function RouteError() {
   return (
     <section className="mx-auto w-full max-w-md px-4 py-16">
       <h1 className="text-2xl font-semibold">页面出错了</h1>
-      <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+      <p className="mt-2 text-sm text-gray-600">
         这一步没有走通。可以先重新加载试一次；一直不行的话，回首页再进来。
       </p>
 
       {detail && (
         <p
-          className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 font-mono text-xs break-all text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+          className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 font-mono text-xs break-all text-red-800"
           role="alert"
         >
           {detail}
@@ -49,7 +49,7 @@ export function RouteError() {
         <Button type="button" primary onClick={() => window.location.reload()}>
           重新加载
         </Button>
-        <Link to="/" className="text-sm text-blue-600 dark:text-blue-400">
+        <Link to="/" className="text-sm text-blue-600">
           回首页
         </Link>
       </div>
