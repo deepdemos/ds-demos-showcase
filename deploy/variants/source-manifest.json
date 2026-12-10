@@ -6,6 +6,7 @@
       "/about",
       "/admin",
       "/admin/appeals",
+      "/admin/audit",
       "/admin/featured",
       "/admin/inbox",
       "/admin/models",

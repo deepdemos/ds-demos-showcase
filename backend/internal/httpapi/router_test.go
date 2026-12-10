@@ -384,6 +384,9 @@ func (s *stub) ReplaceAdminFeatured(http.ResponseWriter, *http.Request) {
 	s.hits = append(s.hits, "replace-featured")
 }
 
+func (s *stub) ListAdminAudit(http.ResponseWriter, *http.Request, api.ListAdminAuditParams) {
+}
+
 func (s *stub) ListAdminSettings(http.ResponseWriter, *http.Request) {
 	s.hits = append(s.hits, "admin-settings")
 }

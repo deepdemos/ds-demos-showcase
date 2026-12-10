@@ -41,6 +41,12 @@ const (
 	AppealReviewResultStatusRejected AppealReviewResultStatus = "rejected"
 )
 
+// Defines values for AuditLogItemActorType.
+const (
+	AuditLogItemActorTypeSystem AuditLogItemActorType = "system"
+	AuditLogItemActorTypeUser   AuditLogItemActorType = "user"
+)
+
 // Defines values for BenchmarkDetailDisplayTier.
 const (
 	BenchmarkDetailDisplayTierCite  BenchmarkDetailDisplayTier = "cite"
@@ -432,12 +438,12 @@ const (
 
 // Defines values for ListAdminProposalsParamsSource.
 const (
-	Admin    ListAdminProposalsParamsSource = "admin"
-	Ai       ListAdminProposalsParamsSource = "ai"
-	External ListAdminProposalsParamsSource = "external"
-	Imported ListAdminProposalsParamsSource = "imported"
-	Inferred ListAdminProposalsParamsSource = "inferred"
-	User     ListAdminProposalsParamsSource = "user"
+	ListAdminProposalsParamsSourceAdmin    ListAdminProposalsParamsSource = "admin"
+	ListAdminProposalsParamsSourceAi       ListAdminProposalsParamsSource = "ai"
+	ListAdminProposalsParamsSourceExternal ListAdminProposalsParamsSource = "external"
+	ListAdminProposalsParamsSourceImported ListAdminProposalsParamsSource = "imported"
+	ListAdminProposalsParamsSourceInferred ListAdminProposalsParamsSource = "inferred"
+	ListAdminProposalsParamsSourceUser     ListAdminProposalsParamsSource = "user"
 )
 
 // Defines values for ListDemoReviewQueueParamsState.
@@ -623,6 +629,70 @@ type AppealReviewResult struct {
 
 // AppealReviewResultStatus defines model for AppealReviewResult.Status.
 type AppealReviewResultStatus string
+
+// AuditActionOption defines model for AuditActionOption.
+type AuditActionOption struct {
+	// Description 中文说明；历史审计行即使动作已停用也保留可读文案
+	Description string `json:"description"`
+
+	// IsActive 已停用的动作仍会返回（历史行需要），但前端筛选下拉不应提供
+	IsActive bool   `json:"isActive"`
+	Key      string `json:"key"`
+}
+
+// AuditEntityTypeOption defines model for AuditEntityTypeOption.
+type AuditEntityTypeOption struct {
+	Description string `json:"description"`
+	IsActive    bool   `json:"isActive"`
+	Key         string `json:"key"`
+
+	// RouteTemplate 后台深链模板，含 `{id}`；null 表示该类型还没有可跳转的管理页
+	RouteTemplate *string `json:"routeTemplate"`
+}
+
+// AuditLogItem defines model for AuditLogItem.
+type AuditLogItem struct {
+	// Action 目录表 audit_actions.key
+	Action string `json:"action"`
+
+	// ActorId 操作者 accounts.id；system 或账号已删除时为 null
+	ActorId *int64 `json:"actorId"`
+
+	// ActorName 操作者显示名（display_name 回退 username）；系统行或账号已删除为空串
+	ActorName string `json:"actorName"`
+
+	// ActorRole 操作发生时的角色快照（user / moderator / admin / system）
+	ActorRole string                `json:"actorRole"`
+	ActorType AuditLogItemActorType `json:"actorType"`
+
+	// After 改后关键字段快照（JSON），可能为 null
+	After   *map[string]interface{} `json:"after"`
+	BatchId *openapi_types.UUID     `json:"batchId"`
+
+	// Before 改前关键字段快照（JSON），可能为 null
+	Before    *map[string]interface{} `json:"before"`
+	CreatedAt time.Time               `json:"createdAt"`
+	EntityId  int64                   `json:"entityId"`
+
+	// EntityType 目录表 audit_entity_types.key
+	EntityType string  `json:"entityType"`
+	Id         int64   `json:"id"`
+	Reason     string  `json:"reason"`
+	RequestId  *string `json:"requestId"`
+}
+
+// AuditLogItemActorType defines model for AuditLogItem.ActorType.
+type AuditLogItemActorType string
+
+// AuditLogList defines model for AuditLogList.
+type AuditLogList struct {
+	Actions     []AuditActionOption     `json:"actions"`
+	EntityTypes []AuditEntityTypeOption `json:"entityTypes"`
+	Items       []AuditLogItem          `json:"items"`
+	Page        int                     `json:"page"`
+	PageSize    int                     `json:"pageSize"`
+	Total       int                     `json:"total"`
+}
 
 // BenchmarkDetail defines model for BenchmarkDetail.
 type BenchmarkDetail struct {
@@ -2680,6 +2750,26 @@ type ListAdminAppealsParams struct {
 
 // ListAdminAppealsParamsStatus defines parameters for ListAdminAppeals.
 type ListAdminAppealsParamsStatus string
+
+// ListAdminAuditParams defines parameters for ListAdminAudit.
+type ListAdminAuditParams struct {
+	EntityType *string             `form:"entityType,omitempty" json:"entityType,omitempty"`
+	EntityId   *int64              `form:"entityId,omitempty" json:"entityId,omitempty"`
+	Action     *string             `form:"action,omitempty" json:"action,omitempty"`
+	ActorId    *int64              `form:"actorId,omitempty" json:"actorId,omitempty"`
+	BatchId    *openapi_types.UUID `form:"batchId,omitempty" json:"batchId,omitempty"`
+
+	// From 创建时间下界（含）
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To 创建时间上界（含）
+	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
+
+	// Reason reason 关键词（不区分大小写的包含匹配）
+	Reason   *string `form:"reason,omitempty" json:"reason,omitempty"`
+	Page     *int    `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int    `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
 
 // GetAdminInboxParams defines parameters for GetAdminInbox.
 type GetAdminInboxParams struct {
