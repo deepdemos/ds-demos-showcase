@@ -12,7 +12,7 @@
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
  * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -46,6 +46,9 @@ export * from './adminClassificationMerge';
 export * from './adminClassificationUpdate';
 export * from './adminFeaturedItem';
 export * from './adminFeaturedList';
+export * from './adminFeedback';
+export * from './adminFeedbackList';
+export * from './adminFeedbackStatus';
 export * from './adminInbox';
 export * from './adminModelDelist';
 export * from './adminModelList';
@@ -140,6 +143,9 @@ export * from './demoTypeList';
 export * from './emailCodeRequest';
 export * from './error';
 export * from './errorCode';
+export * from './feedbackReceipt';
+export * from './feedbackReceiptStatus';
+export * from './feedbackSubmission';
 export * from './getAdminInboxParams';
 export * from './getCollectionStatusParams';
 export * from './getMyHistoryParams';
@@ -150,6 +156,8 @@ export * from './lifecycleState';
 export * from './listAdminAppealsParams';
 export * from './listAdminAppealsStatus';
 export * from './listAdminAuditParams';
+export * from './listAdminFeedbackParams';
+export * from './listAdminFeedbackStatus';
 export * from './listAdminModelsParams';
 export * from './listAdminProposalsParams';
 export * from './listAdminProposalsSource';

@@ -12,7 +12,7 @@
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
  * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -33,10 +33,17 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * 取值域是 §EN-2 的 `ReviewDecision`；**本次裁决可用的子集由 kind 决定**
+ * （`review_kinds.decisions`）：demo / proposal 是 approve / reject，
+ * feedback 是 resolve / dismiss。越界的值回 400，不静默当成通过。
+ */
 export type ReviewDecisionDecision = typeof ReviewDecisionDecision[keyof typeof ReviewDecisionDecision];
 
 
 export const ReviewDecisionDecision = {
   approve: 'approve',
   reject: 'reject',
+  resolve: 'resolve',
+  dismiss: 'dismiss',
 } as const;

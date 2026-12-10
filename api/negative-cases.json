@@ -1291,6 +1291,13 @@
           "file": "backend/internal/httpapi/proposal_model_attachment_integration_test.go",
           "name": "TestIntegrationApproveModelProposalWaitsForPublication"
         }
+      },
+      {
+        "case": "feedback 裁决越界 decision 回 400、不存在回 404、重复裁决回 409、无权限回 403",
+        "test": {
+          "file": "backend/internal/httpapi/feedback_integration_test.go",
+          "name": "TestIntegrationFeedbackReviewRejectsBadInput"
+        }
       }
     ],
     "GET /api/v1/demos/{slug}/appeal": [
@@ -1819,6 +1826,24 @@
         "test": {
           "file": "backend/internal/httpapi/stats_integration_test.go",
           "name": "TestIntegrationSiteVisitStats"
+        }
+      }
+    ],
+    "POST /api/v1/feedback": [
+      {
+        "case": "未登录提交回 401；正文 9 字 / 2001 字 / 形状不对都回 400，不落库",
+        "test": {
+          "file": "backend/internal/httpapi/feedback_integration_test.go",
+          "name": "TestIntegrationFeedbackValidationAndAuth"
+        }
+      }
+    ],
+    "GET /api/v1/admin/feedback": [
+      {
+        "case": "没有 feedback.review 权限的用户回 403，不返回反馈正文",
+        "test": {
+          "file": "backend/internal/httpapi/feedback_integration_test.go",
+          "name": "TestIntegrationFeedbackRequirePermission"
         }
       }
     ]

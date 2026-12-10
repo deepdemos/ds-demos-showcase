@@ -30,6 +30,13 @@ const (
 	AdminAppealStatusRejected AdminAppealStatus = "rejected"
 )
 
+// Defines values for AdminFeedbackStatus.
+const (
+	AdminFeedbackStatusDismissed AdminFeedbackStatus = "dismissed"
+	AdminFeedbackStatusOpen      AdminFeedbackStatus = "open"
+	AdminFeedbackStatusResolved  AdminFeedbackStatus = "resolved"
+)
+
 // Defines values for AppealDecisionDecision.
 const (
 	AppealDecisionDecisionApprove AppealDecisionDecision = "approve"
@@ -94,8 +101,8 @@ const (
 
 // Defines values for ClassificationCatalogDimensionsMode.
 const (
-	Fixed ClassificationCatalogDimensionsMode = "fixed"
-	Open  ClassificationCatalogDimensionsMode = "open"
+	ClassificationCatalogDimensionsModeFixed ClassificationCatalogDimensionsMode = "fixed"
+	ClassificationCatalogDimensionsModeOpen  ClassificationCatalogDimensionsMode = "open"
 )
 
 // Defines values for ClassificationRefDimension.
@@ -211,6 +218,11 @@ const (
 	Unavailable          ErrorCode = "unavailable"
 	VerificationRequired ErrorCode = "verification_required"
 	WrongAudience        ErrorCode = "wrong_audience"
+)
+
+// Defines values for FeedbackReceiptStatus.
+const (
+	FeedbackReceiptStatusOpen FeedbackReceiptStatus = "open"
 )
 
 // Defines values for HealthzStatus.
@@ -395,7 +407,9 @@ const (
 // Defines values for ReviewDecisionDecision.
 const (
 	ReviewDecisionDecisionApprove ReviewDecisionDecision = "approve"
+	ReviewDecisionDecisionDismiss ReviewDecisionDecision = "dismiss"
 	ReviewDecisionDecisionReject  ReviewDecisionDecision = "reject"
+	ReviewDecisionDecisionResolve ReviewDecisionDecision = "resolve"
 )
 
 // Defines values for ReviewQueueItemModerationState.
@@ -407,13 +421,16 @@ const (
 // Defines values for ReviewResultKind.
 const (
 	ReviewResultKindDemo     ReviewResultKind = "demo"
+	ReviewResultKindFeedback ReviewResultKind = "feedback"
 	ReviewResultKindProposal ReviewResultKind = "proposal"
 )
 
 // Defines values for ReviewResultModerationState.
 const (
-	ReviewResultModerationStateApproved ReviewResultModerationState = "approved"
-	ReviewResultModerationStateRejected ReviewResultModerationState = "rejected"
+	ReviewResultModerationStateApproved  ReviewResultModerationState = "approved"
+	ReviewResultModerationStateDismissed ReviewResultModerationState = "dismissed"
+	ReviewResultModerationStateRejected  ReviewResultModerationState = "rejected"
+	ReviewResultModerationStateResolved  ReviewResultModerationState = "resolved"
 )
 
 // Defines values for SetAdminUserRoleRequestConfirm.
@@ -460,6 +477,13 @@ const (
 	ListAdminAppealsParamsStatusRejected ListAdminAppealsParamsStatus = "rejected"
 )
 
+// Defines values for ListAdminFeedbackParamsStatus.
+const (
+	ListAdminFeedbackParamsStatusDismissed ListAdminFeedbackParamsStatus = "dismissed"
+	ListAdminFeedbackParamsStatusOpen      ListAdminFeedbackParamsStatus = "open"
+	ListAdminFeedbackParamsStatusResolved  ListAdminFeedbackParamsStatus = "resolved"
+)
+
 // Defines values for ListAdminProposalsParamsStatus.
 const (
 	ListAdminProposalsParamsStatusApproved   ListAdminProposalsParamsStatus = "approved"
@@ -488,6 +512,7 @@ const (
 // Defines values for ReviewEntityParamsKind.
 const (
 	ReviewEntityParamsKindDemo     ReviewEntityParamsKind = "demo"
+	ReviewEntityParamsKindFeedback ReviewEntityParamsKind = "feedback"
 	ReviewEntityParamsKindProposal ReviewEntityParamsKind = "proposal"
 )
 
@@ -652,6 +677,31 @@ type AdminFeaturedItem struct {
 // AdminFeaturedList defines model for AdminFeaturedList.
 type AdminFeaturedList struct {
 	Items []AdminFeaturedItem `json:"items"`
+}
+
+// AdminFeedback defines model for AdminFeedback.
+type AdminFeedback struct {
+	// AuthorName 提交人显示名（`profiles.display_name` → username）；已注销账号为空串
+	AuthorName string     `json:"authorName"`
+	Body       string     `json:"body"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	HandledAt  *time.Time `json:"handledAt"`
+
+	// HandledByName 处理人显示名；管理员注销后为 null，但 handledAt 仍在
+	HandledByName *string             `json:"handledByName"`
+	Id            int                 `json:"id"`
+	Status        AdminFeedbackStatus `json:"status"`
+}
+
+// AdminFeedbackStatus defines model for AdminFeedback.Status.
+type AdminFeedbackStatus string
+
+// AdminFeedbackList defines model for AdminFeedbackList.
+type AdminFeedbackList struct {
+	Items    []AdminFeedback `json:"items"`
+	Page     int             `json:"page"`
+	PageSize int             `json:"pageSize"`
+	Total    int             `json:"total"`
 }
 
 // AdminInbox defines model for AdminInbox.
@@ -1742,6 +1792,22 @@ type Error struct {
 // ErrorCode 机器可判别的错误码；`message` 只给人看，不要拿来做判断
 type ErrorCode string
 
+// FeedbackReceipt defines model for FeedbackReceipt.
+type FeedbackReceipt struct {
+	CreatedAt time.Time             `json:"createdAt"`
+	Id        int                   `json:"id"`
+	Status    FeedbackReceiptStatus `json:"status"`
+}
+
+// FeedbackReceiptStatus defines model for FeedbackReceipt.Status.
+type FeedbackReceiptStatus string
+
+// FeedbackSubmission defines model for FeedbackSubmission.
+type FeedbackSubmission struct {
+	// Body 正文，按字符（rune）计 10–2000；首尾空白在落库前去掉
+	Body string `json:"body"`
+}
+
 // Healthz defines model for Healthz.
 type Healthz struct {
 	Status HealthzStatus `json:"status"`
@@ -2830,13 +2896,18 @@ type RestoreResultModerationState string
 
 // ReviewDecision defines model for ReviewDecision.
 type ReviewDecision struct {
+	// Decision 取值域是 §EN-2 的 `ReviewDecision`；**本次裁决可用的子集由 kind 决定**
+	// （`review_kinds.decisions`）：demo / proposal 是 approve / reject，
+	// feedback 是 resolve / dismiss。越界的值回 400，不静默当成通过。
 	Decision ReviewDecisionDecision `json:"decision"`
 
-	// Reason 给作者看的说明；驳回时应当写清哪里不合格
+	// Reason 给作者 / 提交人看的说明；驳回或 dismiss 时应当写清为什么
 	Reason *string `json:"reason,omitempty"`
 }
 
-// ReviewDecisionDecision defines model for ReviewDecision.Decision.
+// ReviewDecisionDecision 取值域是 §EN-2 的 `ReviewDecision`；**本次裁决可用的子集由 kind 决定**
+// （`review_kinds.decisions`）：demo / proposal 是 approve / reject，
+// feedback 是 resolve / dismiss。越界的值回 400，不静默当成通过。
 type ReviewDecisionDecision string
 
 // ReviewQueue defines model for ReviewQueue.
@@ -2874,7 +2945,7 @@ type ReviewResult struct {
 	Kind            *ReviewResultKind           `json:"kind,omitempty"`
 	ModerationState ReviewResultModerationState `json:"moderationState"`
 
-	// Slug 对象标识：demo 是作品 slug；proposal 是提案编号字符串
+	// Slug 对象标识：demo 是作品 slug；proposal / feedback 是编号字符串
 	Slug string `json:"slug"`
 }
 
@@ -3095,6 +3166,16 @@ type ListAdminAuditParams struct {
 	Page     *int    `form:"page,omitempty" json:"page,omitempty"`
 	PageSize *int    `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 }
+
+// ListAdminFeedbackParams defines parameters for ListAdminFeedback.
+type ListAdminFeedbackParams struct {
+	Status   *ListAdminFeedbackParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Page     *int                           `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int                           `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
+
+// ListAdminFeedbackParamsStatus defines parameters for ListAdminFeedback.
+type ListAdminFeedbackParamsStatus string
 
 // GetAdminInboxParams defines parameters for GetAdminInbox.
 type GetAdminInboxParams struct {
@@ -3645,6 +3726,9 @@ type SubmitDemoAppealJSONRequestBody = DemoAppealInput
 
 // PutDemoRatingJSONRequestBody defines body for PutDemoRating for application/json ContentType.
 type PutDemoRatingJSONRequestBody = DemoRatingInput
+
+// SubmitFeedbackJSONRequestBody defines body for SubmitFeedback for application/json ContentType.
+type SubmitFeedbackJSONRequestBody = FeedbackSubmission
 
 // UpdateMyHistorySettingsJSONRequestBody defines body for UpdateMyHistorySettings for application/json ContentType.
 type UpdateMyHistorySettingsJSONRequestBody = AccountHistorySettings
