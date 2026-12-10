@@ -99,6 +99,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	variantCookieSecure, err := httpapi.ParseVariantCookieSecure(cfg.VariantCookieSecure)
+	if err != nil {
+		logger.Error("VARIANT_COOKIE_SECURE 不合法", "err", err)
+		os.Exit(1)
+	}
+
 	router := httpapi.NewRouter(
 		httpapi.New(pinger, queries, identitySvc, mail, demoSvc).WithPool(dbPool).WithModels(modelSvc),
 		httpapi.NewPreview(queries, files, identitySvc),
@@ -108,9 +114,16 @@ func main() {
 		logger.Info("跨站检查处于观察期（只记不拦）", "mode", string(csrfMode))
 	}
 
+	handler := httpapi.WithVariantCookieSecure(
+		httpapi.WithCSRF(
+			httpapi.WithVisitStats(router, queries), csrfMode, logger,
+		),
+		variantCookieSecure,
+	)
+
 	server := &http.Server{
 		Addr:    cfg.Addr(),
-		Handler: httpapi.WithCSRF(router, csrfMode, logger),
+		Handler: handler,
 		// 头部读完就该有下文：慢读客户端拿着半截请求不吃不喝，
 		// 一个连接就是一个 goroutine 加一个文件句柄。
 		ReadHeaderTimeout: 5 * time.Second,

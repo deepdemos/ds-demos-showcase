@@ -31,6 +31,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const COMPOSE = join(ROOT, 'docker-compose.yml');
 export const API_DOCKERFILE = join(ROOT, 'deploy', 'docker', 'api.Dockerfile');
 export const WEB_DOCKERFILE = join(ROOT, 'deploy', 'docker', 'web.Dockerfile');
+export const FRONTENDS = join(ROOT, 'frontends.json');
 
 /**
  * 取 compose 里某个服务的配置块（按两格缩进的服务名切）。
@@ -41,7 +42,7 @@ function serviceBlock(compose, name) {
 }
 
 /** 只做结构判断，不引入 YAML 解析器（多一个依赖就多一份升级负担）。 */
-export function checkDockerDeploy({ compose, apiDockerfile, webDockerfile }) {
+export function checkDockerDeploy({ compose, apiDockerfile, webDockerfile, frontends = { default: 'classic', enabled: ['classic'] } }) {
   const problems = [];
 
   for (const service of ['db', 'api', 'web']) {
@@ -96,6 +97,19 @@ export function checkDockerDeploy({ compose, apiDockerfile, webDockerfile }) {
     problems.push('web 镜像没有把 nginx.conf.template 放进 templates 目录（上游地址会写死）');
   }
 
+  const distTargets = [...webDockerfile.matchAll(/^COPY\s+--from=build\s+\/src\/web\/dist\s+(\S+)\s*$/gm)].map((match) =>
+    match[1].replace(/\/$/, ''),
+  );
+  if (distTargets.length === 0) problems.push('web 镜像没有把前端 dist 拷进镜像');
+  for (const id of frontends.enabled) {
+    if (!distTargets.includes(`/usr/share/nginx/html/${id}`)) {
+      problems.push(`web 镜像没有把 ${id} 的 dist 装到 /usr/share/nginx/html/${id}/（启用变种必须有产物）`);
+    }
+  }
+  if (distTargets.includes('/usr/share/nginx/html')) {
+    problems.push('web 镜像把 dist 装到了 /usr/share/nginx/html 根（根路径不再放前端产物）');
+  }
+
   return { ok: problems.length === 0, problems };
 }
 
@@ -112,6 +126,7 @@ function main() {
     compose: readOrExit(COMPOSE, 'compose 文件'),
     apiDockerfile: readOrExit(API_DOCKERFILE, 'api 镜像定义'),
     webDockerfile: readOrExit(WEB_DOCKERFILE, 'web 镜像定义'),
+    frontends: JSON.parse(readOrExit(FRONTENDS, 'frontends.json')),
   });
   if (!result.ok) {
     console.error('容器部署门禁失败：');
