@@ -206,7 +206,7 @@ export function DemoResultList({ items, signature, view, hidden = false }: DemoR
   const stagger = (index: number) => ({ '--enter-i': index }) as CSSProperties;
 
   return (
-    <div className={styles.results}>
+    <div className={styles.results} data-testid="demo-results">
       {leaving ? (
         // 离场的旧卡只是余影：不进无障碍树、不可聚焦、不响应指针
         <ul
