@@ -1,4 +1,5 @@
 import { Button } from './button';
+import styles from './pagination.module.css';
 
 export interface PaginationProps {
   /** 当前页，从 1 开始。 */
@@ -28,25 +29,44 @@ export function Pagination({ page, pageCount, onPageChange, disabled = false }: 
   };
 
   return (
-    <nav aria-label="分页" className="flex flex-wrap items-center justify-center gap-2 py-4">
-      <Button disabled={disabled || page <= 1} onClick={() => go(1)}>
-        首页
-      </Button>
-      <Button disabled={disabled || page <= 1} onClick={() => go(page - 1)}>
-        上一页
-      </Button>
-      <span
-        className="whitespace-nowrap px-2 text-sm text-gray-600 tabular-nums dark:text-gray-400"
-        aria-live="polite"
-      >
-        第 {page} / {pageCount} 页
-      </span>
-      <Button disabled={disabled || page >= pageCount} onClick={() => go(page + 1)}>
-        下一页
-      </Button>
-      <Button disabled={disabled || page >= pageCount} onClick={() => go(pageCount)}>
-        末页
-      </Button>
+    <nav aria-label="分页" className={styles.nav}>
+      <div className={styles.group}>
+        <Button
+          size="sm"
+          className={styles.pageBtn}
+          disabled={disabled || page <= 1}
+          onClick={() => go(1)}
+        >
+          首页
+        </Button>
+        <Button
+          size="sm"
+          className={styles.pageBtn}
+          disabled={disabled || page <= 1}
+          onClick={() => go(page - 1)}
+        >
+          上一页
+        </Button>
+        <span className={styles.status} aria-live="polite">
+          第 {page} / {pageCount} 页
+        </span>
+        <Button
+          size="sm"
+          className={styles.pageBtn}
+          disabled={disabled || page >= pageCount}
+          onClick={() => go(page + 1)}
+        >
+          下一页
+        </Button>
+        <Button
+          size="sm"
+          className={styles.pageBtn}
+          disabled={disabled || page >= pageCount}
+          onClick={() => go(pageCount)}
+        >
+          末页
+        </Button>
+      </div>
     </nav>
   );
 }
