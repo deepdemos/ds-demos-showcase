@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { ArchiveSheet } from '@/components/archive-sheet';
 import { Button, EmptyState, ErrorState, Input, Select, Skeleton, Textarea } from '@/components/ui';
 import { Page } from '@/components/layout/page';
 import {
@@ -11,6 +12,7 @@ import {
   updateCollection,
 } from '@/api';
 import { useAuth } from '@/features/auth/AuthContext';
+import styles from './workspace-pages.module.css';
 
 /**
  * 收藏夹详情（#438 / COL-005、COL-009、COL-010、COL-014）。
@@ -120,7 +122,7 @@ export function CollectionDetailPage() {
     return (
       <Page title="收藏夹不存在" description="地址里的编号不合法。">
         <p className="mt-4">
-          <Link className="text-sm underline" to="/me/collections">
+          <Link className={styles.textLink} to="/me/collections">
             回我的收藏夹
           </Link>
         </p>
@@ -156,7 +158,7 @@ export function CollectionDetailPage() {
           title="收藏夹不存在或不可见"
           description="它可能是私密收藏夹，或者已经被删除。"
           action={
-            <Link className="text-sm underline" to="/me/collections">
+            <Link className={styles.textLink} to="/me/collections">
               回我的收藏夹
             </Link>
           }
@@ -176,7 +178,7 @@ export function CollectionDetailPage() {
         <>
           {data.collection.name}
           {data.collection.isDefault ? (
-            <span className="ml-2 text-sm font-normal text-gray-500">默认</span>
+            <span className={`${styles.badge} ${styles.badgeNeutral} ml-2 align-middle`}>默认</span>
           ) : null}
         </>
       }
@@ -191,80 +193,81 @@ export function CollectionDetailPage() {
       description={'共 ' + data.collection.itemCount + ' 件'}
     >
       {data.collection.description ? (
-        <p className="mt-2 whitespace-pre-line text-sm text-gray-700">
+        <p className="mt-2 whitespace-pre-line text-sm text-[var(--ink-2)]">
           {data.collection.description}
         </p>
       ) : null}
 
       {data.collection.isDefault ? (
-        <p className="mt-4 rounded-lg border border-gray-200 p-3 text-sm text-gray-600">
+        <p className={`${styles.banner} ${styles.bannerInfo} mt-4`}>
           默认收藏夹永远私有，不能改名、删除或转公开；作品可以从这里移出。
         </p>
       ) : null}
 
       {manage ? (
-        <section className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4">
-          <h2 className="text-sm font-medium text-gray-700">管理</h2>
-          <label className="block text-sm">
-            <span className="text-gray-500">名称</span>
-            <Input
-              fullWidth
-              className="mt-1"
-              value={name}
-              maxLength={50}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="text-gray-500">说明</span>
-            <Textarea
-              className="mt-1"
-              rows={2}
-              maxLength={500}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="text-gray-500">可见性</span>
-            <Select
-              ariaLabel="收藏夹可见性"
-              value={visibility}
-              options={VISIBILITY_OPTIONS}
-              onChange={(value) => setVisibility(value === 'public' ? 'public' : 'private')}
-            />
-          </label>
+        <ArchiveSheet className="mt-6" ear="管理">
+          <div className="flex flex-col gap-4">
+            <label className="block text-sm">
+              <span className="text-[var(--ink-3)]">名称</span>
+              <Input
+                fullWidth
+                className="mt-1"
+                value={name}
+                maxLength={50}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="text-[var(--ink-3)]">说明</span>
+              <Textarea
+                className="mt-1"
+                rows={2}
+                maxLength={500}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="text-[var(--ink-3)]">可见性</span>
+              <Select
+                ariaLabel="收藏夹可见性"
+                value={visibility}
+                options={VISIBILITY_OPTIONS}
+                onChange={(value) => setVisibility(value === 'public' ? 'public' : 'private')}
+              />
+            </label>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" primary disabled={save.isPending} onClick={() => save.mutate()}>
-              保存
-            </Button>
-            {confirmingDelete ? (
-              <>
-                <span className="text-sm text-red-600">删除收藏夹不会删除作品，确认？</span>
-                <Button
-                  type="button"
-                  danger
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate()}
-                >
-                  确认删除
-                </Button>
-                <Button type="button" onClick={() => setConfirmingDelete(false)}>
-                  取消
-                </Button>
-              </>
-            ) : (
-              <Button type="button" onClick={() => setConfirmingDelete(true)}>
-                删除收藏夹
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" primary disabled={save.isPending} onClick={() => save.mutate()}>
+                保存
               </Button>
-            )}
+              {confirmingDelete ? (
+                <>
+                  <span className={styles.fieldError}>删除收藏夹不会删除作品，确认？</span>
+                  <Button
+                    type="button"
+                    danger
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate()}
+                  >
+                    确认删除
+                  </Button>
+                  <Button type="button" onClick={() => setConfirmingDelete(false)}>
+                    取消
+                  </Button>
+                </>
+              ) : (
+                <Button type="button" onClick={() => setConfirmingDelete(true)}>
+                  删除收藏夹
+                </Button>
+              )}
+            </div>
           </div>
-        </section>
+        </ArchiveSheet>
       ) : null}
 
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-red-600">
+        <p role="alert" className={`${styles.fieldError} mt-3`}>
           {error}
         </p>
       ) : null}
@@ -277,38 +280,31 @@ export function CollectionDetailPage() {
           />
         </div>
       ) : (
-        <ul className="mt-6 list-none space-y-3 p-0">
+        <ul className={`${styles.rowList} mt-6`}>
           {data.items.map((item) => (
             <li
               key={item.slug}
               data-slug={item.slug}
               data-accessible={item.accessible}
-              className="flex items-center gap-3 rounded-lg border border-gray-200 p-3"
+              className={styles.row}
             >
               {item.coverUrl ? (
-                <img
-                  src={item.coverUrl}
-                  alt=""
-                  className="h-16 w-24 flex-none rounded object-cover"
-                  loading="lazy"
-                />
+                <img src={item.coverUrl} alt="" className={styles.thumbTall} loading="lazy" />
               ) : (
-                <div aria-hidden="true" className="h-16 w-24 flex-none rounded bg-gray-100" />
+                <div aria-hidden="true" className={styles.thumbTallEmpty} />
               )}
               <div className="min-w-0 flex-1">
                 {item.accessible ? (
                   <Link
                     to={'/demos/' + item.slug}
-                    className="block truncate text-base font-medium text-gray-900 hover:underline"
+                    className={`${styles.rowTitle} block truncate hover:underline`}
                   >
                     {item.title || item.slug}
                   </Link>
                 ) : (
                   <>
-                    <p className="truncate text-base font-medium text-gray-500">
-                      {item.title || item.slug}
-                    </p>
-                    <p className="mt-1 text-xs text-gray-500">该作品已不可访问</p>
+                    <p className={`${styles.rowTitle} truncate`}>{item.title || item.slug}</p>
+                    <p className={`${styles.rowNote} mt-1`}>该作品已不可访问</p>
                   </>
                 )}
               </div>
