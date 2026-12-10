@@ -246,7 +246,7 @@ export function DemosPage() {
               type="search"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="标题或简介里的词"
+              placeholder="标题、简介或分类里的词"
               maxLength={100}
               aria-label="搜索作品"
             />

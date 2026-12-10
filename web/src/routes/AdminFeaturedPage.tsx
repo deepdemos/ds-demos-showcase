@@ -413,7 +413,7 @@ export function AdminFeaturedPage() {
                   <Input
                     fullWidth
                     maxLength={SEARCH_MAX_LENGTH}
-                    placeholder="输入标题或简介关键词"
+                    placeholder="输入标题、简介或分类关键词"
                     value={searchInput}
                     onChange={(event) => setSearchInput(event.target.value)}
                   />

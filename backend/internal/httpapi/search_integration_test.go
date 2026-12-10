@@ -48,6 +48,15 @@ func TestIntegrationSearchDemos(t *testing.T) {
 	}
 	publishNow(t, pool, "it-probe")
 
+	// 分类文本（SCH-001）：把这件作品挂到一个标题、简介里都没有的分类上，
+	// 搜 label 与 slug 都必须命中，且 matchedIn 要归到 classification。
+	voxel := mkClassification(t, pool, "genre", "it-cls-voxel", "体素艺术")
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO demo_classifications (demo_id, dimension, classification_id)
+		 SELECT id, 'genre', $1 FROM demos WHERE slug = 'it-probe'`, voxel); err != nil {
+		t.Fatalf("挂分类失败: %v", err)
+	}
+
 	h := New(pool, store.New(pool), integrationIdentity(t, pool), nil, nil)
 
 	cases := []struct {
@@ -63,6 +72,8 @@ func TestIntegrationSearchDemos(t *testing.T) {
 		{name: "全空格等同没传", q: strPtr("   "), wantCode: http.StatusOK, wantTotal: 2},
 		{name: "标题命中", q: strPtr("探针"), wantCode: http.StatusOK, wantTotal: 1, wantTitle: "探针作品", wantIn: "title"},
 		{name: "简介命中", q: strPtr("零拷贝"), wantCode: http.StatusOK, wantTotal: 1, wantIn: "description"},
+		{name: "分类标签命中", q: strPtr("体素"), wantCode: http.StatusOK, wantTotal: 1, wantTitle: "探针作品", wantIn: "classification"},
+		{name: "分类 slug 命中", q: strPtr("it-cls-voxel"), wantCode: http.StatusOK, wantTotal: 1, wantTitle: "探针作品", wantIn: "classification"},
 		{name: "大小写与前后空格不影响", q: strPtr("  探针  "), wantCode: http.StatusOK, wantTotal: 1, wantTitle: "探针作品"},
 		{name: "没有命中", q: strPtr("这个关键词不存在"), wantCode: http.StatusOK, wantTotal: 0},
 		{name: "超长回 400", q: strPtr(repeatRune('搜', 101)), wantCode: http.StatusBadRequest},
