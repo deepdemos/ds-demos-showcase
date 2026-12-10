@@ -10,8 +10,9 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
- * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
- * 共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
+ * 公开站点概况与访问统计，
+ * 共 104 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -33,10 +34,11 @@
  */
 
 /**
- * 这条结果是因为**标题**命中搜索词，还是只有**简介**命中。
+ * 这条结果是因为**标题**、**简介**还是**分类文本**命中搜索词。
+ * 优先级依次为标题 → 简介 → 分类：多处同时命中时只报最靠前的一处。
  *
- * 没有搜索词时恒为 `title`。只匹配简介时，列表上显示的标题里看不到关键词，
- * 界面必须标出来——否则用户会以为「搜出来的东西不相关」。
+ * 没有搜索词时恒为 `title`。只匹配简介或分类时，列表上显示的标题里
+ * 看不到关键词，界面必须标出来——否则用户会以为「搜出来的东西不相关」。
  */
 export type DemoSummaryMatchedIn = typeof DemoSummaryMatchedIn[keyof typeof DemoSummaryMatchedIn];
 
@@ -44,4 +46,5 @@ export type DemoSummaryMatchedIn = typeof DemoSummaryMatchedIn[keyof typeof Demo
 export const DemoSummaryMatchedIn = {
   title: 'title',
   description: 'description',
+  classification: 'classification',
 } as const;

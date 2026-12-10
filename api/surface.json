@@ -102,6 +102,74 @@
         "optional": false
       }
     },
+    "AdminClassification": {
+      "aliases": {
+        "type": "[]string",
+        "optional": false
+      },
+      "childCount": {
+        "type": "int",
+        "optional": false
+      },
+      "demoCount": {
+        "type": "int",
+        "optional": false
+      },
+      "description": {
+        "type": "string",
+        "optional": false
+      },
+      "dimension": {
+        "type": "string",
+        "optional": false
+      },
+      "id": {
+        "type": "int64",
+        "optional": false
+      },
+      "label": {
+        "type": "string",
+        "optional": false
+      },
+      "mergedIntoId": {
+        "type": "int64",
+        "optional": true
+      },
+      "parentId": {
+        "type": "int64",
+        "optional": true
+      },
+      "slug": {
+        "type": "string",
+        "optional": false
+      },
+      "sort": {
+        "type": "int",
+        "optional": false
+      },
+      "status": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "AdminClassificationList": {
+      "items": {
+        "type": "[]AdminClassification",
+        "optional": false
+      }
+    },
+    "AdminClassificationMerge": {
+      "targetId": {
+        "type": "int64",
+        "optional": false
+      }
+    },
+    "AdminClassificationUpdate": {
+      "label": {
+        "type": "string",
+        "optional": false
+      }
+    },
     "AdminFeaturedItem": {
       "channel": {
         "type": "string",
@@ -211,6 +279,122 @@
       },
       "status": {
         "type": "AppealReviewResultStatus",
+        "optional": false
+      }
+    },
+    "AuditActionOption": {
+      "description": {
+        "type": "string",
+        "optional": false
+      },
+      "isActive": {
+        "type": "bool",
+        "optional": false
+      },
+      "key": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "AuditEntityTypeOption": {
+      "description": {
+        "type": "string",
+        "optional": false
+      },
+      "isActive": {
+        "type": "bool",
+        "optional": false
+      },
+      "key": {
+        "type": "string",
+        "optional": false
+      },
+      "routeTemplate": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "AuditLogItem": {
+      "action": {
+        "type": "string",
+        "optional": false
+      },
+      "actorId": {
+        "type": "int64",
+        "optional": true
+      },
+      "actorName": {
+        "type": "string",
+        "optional": false
+      },
+      "actorRole": {
+        "type": "string",
+        "optional": false
+      },
+      "actorType": {
+        "type": "AuditLogItemActorType",
+        "optional": false
+      },
+      "after": {
+        "type": "map[string]interface{}",
+        "optional": true
+      },
+      "batchId": {
+        "type": "openapi_types.UUID",
+        "optional": true
+      },
+      "before": {
+        "type": "map[string]interface{}",
+        "optional": true
+      },
+      "createdAt": {
+        "type": "time.Time",
+        "optional": false
+      },
+      "entityId": {
+        "type": "int64",
+        "optional": false
+      },
+      "entityType": {
+        "type": "string",
+        "optional": false
+      },
+      "id": {
+        "type": "int64",
+        "optional": false
+      },
+      "reason": {
+        "type": "string",
+        "optional": false
+      },
+      "requestId": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "AuditLogList": {
+      "actions": {
+        "type": "[]AuditActionOption",
+        "optional": false
+      },
+      "entityTypes": {
+        "type": "[]AuditEntityTypeOption",
+        "optional": false
+      },
+      "items": {
+        "type": "[]AuditLogItem",
+        "optional": false
+      },
+      "page": {
+        "type": "int",
+        "optional": false
+      },
+      "pageSize": {
+        "type": "int",
+        "optional": false
+      },
+      "total": {
+        "type": "int",
         "optional": false
       }
     },
@@ -2196,6 +2380,24 @@
         "optional": false
       }
     },
+    "ProfileCollectionList": {
+      "items": {
+        "type": "[]Collection",
+        "optional": false
+      },
+      "page": {
+        "type": "int",
+        "optional": false
+      },
+      "pageSize": {
+        "type": "int",
+        "optional": false
+      },
+      "total": {
+        "type": "int",
+        "optional": false
+      }
+    },
     "ProfileDemo": {
       "coverUrl": {
         "type": "string",
@@ -2494,6 +2696,68 @@
         "optional": false
       }
     },
+    "PublicSiteClassificationCounts": {
+      "genre": {
+        "type": "int64",
+        "optional": false
+      },
+      "subject": {
+        "type": "int64",
+        "optional": false
+      },
+      "technique": {
+        "type": "int64",
+        "optional": false
+      }
+    },
+    "PublicSiteDemoType": {
+      "code": {
+        "type": "string",
+        "optional": false
+      },
+      "count": {
+        "type": "int64",
+        "optional": false
+      },
+      "name": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "PublicSiteStats": {
+      "authorTotal": {
+        "type": "int64",
+        "optional": false
+      },
+      "classificationTotal": {
+        "type": "int64",
+        "optional": false
+      },
+      "classificationsByDimension": {
+        "type": "PublicSiteClassificationCounts",
+        "optional": false
+      },
+      "communityContentTotal": {
+        "type": "int64",
+        "optional": true
+      },
+      "demoTotal": {
+        "type": "int64",
+        "optional": false
+      },
+      "demosByType": {
+        "type": "[]PublicSiteDemoType",
+        "optional": false
+      },
+      "recentDays": {
+        "type": "PublicSiteStatsRecentDays",
+        "optional": false
+      },
+      "recentDemoTotal": {
+        "type": "int64",
+        "optional": false
+      }
+    },
     "PublishRequest": {
       "channel": {
         "type": "string",
@@ -2722,6 +2986,52 @@
         "optional": false
       }
     },
+    "SiteVisitDay": {
+      "count": {
+        "type": "int64",
+        "optional": false
+      },
+      "day": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "SiteVisitOnlineSources": {
+      "count": {
+        "type": "int64",
+        "optional": false
+      },
+      "note": {
+        "type": "string",
+        "optional": false
+      },
+      "windowSeconds": {
+        "type": "SiteVisitOnlineSourcesWindowSeconds",
+        "optional": false
+      }
+    },
+    "SiteVisitStats": {
+      "last7Days": {
+        "type": "[]SiteVisitDay",
+        "optional": false
+      },
+      "onlineSources": {
+        "type": "SiteVisitOnlineSources",
+        "optional": false
+      },
+      "today": {
+        "type": "SiteVisitDay",
+        "optional": false
+      },
+      "total": {
+        "type": "int64",
+        "optional": false
+      },
+      "yesterday": {
+        "type": "SiteVisitDay",
+        "optional": false
+      }
+    },
     "SubmissionResult": {
       "lifecycleState": {
         "type": "LifecycleState",
@@ -2909,6 +3219,10 @@
     "AppealReviewResultStatus": [
       "approved",
       "rejected"
+    ],
+    "AuditLogItemActorType": [
+      "system",
+      "user"
     ],
     "BenchmarkDetailDisplayTier": [
       "cite",
@@ -3246,9 +3560,34 @@
       "pathParams": 1,
       "params": null
     },
+    "GET /api/v1/admin/audit": {
+      "method": "ListAdminAudit",
+      "pathParams": 0,
+      "params": "ListAdminAuditParams"
+    },
     "POST /api/v1/admin/benchmarks/import": {
       "method": "ImportBenchmarks",
       "pathParams": 0,
+      "params": null
+    },
+    "GET /api/v1/admin/classifications": {
+      "method": "ListAdminClassifications",
+      "pathParams": 0,
+      "params": null
+    },
+    "PATCH /api/v1/admin/classifications/{id}": {
+      "method": "UpdateAdminClassification",
+      "pathParams": 1,
+      "params": null
+    },
+    "POST /api/v1/admin/classifications/{id}/merge": {
+      "method": "MergeAdminClassification",
+      "pathParams": 1,
+      "params": null
+    },
+    "POST /api/v1/admin/classifications/{id}/retire": {
+      "method": "RetireAdminClassification",
+      "pathParams": 1,
       "params": null
     },
     "GET /api/v1/admin/demos/{slug}/channels": {
@@ -3701,10 +4040,25 @@
       "pathParams": 0,
       "params": "ListRecommendationsParams"
     },
+    "GET /api/v1/stats/public": {
+      "method": "GetPublicStats",
+      "pathParams": 0,
+      "params": null
+    },
+    "GET /api/v1/stats/visits": {
+      "method": "GetVisitStats",
+      "pathParams": 0,
+      "params": null
+    },
     "GET /api/v1/users/{username}": {
       "method": "GetUserProfile",
       "pathParams": 1,
       "params": null
+    },
+    "GET /api/v1/users/{username}/collections": {
+      "method": "ListUserCollections",
+      "pathParams": 1,
+      "params": "ListUserCollectionsParams"
     },
     "GET /api/v1/users/{username}/demos": {
       "method": "ListUserDemos",
