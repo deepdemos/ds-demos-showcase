@@ -13,6 +13,7 @@ export { Checkbox, type CheckboxProps } from './checkbox';
 export { EmptyState, type EmptyStateProps } from './empty-state';
 export { FileInput, type FileInputProps } from './file-input';
 export { ErrorState, type ErrorStateProps } from './error-state';
+export { Icon, type IconName, type IconProps } from './icon';
 export { Input, type InputProps } from './input';
 export { Menu, type MenuItem, type MenuProps } from './menu';
 export { NavList, type NavListItem, type NavListProps } from './nav-list';
