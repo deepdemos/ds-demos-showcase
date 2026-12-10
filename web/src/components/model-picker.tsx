@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { listModels, searchUpstreamModels, type Model, type UpstreamModel } from '@/api';
 import { Button, Checkbox, Input } from '@/components/ui';
 import { ModelProposalPanel } from './model-proposal-panel';
@@ -12,6 +12,7 @@ import {
   serializeModelProposals,
   type ModelProposalDraft,
 } from './model-proposals';
+import styles from './pickers.module.css';
 
 export { normalizeModelProposalName, serializeModelProposals, type ModelProposalDraft };
 
@@ -71,6 +72,14 @@ export function ModelPicker({
     queryFn: fetchModels,
     staleTime: 5 * 60 * 1000,
   });
+
+  const labelBySlug = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const model of data ?? []) {
+      map.set(model.slug, model.vendor ? `${model.name}（${model.vendor}）` : model.name);
+    }
+    return map;
+  }, [data]);
 
   const upstream = useQuery({
     queryKey: ['models', 'upstream', debouncedQuery],
@@ -167,7 +176,7 @@ export function ModelPicker({
     return (
       <div className="flex flex-col gap-1 text-sm">
         <span>模型声明（可留空）</span>
-        <span className="text-xs text-gray-500">正在读取模型目录…</span>
+        <span className="text-xs text-[var(--ink-4)]">正在读取模型目录…</span>
       </div>
     );
   }
@@ -183,7 +192,7 @@ export function ModelPicker({
     return (
       <div className="flex flex-col gap-1 text-sm">
         <span>模型声明（可留空）</span>
-        <span className="text-xs text-gray-500">模型目录还没有内容，暂时无法声明模型。</span>
+        <span className="text-xs text-[var(--ink-4)]">模型目录还没有内容，暂时无法声明模型。</span>
       </div>
     );
   }
@@ -192,7 +201,7 @@ export function ModelPicker({
     return (
       <div className="flex flex-col gap-1 text-sm">
         <span>模型声明（可留空）</span>
-        <span className="text-xs text-gray-500">
+        <span className="text-xs text-[var(--ink-4)]">
           模型目录暂时读不到，可以这次先不声明，稍后在编辑页补。
         </span>
         <SelectedList value={value} onRemove={(s) => toggle(s, false)} disabled={disabled} />
@@ -213,17 +222,51 @@ export function ModelPicker({
     : [];
 
   return (
-    <fieldset className="flex flex-col gap-3 rounded-lg border border-gray-200 p-3 text-sm">
-      <legend className="px-1">模型声明（可留空，可多选）</legend>
-      <span className="text-xs text-gray-500">
+    <fieldset className={styles.picker}>
+      <legend className={styles.legend}>模型声明（可留空，可多选）</legend>
+      <p className={styles.note}>
         {canPropose
           ? '先从站内已有模型勾选声明；搜不到时可从上游目录或手动提交收录提案（随本次作品一同提交，审核后进入候选）。'
           : '勾选目录里的模型。这是作者自己的声明，不是平台核验过的结论。'}
-      </span>
+      </p>
+
+      {value.length > 0 ? (
+        <div className={styles.selectedBar} aria-label="已选模型">
+          <span className={styles.countBadge}>已选 {value.length}</span>
+          {value.map((slug) => {
+            const label = labelBySlug.get(slug) ?? slug;
+            return (
+              <span key={slug} className={styles.selectedChip}>
+                <span>{label}</span>
+                <Button
+                  type="button"
+                  inline
+                  disabled={disabled}
+                  className={styles.selectedRemove}
+                  aria-label={`移除模型 ${label}`}
+                  onClick={() => toggle(slug, false)}
+                >
+                  ×
+                </Button>
+              </span>
+            );
+          })}
+          <Button
+            type="button"
+            inline
+            disabled={disabled}
+            className={styles.clearAction}
+            onClick={() => onChange([])}
+            aria-label="清空已选模型"
+          >
+            清空
+          </Button>
+        </div>
+      ) : null}
 
       {canPropose ? (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={searchId} className="text-xs text-gray-700">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={searchId} className="text-xs font-medium text-[var(--ink-2)]">
             搜索模型（先匹配站内，再查上游目录）
           </label>
           <Input
@@ -242,23 +285,23 @@ export function ModelPicker({
             aria-describedby={searchHelpId}
             disabled={disabled}
           />
-          <span id={searchHelpId} className="text-xs text-gray-500">
+          <span id={searchHelpId} className={styles.note}>
             同名模型优先排在站内层；已收录的上游条目自动归入站内层。
           </span>
         </div>
       ) : null}
 
       {/* 第 ① 层：站内已有模型（始终位于上游层之前） */}
-      <div data-layer="site" className="flex flex-col gap-1.5">
+      <div data-layer="site" className={styles.modelBox}>
         {canPropose ? (
-          <span className="text-xs font-medium text-gray-700">站内已有模型</span>
+          <span className="text-xs font-medium text-[var(--ink-2)]">站内已有模型</span>
         ) : null}
 
         {isPending ? (
-          <span className="text-xs text-gray-500">正在读取模型目录…</span>
+          <span className={styles.note}>正在读取模型目录…</span>
         ) : isError ? (
           <div className="flex flex-col gap-1">
-            <span className="text-xs text-gray-500">
+            <span className={styles.note}>
               站内模型目录暂时读不到，仍可搜索上游或手填收录提案，稍后也可在编辑页补充声明。
             </span>
             <SelectedList value={value} onRemove={(s) => toggle(s, false)} disabled={disabled} />
@@ -269,56 +312,82 @@ export function ModelPicker({
             </span>
           </div>
         ) : layerOneSite.length === 0 && layerOneElevated.length === 0 ? (
-          <span className="text-xs text-gray-500">
+          <span className={styles.note}>
             {trimmedQuery ? `站内暂无匹配「${trimmedQuery}」的模型。` : '模型目录还没有内容。'}
           </span>
         ) : (
-          <div className="flex flex-col gap-1">
-            {layerOneSite.map((model) => (
-              <Checkbox
-                key={model.slug}
-                checked={value.includes(model.slug)}
-                onChange={(e) => toggle(model.slug, e.currentTarget.checked)}
-                disabled={disabled}
-                indeterminate={false}
-                label={model.vendor ? `${model.name}（${model.vendor}）` : model.name}
-              />
-            ))}
-            {layerOneElevated.map((item) => (
-              <Checkbox
-                key={item.slug}
-                checked={value.includes(item.slug)}
-                onChange={(e) => toggle(item.slug, e.currentTarget.checked)}
-                disabled={disabled}
-                indeterminate={false}
-                label={`${item.name}（${item.slug} · 已收录）`}
-              />
-            ))}
+          <div className={styles.modelGrid}>
+            {layerOneSite.map((model) => {
+              const checked = value.includes(model.slug);
+              return (
+                <span
+                  key={model.slug}
+                  className={styles.modelTile}
+                  data-checked={checked ? 'true' : undefined}
+                >
+                  <Checkbox
+                    checked={checked}
+                    onChange={(e) => toggle(model.slug, e.currentTarget.checked)}
+                    disabled={disabled}
+                    indeterminate={false}
+                    label={model.vendor ? `${model.name}（${model.vendor}）` : model.name}
+                  />
+                </span>
+              );
+            })}
+            {layerOneElevated.map((item) => {
+              const checked = value.includes(item.slug);
+              return (
+                <span
+                  key={item.slug}
+                  className={styles.modelTile}
+                  data-checked={checked ? 'true' : undefined}
+                >
+                  <Checkbox
+                    checked={checked}
+                    onChange={(e) => toggle(item.slug, e.currentTarget.checked)}
+                    disabled={disabled}
+                    indeterminate={false}
+                    label={`${item.name}（${item.slug} · 已收录）`}
+                  />
+                </span>
+              );
+            })}
           </div>
         )}
 
         {catalogReady && trimmedQuery !== '' && value.length > 0 ? (
           <div className="mt-1 flex flex-col gap-1">
-            <span className="text-xs text-gray-500">已勾选的站内模型（{value.length}）：</span>
+            <span className={styles.note}>已勾选的站内模型（{value.length}）：</span>
             <SelectedList value={value} onRemove={(s) => toggle(s, false)} disabled={disabled} />
           </div>
         ) : null}
 
         {orphans.length > 0 ? (
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-gray-600">
+          <div className={styles.orphanBox}>
+            <span className={styles.note}>
               作品上还声明了这些模型，但当前可选目录里没有（可能已退役、已合并或还没核验）：
             </span>
-            {orphans.map((slug) => (
-              <Checkbox
-                key={slug}
-                checked={value.includes(slug)}
-                onChange={(e) => toggle(slug, e.currentTarget.checked)}
-                disabled={disabled}
-                indeterminate={false}
-                label={`${slug}（不在可选目录中）`}
-              />
-            ))}
+            <div className={styles.modelGrid}>
+              {orphans.map((slug) => {
+                const checked = value.includes(slug);
+                return (
+                  <span
+                    key={slug}
+                    className={styles.modelTile}
+                    data-checked={checked ? 'true' : undefined}
+                  >
+                    <Checkbox
+                      checked={checked}
+                      onChange={(e) => toggle(slug, e.currentTarget.checked)}
+                      disabled={disabled}
+                      indeterminate={false}
+                      label={`${slug}（不在可选目录中）`}
+                    />
+                  </span>
+                );
+              })}
+            </div>
           </div>
         ) : null}
       </div>
@@ -338,9 +407,9 @@ export function ModelPicker({
           disabled={disabled}
         />
       ) : (
-        <span className="text-xs text-gray-500">
+        <p className={styles.note}>
           目录里没有的模型现在声明不了——需要先收录进目录，缺了哪一条可以告诉管理员。
-        </span>
+        </p>
       )}
     </fieldset>
   );

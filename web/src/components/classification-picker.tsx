@@ -1,19 +1,13 @@
-import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type KeyboardEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { listClassifications, type Classification, type ClassificationCatalog } from '@/api';
 import { Button, Checkbox, Input } from '@/components/ui';
+import styles from './pickers.module.css';
 
 // 分类是「这件作品属于什么」，与模型声明不同：分类挂作品、模型挂版本。
 //
 // 目录来自 `GET /api/v1/classifications`，不写死在前端：三份维度清单（库、契约、前端）
 // 迟早不一致，而「维度叫什么、按什么顺序排」正好是该由后端说的事。
-//
-// # 为什么不给 `mode=open` 的维度做「自己填一个」
-//
-// 契约里 `subject` 的 mode 是 `open`（允许作者提交新词条待审），但**那条路径还没实现**：
-// 服务端 `resolveClassificationSlugs` 只认库里已有的 slug，填一个新词条会 400。
-// 与其做一个必然失败的输入框，不如直接说明「现在还不能自助新增」——让作者当场知道，
-// 而不是打完字、传完包才被告知。
 async function fetchCatalog(): Promise<ClassificationCatalog> {
   const response = await listClassifications();
   if (response.status === 200) return response.data;
@@ -56,17 +50,18 @@ type SelectedCheckboxesProps = {
 function SelectedCheckboxes({ items, disabled, onToggle }: SelectedCheckboxesProps) {
   if (items.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span className="text-xs text-gray-500">已选：</span>
+    <div className={styles.selectedBar}>
+      <span className={styles.countBadge}>已选 {items.length}</span>
       {items.map((item) => (
-        <Checkbox
-          key={item.slug}
-          label={item.label}
-          checked
-          indeterminate={false}
-          disabled={disabled}
-          onChange={(e) => onToggle(item.slug, e.target.checked)}
-        />
+        <span key={item.slug} className={styles.optionChip} data-checked="true">
+          <Checkbox
+            label={item.label}
+            checked
+            indeterminate={false}
+            disabled={disabled}
+            onChange={(e) => onToggle(item.slug, e.target.checked)}
+          />
+        </span>
       ))}
     </div>
   );
@@ -77,12 +72,7 @@ export type ClassificationPickerProps = {
   value: string[];
   onChange: (next: string[]) => void;
   disabled?: boolean;
-  /**
-   * 作品上已有、但当前目录里查不到的 slug（词条被下架或改名）。
-   *
-   * 不给它的话，预填时这些 slug 既不在勾选列表里、也不在 value 里，
-   * 保存一次就被悄悄清掉——作者看不出发生过什么。
-   */
+  /** 作品上已有、但当前目录里查不到的 slug（词条被下架或改名）。 */
   extra?: string[];
 };
 
@@ -119,14 +109,13 @@ export function ClassificationPicker({
   };
 
   if (isPending) {
-    return <p className="m-0 text-sm text-gray-500">分类目录加载中…</p>;
+    return <p className="m-0 text-sm text-[var(--ink-4)]">分类目录加载中…</p>;
   }
   // 目录读不到时**不挡投稿**：分类是补充信息，读不到就当作这次不分类。
-  // 挡住的代价是作者上传一个大包之后才发现提交不了。
   if (isError || !data) {
     return (
       <div className="flex flex-col gap-1 text-sm">
-        <span className="text-gray-600">
+        <span className="text-[var(--ink-3)]">
           分类目录加载失败，可以这次先不打分类，稍后在编辑页补。
         </span>
         <span>
@@ -145,148 +134,164 @@ export function ClassificationPicker({
   const orphans = [...new Set([...extra, ...value])].filter((s) => !known.has(s));
 
   return (
-    <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
-      <legend className="p-0 text-sm">
-        分类
-        <span className="ml-2 text-xs text-gray-500">
-          （可选，可多选；分类挂在作品上，改稿不影响）
-        </span>
+    <fieldset className={styles.picker}>
+      <legend className={styles.legend}>
+        <span>分类</span>
+        <span className={styles.legendHint}>可选，可多选；分类挂在作品上，改稿不影响</span>
       </legend>
 
-      {data.dimensions.map((dim) => {
-        const list = groups.get(dim.dimension) ?? [];
-        const pickedItems = list.filter((item) => valueSet.has(item.slug));
-        const isExpanded = expandedDims.has(dim.dimension);
-        const filterQuery = filters[dim.dimension] ?? '';
-        const trimmedFilter = filterQuery.trim();
-        const isFiltering = trimmedFilter !== '';
-        const panelId = `${baseId}-dim-${dim.dimension}`;
+      <div className={styles.dimList}>
+        {data.dimensions.map((dim) => {
+          const list = groups.get(dim.dimension) ?? [];
+          const pickedItems = list.filter((item) => valueSet.has(item.slug));
+          const isExpanded = expandedDims.has(dim.dimension);
+          const filterQuery = filters[dim.dimension] ?? '';
+          const trimmedFilter = filterQuery.trim();
+          const isFiltering = trimmedFilter !== '';
+          const panelId = `${baseId}-dim-${dim.dimension}`;
 
-        const unpickedMatching = isFiltering
-          ? list.filter((item) => !valueSet.has(item.slug) && matchesFilter(item, trimmedFilter))
-          : [];
-        const hasPickedMatch =
-          isFiltering && pickedItems.some((item) => matchesFilter(item, trimmedFilter));
+          const unpickedMatching = isFiltering
+            ? list.filter((item) => !valueSet.has(item.slug) && matchesFilter(item, trimmedFilter))
+            : [];
+          const hasPickedMatch =
+            isFiltering && pickedItems.some((item) => matchesFilter(item, trimmedFilter));
 
-        return (
-          <div
-            key={dim.dimension}
-            className="flex flex-col gap-1.5 rounded border border-gray-200 p-2"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-gray-700">
-                <span>
-                  {dim.label}
-                  {pickedItems.length > 0 ? `（已选 ${pickedItems.length}）` : ''}
-                </span>
-                {dim.description ? <span className="text-gray-500">{dim.description}</span> : null}
+          return (
+            <div key={dim.dimension} className={styles.dimCard}>
+              <div className={styles.dimHead}>
+                <div className={styles.dimTitleGroup}>
+                  <span className={styles.dimTitle}>
+                    {dim.label}
+                    {pickedItems.length > 0 ? `（已选 ${pickedItems.length}）` : ''}
+                  </span>
+                  {dim.description ? (
+                    <span className={styles.dimDesc}>{dim.description}</span>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  inline
+                  aria-expanded={isExpanded}
+                  aria-controls={isExpanded ? panelId : undefined}
+                  aria-label={`${isExpanded ? '收起' : '展开'} ${dim.label}`}
+                  onClick={() => toggleDimension(dim.dimension)}
+                >
+                  {isExpanded ? '收起' : '展开'}
+                </Button>
               </div>
-              <Button
-                type="button"
-                inline
-                aria-expanded={isExpanded}
-                aria-controls={isExpanded ? panelId : undefined}
-                aria-label={`${isExpanded ? '收起' : '展开'} ${dim.label}`}
-                onClick={() => toggleDimension(dim.dimension)}
-              >
-                {isExpanded ? '收起' : '展开'}
-              </Button>
-            </div>
 
-            {!isExpanded ? (
-              <SelectedCheckboxes items={pickedItems} disabled={disabled} onToggle={toggle} />
-            ) : (
-              <div id={panelId} className="flex flex-col gap-2">
-                {list.length === 0 ? (
-                  <p className="m-0 text-xs text-gray-500">这个维度还没有词条。</p>
-                ) : (
-                  <>
-                    <Input
-                      type="search"
-                      fullWidth
-                      value={filterQuery}
-                      onChange={(e) =>
-                        setFilters((prev) => ({ ...prev, [dim.dimension]: e.target.value }))
-                      }
-                      onKeyDown={handleFilterKeyDown}
-                      placeholder={`按名称或标识筛选${dim.label}`}
-                      aria-label={`筛选${dim.label}`}
-                      autoCorrect="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      disabled={disabled}
-                    />
-                    {isFiltering ? (
-                      <>
-                        <SelectedCheckboxes
-                          items={pickedItems}
-                          disabled={disabled}
-                          onToggle={toggle}
-                        />
-                        {unpickedMatching.length > 0 ? (
-                          <div className="flex flex-wrap gap-x-4 gap-y-1">
-                            {unpickedMatching.map((item) => (
-                              <Checkbox
-                                key={item.slug}
-                                label={item.label}
-                                checked={false}
-                                indeterminate={false}
-                                disabled={disabled}
-                                onChange={(e) => toggle(item.slug, e.target.checked)}
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="m-0 text-xs text-gray-500">
-                            {hasPickedMatch
-                              ? `没有其他匹配「${trimmedFilter}」的词条。`
-                              : `没有匹配「${trimmedFilter}」的词条。`}
-                          </p>
-                        )}
-                      </>
-                    ) : (
-                      <div className="flex flex-wrap gap-x-4 gap-y-1">
-                        {list.map((item) => (
-                          <Checkbox
-                            key={item.slug}
-                            label={item.label}
-                            checked={valueSet.has(item.slug)}
-                            indeterminate={false}
+              {!isExpanded ? (
+                <SelectedCheckboxes items={pickedItems} disabled={disabled} onToggle={toggle} />
+              ) : (
+                <div id={panelId} className="flex flex-col gap-2.5">
+                  {list.length === 0 ? (
+                    <p className={styles.note}>这个维度还没有词条。</p>
+                  ) : (
+                    <>
+                      <Input
+                        type="search"
+                        fullWidth
+                        value={filterQuery}
+                        onChange={(e) =>
+                          setFilters((prev) => ({ ...prev, [dim.dimension]: e.target.value }))
+                        }
+                        onKeyDown={handleFilterKeyDown}
+                        placeholder={`按名称或标识筛选${dim.label}`}
+                        aria-label={`筛选${dim.label}`}
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        disabled={disabled}
+                      />
+                      {isFiltering ? (
+                        <>
+                          <SelectedCheckboxes
+                            items={pickedItems}
                             disabled={disabled}
-                            onChange={(e) => toggle(item.slug, e.target.checked)}
+                            onToggle={toggle}
                           />
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
-                {dim.mode === 'open' ? (
-                  <p className="m-0 text-xs text-gray-500">
-                    这个维度是开放的，但自助新增还没做——缺了哪一条可以告诉管理员。
-                  </p>
-                ) : null}
-              </div>
-            )}
-          </div>
-        );
-      })}
+                          {unpickedMatching.length > 0 ? (
+                            <div className={styles.chipGrid}>
+                              {unpickedMatching.map((item) => (
+                                <span key={item.slug} className={styles.optionChip}>
+                                  <Checkbox
+                                    label={item.label}
+                                    checked={false}
+                                    indeterminate={false}
+                                    disabled={disabled}
+                                    onChange={(e) => toggle(item.slug, e.target.checked)}
+                                  />
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className={styles.note}>
+                              {hasPickedMatch
+                                ? `没有其他匹配「${trimmedFilter}」的词条。`
+                                : `没有匹配「${trimmedFilter}」的词条。`}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <div className={styles.chipGrid}>
+                          {list.map((item) => {
+                            const checked = valueSet.has(item.slug);
+                            return (
+                              <span
+                                key={item.slug}
+                                className={styles.optionChip}
+                                data-checked={checked ? 'true' : undefined}
+                              >
+                                <Checkbox
+                                  label={item.label}
+                                  checked={checked}
+                                  indeterminate={false}
+                                  disabled={disabled}
+                                  onChange={(e) => toggle(item.slug, e.target.checked)}
+                                />
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {dim.mode === 'open' ? (
+                    <p className={styles.note}>
+                      这个维度是开放的，但自助新增还没做——缺了哪一条可以告诉管理员。
+                    </p>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
 
       {orphans.length > 0 ? (
-        <div className="flex flex-col gap-1">
-          <p className="m-0 text-xs text-gray-600">
+        <div className={styles.orphanBox}>
+          <p className={styles.note}>
             作品上还有这些分类，但当前目录里查不到（可能已下架或改名）：
           </p>
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {orphans.map((slug) => (
-              <Checkbox
-                key={slug}
-                label={`${slug}（已不在目录中）`}
-                checked={valueSet.has(slug)}
-                indeterminate={false}
-                disabled={disabled}
-                onChange={(e) => toggle(slug, e.target.checked)}
-              />
-            ))}
+          <div className={styles.chipGrid}>
+            {orphans.map((slug) => {
+              const checked = valueSet.has(slug);
+              return (
+                <span
+                  key={slug}
+                  className={styles.optionChip}
+                  data-checked={checked ? 'true' : undefined}
+                >
+                  <Checkbox
+                    label={`${slug}（已不在目录中）`}
+                    checked={checked}
+                    indeterminate={false}
+                    disabled={disabled}
+                    onChange={(e) => toggle(slug, e.target.checked)}
+                  />
+                </span>
+              );
+            })}
           </div>
         </div>
       ) : null}
