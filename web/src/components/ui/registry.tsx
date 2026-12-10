@@ -1,5 +1,10 @@
 import type { ReactNode } from 'react';
 import {
+  ArchiveShowcaseDefaultDemo,
+  ArchiveShowcaseEmptyDemo,
+  ArchiveShowcaseReducedMotionDemo,
+} from './archive-showcase.demo';
+import {
   ButtonDangerDemo,
   ButtonDefaultDemo,
   ButtonDisabledDemo,
@@ -67,6 +72,30 @@ export interface ControlSpec {
 }
 
 export const controls: ControlSpec[] = [
+  {
+    id: 'archive-showcase/default',
+    component: 'ArchiveShowcase',
+    name: '档案展示（默认）',
+    category: 'display',
+    description: '三维档案卡匣陈列与详情展示控件。',
+    Demo: ArchiveShowcaseDefaultDemo,
+  },
+  {
+    id: 'archive-showcase/empty',
+    component: 'ArchiveShowcase',
+    name: '档案展示（空态）',
+    category: 'display',
+    description: '无档案记录时的展示态。',
+    Demo: ArchiveShowcaseEmptyDemo,
+  },
+  {
+    id: 'archive-showcase/reduced-motion',
+    component: 'ArchiveShowcase',
+    name: '档案展示（减弱动效）',
+    category: 'display',
+    description: '遵循减弱动效偏好的展示态。',
+    Demo: ArchiveShowcaseReducedMotionDemo,
+  },
   {
     id: 'button/default',
     component: 'Button',
