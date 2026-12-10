@@ -12,8 +12,9 @@ info:
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
-    精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好，
-    共 102 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
+    公开站点概况与访问统计，
+    共 104 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -42,6 +43,8 @@ tags:
     description: 作品列表与详情
   - name: 身份
     description: 会话与当前登录者
+  - name: 统计
+    description: 公开站点概况与访问计数
 
 paths:
   /healthz:
@@ -91,6 +94,71 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClassificationCatalog'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/stats/public:
+    get:
+      operationId: getPublicStats
+      tags: [统计]
+      summary: 公开站点概况
+      description: |
+        公开概况六项：作品总数、按类型分布、作者数、近期新增、分类规模、社区内容数。
+        按当前公开数据计算，不接受任何参数；服务端最多缓存 30 秒。
+
+        口径（与作品库同一份公开性定义，见视图 `demo_public_demos`）：
+
+        - 作品总数 / 类型分布 / 作者数 / 近期新增都只算公开作品。
+        - 作者数 = 有公开作品的账号去重；访客作品不计。
+        - 近期新增 = `created_at` 在过去 7×24 小时内的公开作品。
+        - 分类规模 = `status='active'` 的分类项，按三个维度分组；`classificationTotal`
+          等于三个维度之和。
+        - 社区内容数当前没有可信来源，**固定返回 `null`**；不得用评论数、账号数或作品数顶替。
+
+        失败返回 `503`；前端区块应独立降级，不能拖垮关于页与首页。
+      responses:
+        '200':
+          description: 公开站点概况
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicSiteStats'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/stats/visits:
+    get:
+      operationId: getVisitStats
+      tags: [统计]
+      summary: 站点访问计数
+      description: |
+        访问四项：今日、昨日、累计、近 7 天；另有在线来源。
+
+        计数口径是 **PV**：一次成功的页面/接口访问记 1。当前服务端只把成功的
+        `GET` / `HEAD` `/api/v1/*` 请求记为一次访问（统计端点自身与 4xx/5xx 不计）。
+        一个页面可能发多条请求，所以它是访问量的代理，**不是 UV、不是人数、也不是严格的
+        页面浏览数**；标签不得写成 UV 或在线人数。
+
+        今日 / 昨日按数据库会话时区的自然日切分（部署默认 UTC）；近 7 天固定 7 项、按日期升序。
+        当日行在读取时惰性补出（仓库没有 cron）；历史缺行按 0 计，不回填。
+
+        在线来源 = 最近 2 分钟有**作品浏览记录**的不同来源数。它是部分信号，不是全站页面
+        在线人数；没有可靠来源时返回 0。
+      responses:
+        '200':
+          description: 访问计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteVisitStats'
         '503':
           description: 数据库不可用
           content:
@@ -5961,6 +6029,154 @@ components:
         status:
           type: string
           enum: [ok]
+
+    PublicSiteStats:
+      type: object
+      additionalProperties: false
+      required:
+        - demoTotal
+        - demosByType
+        - authorTotal
+        - recentDemoTotal
+        - recentDays
+        - classificationTotal
+        - classificationsByDimension
+        - communityContentTotal
+      properties:
+        demoTotal:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 公开作品总数（与作品库同一份公开性定义）
+        demosByType:
+          type: array
+          description: 按作品类型分布；所有 active 类型都会出现，没有公开作品的类型计 0；仍有公开作品的非 active 类型也会保留
+          items:
+            $ref: '#/components/schemas/PublicSiteDemoType'
+        authorTotal:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 有公开作品的账号数（去重）；访客作品不计
+        recentDemoTotal:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 近 `recentDays` 天内登记的公开作品数
+        recentDays:
+          type: integer
+          enum: [7]
+          description: 近期新增的窗口天数；当前固定 7
+        classificationTotal:
+          type: integer
+          format: int64
+          minimum: 0
+          description: active 分类项总数，等于三个维度之和
+        classificationsByDimension:
+          $ref: '#/components/schemas/PublicSiteClassificationCounts'
+        communityContentTotal:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 0
+          description: |
+            社区内容数。当前没有可信来源，**固定返回 `null`**；不得用评论数、账号数
+            或作品数顶替。前端显示「—（暂无来源）」。
+
+    PublicSiteDemoType:
+      type: object
+      additionalProperties: false
+      required: [code, name, count]
+      properties:
+        code:
+          type: string
+          description: 作品类型的稳定代码（如 `web` / `zip` / `url`）
+        name:
+          type: string
+          description: 类型的中文名
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 该类型下的公开作品数
+
+    PublicSiteClassificationCounts:
+      type: object
+      additionalProperties: false
+      required: [genre, technique, subject]
+      properties:
+        genre:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 形态维度的 active 分类数
+        technique:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 技术维度的 active 分类数
+        subject:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 题材维度的 active 分类数
+
+    SiteVisitStats:
+      type: object
+      additionalProperties: false
+      required: [today, yesterday, total, last7Days, onlineSources]
+      properties:
+        today:
+          $ref: '#/components/schemas/SiteVisitDay'
+        yesterday:
+          $ref: '#/components/schemas/SiteVisitDay'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 累计 PV（不是 UV、不是人数）
+        last7Days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          description: 近 7 天，按日期升序，缺失日期补 0
+          items:
+            $ref: '#/components/schemas/SiteVisitDay'
+        onlineSources:
+          $ref: '#/components/schemas/SiteVisitOnlineSources'
+
+    SiteVisitDay:
+      type: object
+      additionalProperties: false
+      required: [day, count]
+      properties:
+        day:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: 自然日（数据库会话时区，部署默认 UTC），格式 `YYYY-MM-DD`
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 该日的 PV
+
+    SiteVisitOnlineSources:
+      type: object
+      additionalProperties: false
+      required: [count, windowSeconds, note]
+      properties:
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 最近 `windowSeconds` 秒内有作品浏览记录的不同来源数
+        windowSeconds:
+          type: integer
+          enum: [120]
+          description: 统计窗口；当前固定 120 秒
+        note:
+          type: string
+          description: 口径说明；前端不得把它当成「全站在线人数」
 
     ClassificationRef:
       type: object

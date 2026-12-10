@@ -1744,6 +1744,38 @@
           "name": "TestIntegrationFeaturedRejections"
         }
       }
+    ],
+    "GET /api/v1/stats/public": [
+      {
+        "case": "没有数据库时回 503 而不是 200 加零值，避免把「读不到」伪装成「没有数据」",
+        "test": {
+          "file": "backend/internal/httpapi/stats_integration_test.go",
+          "name": "TestPublicStatsUnavailableWithoutDatabase"
+        }
+      },
+      {
+        "case": "社区内容数没有来源时返回 null，不用评论数/账号数/作品数编一个数",
+        "test": {
+          "file": "backend/internal/httpapi/stats_integration_test.go",
+          "name": "TestIntegrationPublicSiteStats"
+        }
+      }
+    ],
+    "GET /api/v1/stats/visits": [
+      {
+        "case": "没有数据库时回 503 而不是全零统计",
+        "test": {
+          "file": "backend/internal/httpapi/stats_integration_test.go",
+          "name": "TestVisitStatsUnavailableWithoutDatabase"
+        }
+      },
+      {
+        "case": "400 失败请求、/healthz 与统计端点自身不计入 PV",
+        "test": {
+          "file": "backend/internal/httpapi/stats_integration_test.go",
+          "name": "TestIntegrationSiteVisitStats"
+        }
+      }
     ]
   },
   "outsideContract": {

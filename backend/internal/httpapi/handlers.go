@@ -72,6 +72,10 @@ type Handler struct {
 
 	// maxUploadBytes 是上传包的体积硬上限，用来给请求体套 MaxBytesReader。
 	maxUploadBytes int64
+
+	// publicStatsCache 让公开概况不必每个请求都 count 一遍公开作品。
+	// 30 秒的滞后对这个页面是可见但可接受的；详情见 stats.go。
+	publicStatsCache publicStatsCache
 }
 
 // New 组装处理器。queries 可以为 nil（未配置数据库），此时业务端点返回 503。
