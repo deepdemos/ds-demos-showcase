@@ -81,6 +81,16 @@ func TestIntegrationDemoRuntime(t *testing.T) {
 	if anonymous.Code != http.StatusOK || strings.TrimSpace(anonymous.Body.String()) != `{"expiresAt":null,"token":null}` {
 		t.Fatalf("游客响应: %d %s", anonymous.Code, anonymous.Body.String())
 	}
+	// 受限账号与游客同形：空令牌，而不是 503——「不给他签」是判定结果，不是服务故障。
+	// 暂停走 account.Status 判定、封禁走 Me 的 ErrAccountBanned，两条路径都要落到同一个响应。
+	for _, status := range []string{"suspended", "banned"} {
+		exec("UPDATE accounts SET status = $1, previous_status = 'active' WHERE sub = $2", status, sub)
+		w := request(router, http.MethodPost, slug+"/token", session, "", "https://deepdemos.top")
+		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"expiresAt":null,"token":null}` {
+			t.Fatalf("%s 账号签发 = %d %s，想要 200 + 空令牌", status, w.Code, w.Body.String())
+		}
+	}
+	exec("UPDATE accounts SET status = 'active', previous_status = NULL WHERE sub = $1", sub)
 	checkError(request(router, http.MethodPost, slug+"/token", session, "", "null"), http.StatusForbidden, api.Forbidden)
 	checkError(request(router, http.MethodPost, "it-runtime-draft/token", session, "", ""), http.StatusNotFound, api.NotFound)
 	checkError(request(router, http.MethodPost, slug+"/token", session, "", ""), http.StatusForbidden, api.CapabilityNotGranted)
