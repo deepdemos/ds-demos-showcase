@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Button, Checkbox, EmptyState, Pagination, Select, Skeleton } from '@/components/ui';
+import { ArchiveSheet } from '@/components/archive-sheet';
 import { Page } from '@/components/layout/page';
 import { deleteMyHistory, getMyHistory, updateMyHistorySettings } from '@/api';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -13,6 +14,7 @@ import {
   writeLimit,
   type HistoryEntry,
 } from '@/features/history/local-history';
+import styles from './workspace-pages.module.css';
 
 /**
  * 浏览历史（#426，两个来源合并）。
@@ -212,8 +214,9 @@ export function HistoryPage() {
       title="浏览历史"
       description="本机记录只保存在这个浏览器；登录后还会合并账号记录。同一作品只留较近的一次。"
       actions={
-        <div className="flex items-center gap-2 text-sm">
-          <label htmlFor="history-limit" className="text-gray-600">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {/* 抬头是「题名 + 操作」一行，窄一点时操作区会被挤：标签不折行，折行的交给外层 */}
+          <label htmlFor="history-limit" className="shrink-0 whitespace-nowrap text-[var(--ink-2)]">
             本机上限
           </label>
           <Select
@@ -221,6 +224,7 @@ export function HistoryPage() {
             ariaLabel="本机历史上限"
             value={String(limit)}
             options={LIMIT_OPTIONS}
+            fullWidth={false}
             onChange={onLimitChange}
           />
           <Button type="button" onClick={onClearLocal} disabled={localEntries.length === 0}>
@@ -230,16 +234,16 @@ export function HistoryPage() {
       }
     >
       {!authLoading && me === null ? (
-        <p className="mt-3 text-sm text-gray-500">
+        <p className="mt-3 text-sm text-[var(--ink-3)]">
           登录后可以同步账号历史；本机记录不受影响。
-          <Link className="ml-2 underline" to="/login?return_to=/me/history">
+          <Link className={`${styles.textLink} ml-2`} to="/login?return_to=/me/history">
             去登录
           </Link>
         </p>
       ) : null}
 
       {me !== null ? (
-        <section className="mt-4 space-y-2 rounded-lg border border-gray-200 p-4">
+        <section className={`${styles.panel} mt-4 space-y-2`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Checkbox
               label="记录账号历史"
@@ -256,7 +260,7 @@ export function HistoryPage() {
               清空账号历史
             </Button>
           </div>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-[var(--ink-4)]">
             {account.isError
               ? '账号历史设置读取失败，先不要修改；重试后再看。'
               : accountEnabled
@@ -265,19 +269,19 @@ export function HistoryPage() {
           </p>
 
           {account.isError ? (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" className={styles.fieldError}>
               {account.error instanceof Error ? account.error.message : '账号历史加载失败'}
             </p>
           ) : null}
 
           {actionError ? (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" className={styles.fieldError}>
               {actionError}
             </p>
           ) : null}
 
           {confirmingClear ? (
-            <div role="alert" className="space-y-2 rounded border border-amber-300 p-3 text-sm">
+            <div role="alert" className={`${styles.confirmBox} space-y-2`}>
               <p>
                 会删除全部账号浏览记录（{accountItems.length} 条），不可恢复；本机记录不受影响。
               </p>
@@ -303,7 +307,7 @@ export function HistoryPage() {
         </section>
       ) : null}
 
-      <p className="mt-3 text-xs text-gray-500">
+      <p className={`${styles.mono} ${styles.muted} mt-3`}>
         共 {merged.length} 条（去重后 · 本机 {localEntries.length} · 账号 {accountItems.length}）
       </p>
 
@@ -315,7 +319,7 @@ export function HistoryPage() {
             title="还没有浏览记录"
             description="看过作品之后，这里会按时间倒序列出最近浏览过的作品。"
             action={
-              <Link className="text-sm underline" to="/demos">
+              <Link className={styles.textLink} to="/demos">
                 去作品库看看
               </Link>
             }
@@ -323,48 +327,46 @@ export function HistoryPage() {
         </div>
       ) : (
         <>
-          <ul className="mt-4 list-none space-y-3 p-0">
-            {visible.map((entry) => (
-              <li
-                key={entry.slug}
-                data-slug={entry.slug}
-                data-source={entry.source}
-                className="flex items-center gap-3 rounded-lg border border-gray-200 p-3"
-              >
-                {entry.coverUrl ? (
-                  <img
-                    src={entry.coverUrl}
-                    alt=""
-                    className="h-16 w-24 flex-none rounded object-cover"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div aria-hidden="true" className="h-16 w-24 flex-none rounded bg-gray-100" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <Link
-                    to={'/demos/' + entry.slug}
-                    className="block truncate text-base font-medium text-gray-900 hover:underline"
-                  >
-                    {entry.title || entry.slug}
-                  </Link>
-                  <p className="mt-1 text-xs text-gray-500">
+          {/* 借阅卡：浏览历史像书后的借阅记录，每行一枚盖章日期 + 题名 */}
+          <ArchiveSheet ear="借阅记录" className="mt-4" bodyClassName={styles.loanFlush}>
+            <ul className={styles.rowList}>
+              {visible.map((entry) => (
+                <li
+                  key={entry.slug}
+                  data-slug={entry.slug}
+                  data-source={entry.source}
+                  className={`${styles.row} ${styles.loanRow}`}
+                >
+                  <p className={`${styles.mono} ${styles.muted} ${styles.loanStamp}`}>
                     {entry.source === 'account' ? '账号' : '本机'} ·{' '}
                     {formatViewedAt(entry.viewedAt)}
                   </p>
-                </div>
-                {entry.inLocal ? (
-                  <Button
-                    type="button"
-                    aria-label={'删除本机记录 ' + (entry.title || entry.slug)}
-                    onClick={() => onRemoveLocal(entry.slug)}
-                  >
-                    删除本机
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+                  {entry.coverUrl ? (
+                    <img src={entry.coverUrl} alt="" className={styles.thumbTall} loading="lazy" />
+                  ) : (
+                    <div aria-hidden="true" className={styles.thumbTallEmpty} />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to={'/demos/' + entry.slug}
+                      className={`${styles.rowTitle} block truncate hover:underline`}
+                    >
+                      {entry.title || entry.slug}
+                    </Link>
+                  </div>
+                  {entry.inLocal ? (
+                    <Button
+                      type="button"
+                      aria-label={'删除本机记录 ' + (entry.title || entry.slug)}
+                      onClick={() => onRemoveLocal(entry.slug)}
+                    >
+                      删除本机
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </ArchiveSheet>
 
           <Pagination page={currentPage} pageCount={pageCount} onPageChange={setPage} />
         </>

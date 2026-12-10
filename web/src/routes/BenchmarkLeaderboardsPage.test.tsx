@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
@@ -54,9 +54,37 @@ describe('BenchmarkLeaderboardsPage', () => {
     renderPage();
 
     for (const name of ['SWE-bench Verified', 'GPQA Diamond']) {
-      const card = screen.getByText(name).closest('a');
+      const card = screen.getByText(name).closest('article');
       expect(card, name).not.toBeNull();
       expect(card?.textContent, name).toMatch(/\d+ 个模型/);
     }
+  });
+
+  it('前几名预览进无障碍树：读屏用户也看得到谁领先', () => {
+    renderPage();
+
+    const card = screen.getByText('SWE-bench Verified').closest('article') as HTMLElement;
+    const firstRow = within(card).getAllByText(/Gemini|Claude|GPT/)[0];
+    expect(firstRow).toBeInTheDocument();
+    // 预览行不再 aria-hidden；它的祖先是 article，不是被藏起来的块
+    expect(firstRow.closest('[aria-hidden="true"]')).toBeNull();
+    expect(firstRow.closest('a')).toBeNull();
+  });
+
+  it('榜卡的链接名只是榜名，不把五行预览念成一个链接', () => {
+    renderPage();
+
+    expect(screen.getByRole('link', { name: 'SWE-bench Verified' })).toHaveAttribute(
+      'href',
+      'https://epoch.ai/benchmarks',
+    );
+  });
+
+  it('按能力分组成附页，耳签写组名与张数', () => {
+    renderPage();
+
+    const sheet = screen.getByRole('region', { name: /编码与软件工程/ });
+    expect(sheet).toHaveTextContent(/\d+ 张榜/);
+    expect(within(sheet).getByText('SWE-bench Verified')).toBeInTheDocument();
   });
 });

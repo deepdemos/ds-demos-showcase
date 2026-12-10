@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui';
+import { ArchiveSheet } from '@/components/archive-sheet';
 import { Page } from '@/components/layout/page';
 import {
   getBenchmarkOverview,
@@ -10,6 +11,8 @@ import {
 } from '@/api';
 import { categoryLabel } from '@/content/benchmark-sources';
 import { tierLabel } from '@/content/benchmark-tier';
+import models from './models-benchmarks.module.css';
+import bench from './benchmarks-pages.module.css';
 
 /**
  * 模型 × 基准总览（`/benchmarks/overview`，#571 / #572）。
@@ -75,7 +78,7 @@ function TruncationNotice({ data }: { data: BenchmarkOverview }) {
   }
 
   return (
-    <p role="status" className="mt-6 text-sm text-gray-600">
+    <p role="status" className="m-0 mt-3 text-sm text-[var(--ink-2)]">
       矩阵有行列上限，超出的部分不展示：{parts.join('；')}。
     </p>
   );
@@ -94,33 +97,32 @@ export function BenchmarkOverviewPage() {
   return (
     <Page
       title="基准总览"
-      description={
-        '一行一个模型、一列一张榜：格子是该榜的原始分与榜内名次。' +
-        `只收「${tierLabel.table}」档的榜，` +
-        '缺格是没测过，不是 0 分。跨榜不比较、不归一化。' +
-        '列按能力象限分组、行按覆盖的榜数排序；超出上限时这里会写明只显示前几列 / 行。'
-      }
+      description="一行一个模型、一列一张榜：格子是该榜的原始分与榜内名次。列按能力象限分组、行按覆盖的榜数排序。"
       actions={
-        <Link to="/benchmarks" className="text-sm underline">
+        <Link to="/benchmarks" className={models.textLink}>
           基准目录
         </Link>
       }
     >
-      {query.isPending ? (
-        <div className="mt-6">
+      <ArchiveSheet
+        ear="模型 × 基准"
+        aside={
+          query.data && query.data.columns.length > 0 && query.data.rows.length > 0
+            ? `${query.data.columns.length} 列 × ${query.data.rows.length} 行`
+            : undefined
+        }
+        className="mt-6"
+      >
+        {query.isPending ? (
           <Skeleton lines={6} />
-        </div>
-      ) : query.isError ? (
-        <div className="mt-6">
+        ) : query.isError ? (
           <ErrorState
             title="基准总览加载失败"
             description={query.error instanceof Error ? query.error.message : '请稍后重试'}
             onRetry={() => void query.refetch()}
             retrying={query.isFetching}
           />
-        </div>
-      ) : query.data.columns.length === 0 || query.data.rows.length === 0 ? (
-        <div className="mt-6">
+        ) : query.data.columns.length === 0 || query.data.rows.length === 0 ? (
           <EmptyState
             title="还没有能放进矩阵的分数"
             description={
@@ -128,96 +130,96 @@ export function BenchmarkOverviewPage() {
               '其余榜在基准目录里，按档位标明。'
             }
           />
-        </div>
-      ) : (
-        <>
-          <TruncationNotice data={query.data} />
-          {/* 窄屏横向滚动；限高让表头与首列的 sticky 真的有东西可吸。 */}
-          <div className="mt-6 max-h-[70vh] overflow-auto">
-            <table className="w-full min-w-[48rem] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
-                  {/* 首列与表头吸顶：四角单元格压在所有滚动内容之上。 */}
-                  <th
-                    scope="col"
-                    rowSpan={2}
-                    className="sticky top-0 left-0 z-30 bg-white py-2 pr-4 text-left font-medium"
-                  >
-                    模型
-                  </th>
-                  {groupColumns(query.data.columns).map((group) => (
+        ) : (
+          <>
+            {/* 口径写在纸上，不藏在页头说明里：读矩阵的人先看到怎么读 */}
+            <ul className={bench.readingRules}>
+              <li>{`只收「${tierLabel.table}」档的榜：${tierLabel.cite} / ${tierLabel.link} 档没有分数可展示。`}</li>
+              <li>缺格是没测过，不是 0 分——不补零。</li>
+              <li>跨榜不比较、不归一化：不同量纲的分数没有可比性。</li>
+            </ul>
+            <TruncationNotice data={query.data} />
+            {/* 窄屏横向滚动；限高让表头与首列的 sticky 真的有东西可吸。 */}
+            <div className="mt-3 max-h-[70vh] overflow-auto">
+              <table className={models.table + ' min-w-[48rem]'}>
+                <thead>
+                  <tr>
+                    {/* 首列与表头吸顶：四角单元格压在所有滚动内容之上。 */}
                     <th
-                      key={group.category}
-                      scope="colgroup"
-                      colSpan={group.columns.length}
-                      className="py-2 pr-4 font-medium"
-                    >
-                      {group.label}
-                    </th>
-                  ))}
-                </tr>
-                <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
-                  {query.data.columns.map((column) => (
-                    <th
-                      key={column.benchmarkSlug}
                       scope="col"
-                      className="sticky top-0 z-20 bg-white py-2 pr-4 font-medium"
+                      rowSpan={2}
+                      className={
+                        bench.matrixModel + ' ' + models.matrixCorner + ' sticky top-0 left-0 z-30'
+                      }
                     >
-                      <Link
-                        to={'/benchmarks/' + column.benchmarkSlug}
-                        className="text-gray-900 underline-offset-2 hover:underline"
-                      >
-                        {column.name}
-                      </Link>
-                      <span className="mt-0.5 block font-normal text-gray-500">
-                        {column.unit ? column.unit + ' · ' : ''}
-                        {column.version}
-                      </span>
+                      模型
                     </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {query.data.rows.map((row) => {
-                  const cells = rowCells(row);
-                  return (
-                    <tr key={row.modelSlug} className="border-b border-gray-100">
+                    {groupColumns(query.data.columns).map((group) => (
                       <th
-                        scope="row"
-                        className="sticky left-0 z-10 bg-white py-2 pr-4 text-left font-normal"
+                        key={group.category}
+                        scope="colgroup"
+                        colSpan={group.columns.length}
+                        className={bench.matrixGroup}
                       >
-                        <Link
-                          to={'/models/' + row.modelSlug}
-                          className="text-gray-900 underline-offset-2 hover:underline"
-                        >
-                          {row.modelName}
-                        </Link>
+                        {group.label}
                       </th>
-                      {query.data.columns.map((column) => {
-                        const cell = cells.get(column.benchmarkSlug);
-                        return (
-                          <td key={column.benchmarkSlug} className="py-2 pr-4 text-gray-600">
-                            {cell ? (
-                              <>
-                                {formatScore(cell.rawScore)}
-                                {cell.rank === null ? null : (
-                                  <span className="ml-1 text-xs text-gray-500">#{cell.rank}</span>
-                                )}
-                              </>
-                            ) : (
-                              <span className="text-gray-400">—</span>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+                    ))}
+                  </tr>
+                  <tr>
+                    {query.data.columns.map((column) => (
+                      <th key={column.benchmarkSlug} scope="col" className="sticky top-0 z-20">
+                        <Link
+                          to={'/benchmarks/' + column.benchmarkSlug}
+                          className={bench.matrixHeadLink}
+                        >
+                          {column.name}
+                        </Link>
+                        <span className={bench.matrixColMeta + ' mt-0.5'}>
+                          {column.unit ? column.unit + ' · ' : ''}
+                          {column.version}
+                        </span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {query.data.rows.map((row) => {
+                    const cells = rowCells(row);
+                    return (
+                      <tr key={row.modelSlug}>
+                        <th scope="row" className={bench.matrixModel + ' sticky left-0 z-10'}>
+                          <Link to={'/models/' + row.modelSlug} className={models.cellLink}>
+                            {row.modelName}
+                          </Link>
+                        </th>
+                        {query.data.columns.map((column) => {
+                          const cell = cells.get(column.benchmarkSlug);
+                          return (
+                            <td key={column.benchmarkSlug} className={bench.matrixCell}>
+                              {cell ? (
+                                <>
+                                  <span className={models.cellNum}>
+                                    {formatScore(cell.rawScore)}
+                                  </span>
+                                  {cell.rank == null ? null : (
+                                    <span className={bench.matrixRank + ' ml-1'}>#{cell.rank}</span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className={models.cellDash}>—</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </ArchiveSheet>
     </Page>
   );
 }
