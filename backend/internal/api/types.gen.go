@@ -10,7 +10,8 @@ import (
 )
 
 const (
-	SessionCookieScopes = "sessionCookie.Scopes"
+	DemoRuntimeBearerScopes = "demoRuntimeBearer.Scopes"
+	SessionCookieScopes     = "sessionCookie.Scopes"
 )
 
 // Defines values for AccountStatus.
@@ -39,6 +40,12 @@ const (
 const (
 	AppealReviewResultStatusApproved AppealReviewResultStatus = "approved"
 	AppealReviewResultStatusRejected AppealReviewResultStatus = "rejected"
+)
+
+// Defines values for AuditLogItemActorType.
+const (
+	AuditLogItemActorTypeSystem AuditLogItemActorType = "system"
+	AuditLogItemActorTypeUser   AuditLogItemActorType = "user"
 )
 
 // Defines values for BenchmarkDetailDisplayTier.
@@ -187,18 +194,23 @@ const (
 // Defines values for ErrorCode.
 const (
 	AppealPending        ErrorCode = "appeal_pending"
+	CapabilityNotGranted ErrorCode = "capability_not_granted"
+	ConfirmRequired      ErrorCode = "confirm_required"
 	Conflict             ErrorCode = "conflict"
 	DerivativePurged     ErrorCode = "derivative_purged"
 	EmailNotVerified     ErrorCode = "email_not_verified"
 	Forbidden            ErrorCode = "forbidden"
 	InvalidParam         ErrorCode = "invalid_param"
+	MissingToken         ErrorCode = "missing_token"
 	NotFound             ErrorCode = "not_found"
 	PayloadTooLarge      ErrorCode = "payload_too_large"
+	QuotaExceeded        ErrorCode = "quota_exceeded"
 	RateLimited          ErrorCode = "rate_limited"
 	RestoreWindowClosed  ErrorCode = "restore_window_closed"
 	Unauthorized         ErrorCode = "unauthorized"
 	Unavailable          ErrorCode = "unavailable"
 	VerificationRequired ErrorCode = "verification_required"
+	WrongAudience        ErrorCode = "wrong_audience"
 )
 
 // Defines values for HealthzStatus.
@@ -326,6 +338,11 @@ const (
 	ProposalWithdrawnStatusWithdrawn ProposalWithdrawnStatus = "withdrawn"
 )
 
+// Defines values for PublicSiteStatsRecentDays.
+const (
+	N7 PublicSiteStatsRecentDays = 7
+)
+
 // Defines values for PublishRequestLang.
 const (
 	PublishRequestLangEn PublishRequestLang = "en"
@@ -399,12 +416,34 @@ const (
 	ReviewResultModerationStateRejected ReviewResultModerationState = "rejected"
 )
 
+// Defines values for SetAdminUserRoleRequestConfirm.
+const (
+	SetAdminUserRoleRequestConfirmTrue SetAdminUserRoleRequestConfirm = true
+)
+
+// Defines values for SetAdminUserStatusRequestConfirm.
+const (
+	SetAdminUserStatusRequestConfirmTrue SetAdminUserStatusRequestConfirm = true
+)
+
+// Defines values for SetAdminUserStatusRequestStatus.
+const (
+	AdminUserBan     SetAdminUserStatusRequestStatus = "banned"
+	AdminUserRestore SetAdminUserStatusRequestStatus = "active"
+	AdminUserSuspend SetAdminUserStatusRequestStatus = "suspended"
+)
+
 // Defines values for SiteSettingValueType.
 const (
 	Boolean SiteSettingValueType = "boolean"
 	Json    SiteSettingValueType = "json"
 	Number  SiteSettingValueType = "number"
 	String  SiteSettingValueType = "string"
+)
+
+// Defines values for SiteVisitOnlineSourcesWindowSeconds.
+const (
+	N120 SiteVisitOnlineSourcesWindowSeconds = 120
 )
 
 // Defines values for SubmissionResultModerationState.
@@ -432,12 +471,12 @@ const (
 
 // Defines values for ListAdminProposalsParamsSource.
 const (
-	Admin    ListAdminProposalsParamsSource = "admin"
-	Ai       ListAdminProposalsParamsSource = "ai"
-	External ListAdminProposalsParamsSource = "external"
-	Imported ListAdminProposalsParamsSource = "imported"
-	Inferred ListAdminProposalsParamsSource = "inferred"
-	User     ListAdminProposalsParamsSource = "user"
+	ListAdminProposalsParamsSourceAdmin    ListAdminProposalsParamsSource = "admin"
+	ListAdminProposalsParamsSourceAi       ListAdminProposalsParamsSource = "ai"
+	ListAdminProposalsParamsSourceExternal ListAdminProposalsParamsSource = "external"
+	ListAdminProposalsParamsSourceImported ListAdminProposalsParamsSource = "imported"
+	ListAdminProposalsParamsSourceInferred ListAdminProposalsParamsSource = "inferred"
+	ListAdminProposalsParamsSourceUser     ListAdminProposalsParamsSource = "user"
 )
 
 // Defines values for ListDemoReviewQueueParamsState.
@@ -541,6 +580,64 @@ type AdminAppealList struct {
 	Total    int           `json:"total"`
 }
 
+// AdminClassification defines model for AdminClassification.
+type AdminClassification struct {
+	// Aliases 别名；只有 `subject` 会有
+	Aliases []string `json:"aliases"`
+
+	// ChildCount 以它为父项、且仍是 `active` 的子项数。已退役的子项不计入——它们不需要改挂，
+	// 也不该把父项永久锁死；而 `active` 子项只要还剩一个，合并与退役都会被拒绝。
+	ChildCount int `json:"childCount"`
+
+	// DemoCount 引用这一项的作品数，统计**全部** `demo_classifications` 行（含未发布、
+	// 已下架）。与公开目录那个只数已发布作品的 `demoCount` 不是同一个口径。
+	DemoCount int `json:"demoCount"`
+
+	// Description 说明，可为空串
+	Description string `json:"description"`
+
+	// Dimension 分类维度之一：`genre` / `technique` / `subject`
+	Dimension string `json:"dimension"`
+
+	// Id 库内主键；管理动作按它寻址，但公开链接用 `slug`
+	Id int64 `json:"id"`
+
+	// Label 展示名
+	Label string `json:"label"`
+
+	// MergedIntoId 合并归宿 id；非空表示这一项已被合并且状态是 `deprecated`
+	MergedIntoId *int64 `json:"mergedIntoId"`
+
+	// ParentId 父项 id，只有 `genre` 可能有；其余维度永远是 null
+	ParentId *int64 `json:"parentId"`
+
+	// Slug 稳定标识；改名不改变它
+	Slug string `json:"slug"`
+
+	// Sort 同维度内的排序值
+	Sort int `json:"sort"`
+
+	// Status 分类项状态：`active` / `deprecated`；合并后的源项也是 `deprecated`
+	Status string `json:"status"`
+}
+
+// AdminClassificationList defines model for AdminClassificationList.
+type AdminClassificationList struct {
+	Items []AdminClassification `json:"items"`
+}
+
+// AdminClassificationMerge defines model for AdminClassificationMerge.
+type AdminClassificationMerge struct {
+	// TargetId 归宿分类项 id；必须与源同维度、`active` 且没有归宿
+	TargetId int64 `json:"targetId"`
+}
+
+// AdminClassificationUpdate defines model for AdminClassificationUpdate.
+type AdminClassificationUpdate struct {
+	// Label 新的展示名；去掉首尾空白后不能为空
+	Label string `json:"label"`
+}
+
 // AdminFeaturedItem defines model for AdminFeaturedItem.
 type AdminFeaturedItem struct {
 	Channel string `json:"channel"`
@@ -603,6 +700,34 @@ type AdminSettingsList struct {
 	Items []SiteSettingItem `json:"items"`
 }
 
+// AdminUser defines model for AdminUser.
+type AdminUser struct {
+	DisplayName string `json:"displayName"`
+
+	// Id 账号 ID（accounts.id）
+	Id int64 `json:"id"`
+
+	// PreviousStatus 解除本次限制应恢复到的状态，见标准对象 §ST-1。
+	PreviousStatus *string `json:"previousStatus"`
+	Role           string  `json:"role"`
+
+	// Status 账号状态取值域，见标准对象 §ST-1
+	Status AccountStatus `json:"status"`
+
+	// StatusReason 最近一条账号状态变更的审计理由，无审计时为空。
+	StatusReason *string   `json:"statusReason"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+	Username     string    `json:"username"`
+}
+
+// AdminUserList defines model for AdminUserList.
+type AdminUserList struct {
+	Items    []AdminUser `json:"items"`
+	Page     int         `json:"page"`
+	PageSize int         `json:"pageSize"`
+	Total    int64       `json:"total"`
+}
+
 // AppealDecision defines model for AppealDecision.
 type AppealDecision struct {
 	Decision AppealDecisionDecision `json:"decision"`
@@ -623,6 +748,70 @@ type AppealReviewResult struct {
 
 // AppealReviewResultStatus defines model for AppealReviewResult.Status.
 type AppealReviewResultStatus string
+
+// AuditActionOption defines model for AuditActionOption.
+type AuditActionOption struct {
+	// Description 中文说明；历史审计行即使动作已停用也保留可读文案
+	Description string `json:"description"`
+
+	// IsActive 已停用的动作仍会返回（历史行需要），但前端筛选下拉不应提供
+	IsActive bool   `json:"isActive"`
+	Key      string `json:"key"`
+}
+
+// AuditEntityTypeOption defines model for AuditEntityTypeOption.
+type AuditEntityTypeOption struct {
+	Description string `json:"description"`
+	IsActive    bool   `json:"isActive"`
+	Key         string `json:"key"`
+
+	// RouteTemplate 后台深链模板，含 `{id}`；null 表示该类型还没有可跳转的管理页
+	RouteTemplate *string `json:"routeTemplate"`
+}
+
+// AuditLogItem defines model for AuditLogItem.
+type AuditLogItem struct {
+	// Action 目录表 audit_actions.key
+	Action string `json:"action"`
+
+	// ActorId 操作者 accounts.id；system 或账号已删除时为 null
+	ActorId *int64 `json:"actorId"`
+
+	// ActorName 操作者显示名（display_name 回退 username）；系统行或账号已删除为空串
+	ActorName string `json:"actorName"`
+
+	// ActorRole 操作发生时的角色快照（user / moderator / admin / system）
+	ActorRole string                `json:"actorRole"`
+	ActorType AuditLogItemActorType `json:"actorType"`
+
+	// After 改后关键字段快照（JSON），可能为 null
+	After   *map[string]interface{} `json:"after"`
+	BatchId *openapi_types.UUID     `json:"batchId"`
+
+	// Before 改前关键字段快照（JSON），可能为 null
+	Before    *map[string]interface{} `json:"before"`
+	CreatedAt time.Time               `json:"createdAt"`
+	EntityId  int64                   `json:"entityId"`
+
+	// EntityType 目录表 audit_entity_types.key
+	EntityType string  `json:"entityType"`
+	Id         int64   `json:"id"`
+	Reason     string  `json:"reason"`
+	RequestId  *string `json:"requestId"`
+}
+
+// AuditLogItemActorType defines model for AuditLogItem.ActorType.
+type AuditLogItemActorType string
+
+// AuditLogList defines model for AuditLogList.
+type AuditLogList struct {
+	Actions     []AuditActionOption     `json:"actions"`
+	EntityTypes []AuditEntityTypeOption `json:"entityTypes"`
+	Items       []AuditLogItem          `json:"items"`
+	Page        int                     `json:"page"`
+	PageSize    int                     `json:"pageSize"`
+	Total       int                     `json:"total"`
+}
 
 // BenchmarkDetail defines model for BenchmarkDetail.
 type BenchmarkDetail struct {
@@ -967,11 +1156,17 @@ type Collection struct {
 	Id          int       `json:"id"`
 
 	// IsDefault 默认夹每人一个、永远私有、不可改名/删除/转公开
-	IsDefault  bool                 `json:"isDefault"`
-	ItemCount  int                  `json:"itemCount"`
-	Name       string               `json:"name"`
-	UpdatedAt  time.Time            `json:"updatedAt"`
-	Visibility CollectionVisibility `json:"visibility"`
+	IsDefault bool   `json:"isDefault"`
+	ItemCount int    `json:"itemCount"`
+	Name      string `json:"name"`
+
+	// PreviewCovers 夹里最前面几件作品的封面（按加入时间倒序，最多 3 张），给收藏夹卡片的
+	// 「一夹多页」用。只收**有封面且仍可访问**的作品；空夹为空数组。
+	//
+	// 可选字段：老服务端不返回它时，界面按 `itemCount` 画占位页，不要按夹名生成假封面。
+	PreviewCovers *[]string            `json:"previewCovers,omitempty"`
+	UpdatedAt     time.Time            `json:"updatedAt"`
+	Visibility    CollectionVisibility `json:"visibility"`
 }
 
 // CollectionVisibility defines model for Collection.Visibility.
@@ -1168,6 +1363,16 @@ type DemoDetail struct {
 	// Description 墓碑态为 null
 	Description *string `json:"description"`
 
+	// DescriptionExcerpt 简介的开头，最多 120 个字（按字符截，不会截出半个字），**不加省略号**——
+	// 省略号由界面按「有没有被截断」自己补。没写简介与墓碑态为 null。
+	//
+	// 列表带着它，是为了让「简介命中」的搜索结果能露出命中的上下文，不必逐卡再发请求。
+	// 只有列表型的卡片端点填它：`DemoDetail` 继承了这个字段但不填，恒为 null，
+	// 详情页读的是完整的 `description`。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示简介。
+	DescriptionExcerpt *string `json:"descriptionExcerpt"`
+
 	// DownloadCount 下载数。一次成功写出的下载 +1；被 404 挡下或传输中断不计。
 	DownloadCount int64 `json:"downloadCount"`
 
@@ -1233,6 +1438,14 @@ type DemoDetail struct {
 	// 生命周期说的是**这条作品对外是哪种档位**。一件 `published` 的作品在
 	// 复审期间审核态是 `pending`，而对外内容仍在服务——那是版本分离的设计。
 	ModerationState DemoDetailModerationState `json:"moderationState"`
+
+	// No 档案编号，取 `demos.id`：投稿那一刻定下，之后改题名、改 slug 都不变，
+	// 耳签上的 `NO.033` 写的就是它。**只用于展示，不是访问入口**——入口仍是 `slug`。
+	// `DemoDetail` 同样带它（墓碑态也给：编号是身份，不是内容），详情页的耳签与编号水印读的是这一列。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示编号，不要拿列表下标顶替
+	// （下标会随筛选与翻页跳号，比没有编号更糟）。
+	No *int64 `json:"no,omitempty"`
 
 	// PublishedAt 第一次对外发布的时间，取该作品全部对外可见渠道里最早的一次
 	// `demo_channels.published_at`。
@@ -1357,8 +1570,29 @@ type DemoRevision struct {
 // DemoRevisionSource defines model for DemoRevision.Source.
 type DemoRevisionSource string
 
+// DemoRuntimeIdentity defines model for DemoRuntimeIdentity.
+type DemoRuntimeIdentity struct {
+	AvatarUrl   *string `json:"avatarUrl"`
+	DisplayName string  `json:"displayName"`
+	Sub         string  `json:"sub"`
+	Username    string  `json:"username"`
+}
+
+// DemoRuntimeToken defines model for DemoRuntimeToken.
+type DemoRuntimeToken struct {
+	// ExpiresAt 令牌到期时间（Unix 秒）
+	ExpiresAt *int64  `json:"expiresAt"`
+	Token     *string `json:"token"`
+}
+
 // DemoSummary defines model for DemoSummary.
 type DemoSummary struct {
+	// Author 作品作者，口径同 `DemoDetail.author`：作者注销后 `username` 与 `displayName`
+	// 都是空串，界面回退显示「匿名作者」。
+	//
+	// 可选字段：老服务端不返回它时，卡片信息行不显示作者。
+	Author *DemoAuthor `json:"author,omitempty"`
+
 	// Classifications 这件作品的分类，按维度排好序（genre → technique → subject）。
 	// 空数组表示没打分类，不表示加载失败。
 	//
@@ -1367,6 +1601,21 @@ type DemoSummary struct {
 	Classifications []ClassificationRef `json:"classifications"`
 	CoverUrl        *string             `json:"coverUrl"`
 	CreatedAt       time.Time           `json:"createdAt"`
+
+	// DemoType 作品类型，口径同 `DemoDetail.demoType`（访客看对外版本；墓碑态为空串）。
+	//
+	// 可选字段：老服务端不返回它时为 undefined，界面按「未知类型」处理，不要按封面猜。
+	DemoType *string `json:"demoType,omitempty"`
+
+	// DescriptionExcerpt 简介的开头，最多 120 个字（按字符截，不会截出半个字），**不加省略号**——
+	// 省略号由界面按「有没有被截断」自己补。没写简介与墓碑态为 null。
+	//
+	// 列表带着它，是为了让「简介命中」的搜索结果能露出命中的上下文，不必逐卡再发请求。
+	// 只有列表型的卡片端点填它：`DemoDetail` 继承了这个字段但不填，恒为 null，
+	// 详情页读的是完整的 `description`。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示简介。
+	DescriptionExcerpt *string `json:"descriptionExcerpt"`
 
 	// LifecycleState 作品生命周期状态。与标准对象 §ST-2 的可见性档位对应：
 	// `draft` / `pending` / `rejected` 对外不可见；`published` 正常可见；
@@ -1379,10 +1628,29 @@ type DemoSummary struct {
 	// 没有搜索词时恒为 `title`。只匹配简介或分类时，列表上显示的标题里
 	// 看不到关键词，界面必须标出来——否则用户会以为「搜出来的东西不相关」。
 	MatchedIn DemoSummaryMatchedIn `json:"matchedIn"`
-	Slug      string               `json:"slug"`
+
+	// No 档案编号，取 `demos.id`：投稿那一刻定下，之后改题名、改 slug 都不变，
+	// 耳签上的 `NO.033` 写的就是它。**只用于展示，不是访问入口**——入口仍是 `slug`。
+	// `DemoDetail` 同样带它（墓碑态也给：编号是身份，不是内容），详情页的耳签与编号水印读的是这一列。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示编号，不要拿列表下标顶替
+	// （下标会随筛选与翻页跳号，比没有编号更糟）。
+	No *int64 `json:"no,omitempty"`
+
+	// Rating 评分汇总（`average` / `count`），口径同 `DemoDetail.rating`。列表里不带 `mine`：
+	// 「我打了几分」只在详情里回显，列表不为每张卡多查一次当前用户的票。
+	//
+	// 可选字段：老服务端不返回它时，卡片不显示评分。
+	Rating *DemoRating `json:"rating,omitempty"`
+	Slug   string      `json:"slug"`
 
 	// Title 墓碑态为 null
 	Title *string `json:"title"`
+
+	// ViewCount 浏览数，去重口径同 `DemoDetail.viewCount`。
+	//
+	// 可选字段：老服务端不返回它时，界面不显示。
+	ViewCount *int64 `json:"viewCount,omitempty"`
 }
 
 // DemoSummaryMatchedIn 这条结果是因为**标题**、**简介**还是**分类文本**命中搜索词。
@@ -2174,6 +2442,15 @@ type PasswordResetRequest struct {
 	NewPassword string              `json:"newPassword"`
 }
 
+// ProfileCollectionList 作者页的公开收藏夹。`items` 只含非默认、`visibility = public` 的夹；
+// 复用 `Collection`，其中 `isDefault` 在这个端点恒为 false。
+type ProfileCollectionList struct {
+	Items    []Collection `json:"items"`
+	Page     int          `json:"page"`
+	PageSize int          `json:"pageSize"`
+	Total    int          `json:"total"`
+}
+
 // ProfileDemo defines model for ProfileDemo.
 type ProfileDemo struct {
 	CoverUrl  *string   `json:"coverUrl"`
@@ -2284,11 +2561,16 @@ type ProposalSourceDemo struct {
 
 // ProposalSubmission defines model for ProposalSubmission.
 type ProposalSubmission struct {
-	// Kind 提案 kind；当前白名单只有 `new_benchmark`
+	// Kind 提案 kind；当前白名单是 `new_benchmark` 与 `new_classification`
 	Kind string `json:"kind"`
 
 	// Payload 按 kind 的形状（与 `ck_proposals_payload` 同源的必填子集，应用层再收窄）。
 	// `new_benchmark` 要求 `name`；`homepage_url` / `publisher` / `description` / `category` 可选。
+	// `new_classification` 要求 `dimension` 与 `slug`，`label` 可选（缺省用 slug）。
+	// `slug` 是去重键 `dimension:slug` 的后半段，且大小写归一：折成小写后不能含
+	// 冒号、空白或控制字符（中文 slug 原样保留）；违者回 400。
+	// `dimension` 必须真实存在且是 `open` 维度；`fixed` 维度回 422，管理员先建值。
+	// 通过后只生成提案，不写 `classifications` 表。
 	Payload map[string]interface{} `json:"payload"`
 }
 
@@ -2371,6 +2653,59 @@ type PublicProfile struct {
 	// Username 用户名（不可变，公开地址用）
 	Username string `json:"username"`
 }
+
+// PublicSiteClassificationCounts defines model for PublicSiteClassificationCounts.
+type PublicSiteClassificationCounts struct {
+	// Genre 形态维度的 active 分类数
+	Genre int64 `json:"genre"`
+
+	// Subject 题材维度的 active 分类数
+	Subject int64 `json:"subject"`
+
+	// Technique 技术维度的 active 分类数
+	Technique int64 `json:"technique"`
+}
+
+// PublicSiteDemoType defines model for PublicSiteDemoType.
+type PublicSiteDemoType struct {
+	// Code 作品类型的稳定代码（如 `web` / `zip` / `url`）
+	Code string `json:"code"`
+
+	// Count 该类型下的公开作品数
+	Count int64 `json:"count"`
+
+	// Name 类型的中文名
+	Name string `json:"name"`
+}
+
+// PublicSiteStats defines model for PublicSiteStats.
+type PublicSiteStats struct {
+	// AuthorTotal 有公开作品的账号数（去重）；访客作品不计
+	AuthorTotal int64 `json:"authorTotal"`
+
+	// ClassificationTotal active 分类项总数，等于三个维度之和
+	ClassificationTotal        int64                          `json:"classificationTotal"`
+	ClassificationsByDimension PublicSiteClassificationCounts `json:"classificationsByDimension"`
+
+	// CommunityContentTotal 社区内容数。当前没有可信来源，**固定返回 `null`**；不得用评论数、账号数
+	// 或作品数顶替。前端显示「—（暂无来源）」。
+	CommunityContentTotal *int64 `json:"communityContentTotal"`
+
+	// DemoTotal 公开作品总数（与作品库同一份公开性定义）
+	DemoTotal int64 `json:"demoTotal"`
+
+	// DemosByType 按作品类型分布；所有 active 类型都会出现，没有公开作品的类型计 0；仍有公开作品的非 active 类型也会保留
+	DemosByType []PublicSiteDemoType `json:"demosByType"`
+
+	// RecentDays 近期新增的窗口天数；当前固定 7
+	RecentDays PublicSiteStatsRecentDays `json:"recentDays"`
+
+	// RecentDemoTotal 近 `recentDays` 天内登记的公开作品数
+	RecentDemoTotal int64 `json:"recentDemoTotal"`
+}
+
+// PublicSiteStatsRecentDays 近期新增的窗口天数；当前固定 7
+type PublicSiteStatsRecentDays int
 
 // PublishRequest defines model for PublishRequest.
 type PublishRequest struct {
@@ -2554,6 +2889,39 @@ type RevisionList struct {
 	Items []DemoRevision `json:"items"`
 }
 
+// SetAdminUserRoleRequest defines model for SetAdminUserRoleRequest.
+type SetAdminUserRoleRequest struct {
+	// Confirm 必须明确传 true。
+	Confirm SetAdminUserRoleRequestConfirm `json:"confirm"`
+
+	// Reason 去掉首尾空白后仍须非空。
+	Reason string `json:"reason"`
+
+	// Role roles 中登记的角色键。
+	Role string `json:"role"`
+}
+
+// SetAdminUserRoleRequestConfirm 必须明确传 true。
+type SetAdminUserRoleRequestConfirm bool
+
+// SetAdminUserStatusRequest defines model for SetAdminUserStatusRequest.
+type SetAdminUserStatusRequest struct {
+	// Confirm 必须明确传 true。
+	Confirm SetAdminUserStatusRequestConfirm `json:"confirm"`
+
+	// Reason 去掉首尾空白后仍须非空。
+	Reason string `json:"reason"`
+
+	// Status active 表示解除一层限制，其他值表示施加或改判限制。
+	Status SetAdminUserStatusRequestStatus `json:"status"`
+}
+
+// SetAdminUserStatusRequestConfirm 必须明确传 true。
+type SetAdminUserStatusRequestConfirm bool
+
+// SetAdminUserStatusRequestStatus active 表示解除一层限制，其他值表示施加或改判限制。
+type SetAdminUserStatusRequestStatus string
+
 // SiteSettingItem defines model for SiteSettingItem.
 type SiteSettingItem struct {
 	// DefaultValue 注册表默认值
@@ -2583,6 +2951,42 @@ type SiteSettingItem struct {
 
 // SiteSettingValueType 参数值类型，与 `setting_keys.value_type` 一致
 type SiteSettingValueType string
+
+// SiteVisitDay defines model for SiteVisitDay.
+type SiteVisitDay struct {
+	// Count 该日的 PV
+	Count int64 `json:"count"`
+
+	// Day 自然日（数据库会话时区，部署默认 UTC），格式 `YYYY-MM-DD`
+	Day string `json:"day"`
+}
+
+// SiteVisitOnlineSources defines model for SiteVisitOnlineSources.
+type SiteVisitOnlineSources struct {
+	// Count 最近 `windowSeconds` 秒内有作品浏览记录的不同来源数
+	Count int64 `json:"count"`
+
+	// Note 口径说明；前端不得把它当成「全站在线人数」
+	Note string `json:"note"`
+
+	// WindowSeconds 统计窗口；当前固定 120 秒
+	WindowSeconds SiteVisitOnlineSourcesWindowSeconds `json:"windowSeconds"`
+}
+
+// SiteVisitOnlineSourcesWindowSeconds 统计窗口；当前固定 120 秒
+type SiteVisitOnlineSourcesWindowSeconds int
+
+// SiteVisitStats defines model for SiteVisitStats.
+type SiteVisitStats struct {
+	// Last7Days 近 7 天，按日期升序，缺失日期补 0
+	Last7Days     []SiteVisitDay         `json:"last7Days"`
+	OnlineSources SiteVisitOnlineSources `json:"onlineSources"`
+	Today         SiteVisitDay           `json:"today"`
+
+	// Total 累计 PV（不是 UV、不是人数）
+	Total     int64        `json:"total"`
+	Yesterday SiteVisitDay `json:"yesterday"`
+}
 
 // SubmissionResult defines model for SubmissionResult.
 type SubmissionResult struct {
@@ -2672,6 +3076,26 @@ type ListAdminAppealsParams struct {
 // ListAdminAppealsParamsStatus defines parameters for ListAdminAppeals.
 type ListAdminAppealsParamsStatus string
 
+// ListAdminAuditParams defines parameters for ListAdminAudit.
+type ListAdminAuditParams struct {
+	EntityType *string             `form:"entityType,omitempty" json:"entityType,omitempty"`
+	EntityId   *int64              `form:"entityId,omitempty" json:"entityId,omitempty"`
+	Action     *string             `form:"action,omitempty" json:"action,omitempty"`
+	ActorId    *int64              `form:"actorId,omitempty" json:"actorId,omitempty"`
+	BatchId    *openapi_types.UUID `form:"batchId,omitempty" json:"batchId,omitempty"`
+
+	// From 创建时间下界（含）
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To 创建时间上界（含）
+	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
+
+	// Reason reason 关键词（不区分大小写的包含匹配）
+	Reason   *string `form:"reason,omitempty" json:"reason,omitempty"`
+	Page     *int    `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int    `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
+
 // GetAdminInboxParams defines parameters for GetAdminInbox.
 type GetAdminInboxParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
@@ -2735,6 +3159,15 @@ type ListDemoReviewQueueParamsState string
 
 // ReviewEntityParamsKind defines parameters for ReviewEntity.
 type ReviewEntityParamsKind string
+
+// ListAdminUsersParams defines parameters for ListAdminUsers.
+type ListAdminUsersParams struct {
+	Page     *int `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Q 用户名或显示名的子串，忽略大小写和首尾空白。
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
 
 // ListDemosParams defines parameters for ListDemos.
 type ListDemosParams struct {
@@ -3093,6 +3526,12 @@ type ListRecommendationsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListUserCollectionsParams defines parameters for ListUserCollections.
+type ListUserCollectionsParams struct {
+	Page     *int `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
+
 // ListUserDemosParams defines parameters for ListUserDemos.
 type ListUserDemosParams struct {
 	Page     *int `form:"page,omitempty" json:"page,omitempty"`
@@ -3104,6 +3543,12 @@ type ReviewAdminAppealJSONRequestBody = AppealDecision
 
 // ImportBenchmarksJSONRequestBody defines body for ImportBenchmarks for application/json ContentType.
 type ImportBenchmarksJSONRequestBody = BenchmarkImportRequest
+
+// UpdateAdminClassificationJSONRequestBody defines body for UpdateAdminClassification for application/json ContentType.
+type UpdateAdminClassificationJSONRequestBody = AdminClassificationUpdate
+
+// MergeAdminClassificationJSONRequestBody defines body for MergeAdminClassification for application/json ContentType.
+type MergeAdminClassificationJSONRequestBody = AdminClassificationMerge
 
 // AddDemoChannelJSONRequestBody defines body for AddDemoChannel for application/json ContentType.
 type AddDemoChannelJSONRequestBody = DemoChannelRequest
@@ -3149,6 +3594,12 @@ type ReviewEntityJSONRequestBody = ReviewDecision
 
 // UpdateAdminSettingsJSONRequestBody defines body for UpdateAdminSettings for application/json ContentType.
 type UpdateAdminSettingsJSONRequestBody = UpdateAdminSettingsRequest
+
+// SetAdminUserRoleJSONRequestBody defines body for SetAdminUserRole for application/json ContentType.
+type SetAdminUserRoleJSONRequestBody = SetAdminUserRoleRequest
+
+// SetAdminUserStatusJSONRequestBody defines body for SetAdminUserStatus for application/json ContentType.
+type SetAdminUserStatusJSONRequestBody = SetAdminUserStatusRequest
 
 // PostAuthEmailCodeJSONRequestBody defines body for PostAuthEmailCode for application/json ContentType.
 type PostAuthEmailCodeJSONRequestBody = EmailCodeRequest

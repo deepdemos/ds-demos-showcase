@@ -24,15 +24,14 @@ const (
 
 // ListAdminAppeals 对应 GET /api/v1/admin/appeals。
 func (h *Handler) ListAdminAppeals(w http.ResponseWriter, r *http.Request, params api.ListAdminAppealsParams) {
-	if h.queries == nil || h.identity == nil {
+	if h.queries == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	if _, err := h.reviewer(ctx, r); err != nil {
-		h.writeReviewError(w, err)
+	if _, ok := h.requireActorPermission(ctx, w, r, demo.PermReview, "没有审核权限"); !ok {
 		return
 	}
 
@@ -99,18 +98,18 @@ func (h *Handler) ListAdminAppeals(w http.ResponseWriter, r *http.Request, param
 
 // ReviewAdminAppeal 对应 POST /api/v1/admin/appeals/{id}/review。
 func (h *Handler) ReviewAdminAppeal(w http.ResponseWriter, r *http.Request, id int) {
-	if h.queries == nil || h.identity == nil {
+	if h.queries == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	actor, err := h.reviewer(ctx, r)
-	if err != nil {
-		h.writeReviewError(w, err)
+	authActor, ok := h.requireActorPermission(ctx, w, r, demo.PermReview, "没有审核权限")
+	if !ok {
 		return
 	}
+	actor := demoActorOf(authActor)
 
 	var body api.AppealDecision
 	if err := decodeJSON(w, r, &body); err != nil {

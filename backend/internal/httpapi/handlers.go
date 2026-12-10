@@ -44,8 +44,11 @@ const (
 	maxSearchLen = 100
 	// maxFilterValues 与契约里筛选参数的 maxItems 保持一致。
 	maxFilterValues = 50
-	defaultPageSize = 50
-	maxPageSize     = 200
+	// descriptionExcerptMax 与契约里 DemoSummary.descriptionExcerpt 的 maxLength 保持一致：
+	// 按字符（rune）数而不是字节数——「120 个字」在中文语境里就是 120 个字，不是 120 个字节。
+	descriptionExcerptMax = 120
+	defaultPageSize       = 50
+	maxPageSize           = 200
 )
 
 // likeEscaper 把 LIKE 的通配符转成字面量。用户搜 `100%` 时想找的是带百分号的
@@ -62,21 +65,31 @@ type Pinger interface {
 
 // Handler 实现 api.ServerInterface。
 type Handler struct {
-	pinger   Pinger
-	pool     *pgxpool.Pool     // 需要显式事务的写路径（申诉恢复）用它
-	queries  *store.Queries    // nil 表示未配置数据库
-	identity *identity.Service // nil 表示身份域未接线
-	mailer   mailer.Mailer     // nil 表示不投递（验证码请求仍然返回 204）
-	demos    *demo.Service     // nil 表示作品域未接线
-	models   *model.Service    // nil 表示模型域未接线
+	pinger      Pinger
+	pool        *pgxpool.Pool        // 需要显式事务的写路径（申诉恢复）用它
+	queries     *store.Queries       // nil 表示未配置数据库
+	identity    *identity.Service    // nil 表示身份域未接线
+	authz       *identity.Authorizer // nil 表示鉴权未接线（受保护端点回 503）
+	mailer      mailer.Mailer        // nil 表示不投递（验证码请求仍然返回 204）
+	demos       *demo.Service        // nil 表示作品域未接线
+	models      *model.Service       // nil 表示模型域未接线
+	demoRuntime *demo.Runtime
 
 	// maxUploadBytes 是上传包的体积硬上限，用来给请求体套 MaxBytesReader。
 	maxUploadBytes int64
+
+	// publicStatsCache 让公开概况不必每个请求都 count 一遍公开作品。
+	// 30 秒的滞后对这个页面是可见但可接受的；详情见 stats.go。
+	publicStatsCache publicStatsCache
 }
 
 // New 组装处理器。queries 可以为 nil（未配置数据库），此时业务端点返回 503。
 func New(pinger Pinger, queries *store.Queries, identitySvc *identity.Service, m mailer.Mailer, demos *demo.Service) *Handler {
-	h := &Handler{pinger: pinger, queries: queries, identity: identitySvc, mailer: m, demos: demos}
+	var authz *identity.Authorizer
+	if identitySvc != nil {
+		authz = identity.NewAuthorizer(identitySvc, identity.NewStorePermissionChecker(queries))
+	}
+	h := &Handler{pinger: pinger, queries: queries, identity: identitySvc, authz: authz, mailer: m, demos: demos}
 	if demos != nil {
 		h.maxUploadBytes = demos.MaxPackageBytes()
 	}
@@ -211,4 +224,115 @@ func textPtr(t pgtype.Text) *string {
 	}
 	value := t.String
 	return &value
+}
+
+// requireActor：接线检查 → 读 cookie → Authorizer.Require → 映射 401/403/503。
+//
+// 返回的 ctx 带 queryTimeout，只适合随后的只读查询；写事务（版本恢复这类
+// 大写入）要对 `cancel()` 之后用 r.Context()——5 秒的窗口会把「版本大」
+// 截成一次假的 503，而客户端断开时 r.Context() 自己会取消。
+func (h *Handler) requireActor(w http.ResponseWriter, r *http.Request) (identity.Actor, context.Context, context.CancelFunc, bool) {
+	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
+	if h.authz == nil {
+		cancel()
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return identity.Actor{}, ctx, cancel, false
+	}
+	actor, err := h.authz.Require(ctx, readSessionCookie(r))
+	if err != nil {
+		cancel()
+		switch {
+		case errors.Is(err, identity.ErrUnauthorized):
+			writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
+		case errors.Is(err, identity.ErrAccountBanned):
+			writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
+		default:
+			slog.Error("authorization failed", "err", err)
+			writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		}
+		return identity.Actor{}, ctx, cancel, false
+	}
+	return actor, ctx, cancel, true
+}
+
+// requireActorPermission：接线检查 → 读 cookie → Authorizer.RequirePermission → 映射 401/403/503。
+func (h *Handler) requireActorPermission(ctx context.Context, w http.ResponseWriter, r *http.Request, perm, forbiddenMsg string) (identity.Actor, bool) {
+	if h.authz == nil {
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return identity.Actor{}, false
+	}
+	actor, err := h.authz.RequirePermission(ctx, readSessionCookie(r), perm)
+	if err != nil {
+		switch {
+		case errors.Is(err, identity.ErrUnauthorized):
+			writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
+		case errors.Is(err, identity.ErrAccountBanned):
+			writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
+		case errors.Is(err, identity.ErrForbidden):
+			writeError(w, http.StatusForbidden, api.Forbidden, forbiddenMsg)
+		default:
+			slog.Error("authorization failed", "perm", perm, "err", err)
+			writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		}
+		return identity.Actor{}, false
+	}
+	return actor, true
+}
+
+func demoActorOf(a identity.Actor) demo.Actor {
+	return demo.Actor{AccountID: a.AccountID, UserID: a.UserID, Role: a.Role}
+}
+
+// hasStaffDemoReadPerm 判「审核或发布」这一对读取权限。
+//
+// 返回 error 是刻意的：authz.Check 的失败（查库超时、连接断）不能当成「没有权限」。
+// 吞掉它，调用方就会把一次后端故障渲染成 404「作品不存在」或 403「没有权限」，
+// 用户拿着这两种答案去问，谁也查不到真正的原因。
+func hasStaffDemoReadPerm(ctx context.Context, authz *identity.Authorizer, sub string) (bool, error) {
+	if authz == nil || sub == "" {
+		return false, nil
+	}
+	for _, perm := range []string{demo.PermReview, demo.PermPublish} {
+		ok, err := authz.Check(ctx, sub, perm)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// excerptOf 把简介摊成列表条目的 descriptionExcerpt（契约 DemoSummary.descriptionExcerpt）。
+//
+// 没写简介返回 nil——列本身为 NULL，或只有空白字符（空串、换行、全角空格都算没写）。
+// 契约里「没写简介」就是 null，界面据此不渲染简介那一行，而不是渲染一个空块。
+// 截断交给 truncateRunes；省略号也不在这里加（契约写明由界面自己补）。
+func excerptOf(t pgtype.Text) *string {
+	if !t.Valid || strings.TrimSpace(t.String) == "" {
+		return nil
+	}
+	excerpt := truncateRunes(t.String, descriptionExcerptMax)
+	return &excerpt
+}
+
+// truncateRunes 把字符串截到最多 limit 个字符（rune），不在多字节字符中间下刀。
+//
+// 用 `for i := range s`（rune 起始偏移）而不是 `[]rune(s)`：不命中截断的常态
+// （简介本来就短）不需要一次全量拷贝；`s[:i]` 切的永远是 rune 边界，
+// 半个汉字在 Go 的字符串里本来就不存在，切出来的子串仍是合法 UTF-8。
+func truncateRunes(s string, limit int) string {
+	if len(s) <= limit {
+		// 字节数都不超 limit，字符数必然不超（每个 rune 至少占 1 字节）。
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count == limit {
+			return s[:i]
+		}
+		count++
+	}
+	return s
 }

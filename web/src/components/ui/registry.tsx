@@ -1,21 +1,26 @@
 import type { ReactNode } from 'react';
-import { ArchiveShowcaseDefaultDemo } from './archive-showcase.demo';
 import {
-  ArchiveBrowserDefaultDemo,
-  ArchiveBrowserEmptyDemo,
-  ArchiveBrowserFailureDemo,
-  ArchiveBrowserInvalidDemo,
-} from './archive-browser.demo';
+  ArchiveShowcaseDefaultDemo,
+  ArchiveShowcaseEmptyDemo,
+  ArchiveShowcaseReducedMotionDemo,
+} from './archive-showcase.demo';
 import {
+  ButtonActiveDemo,
   ButtonDangerDemo,
   ButtonDefaultDemo,
   ButtonDisabledDemo,
+  ButtonGhostDemo,
+  ButtonInlineDemo,
+  ButtonLoadingDemo,
+  ButtonPillDemo,
   ButtonPrimaryDemo,
+  ButtonSizeDemo,
 } from './button.demo';
 import { CheckboxDefaultDemo, CheckboxDisabledDemo } from './checkbox.demo';
 import { RatingDefaultDemo, RatingDisabledDemo, RatingEmptyDemo } from './rating.demo';
 import { EmptyStateDefaultDemo, EmptyStateWithActionDemo } from './empty-state.demo';
 import { ErrorStateDefaultDemo, ErrorStateWithRetryDemo } from './error-state.demo';
+import { IconDefaultDemo } from './icon.demo';
 import {
   FileInputAcceptDemo,
   FileInputDefaultDemo,
@@ -29,7 +34,7 @@ import {
   InputFullDemo,
   InputPasswordDemo,
 } from './input.demo';
-import { MenuDefaultDemo } from './menu.demo';
+import { MenuDefaultDemo, MenuPillDemo } from './menu.demo';
 import { NavListHorizontalDemo, NavListVerticalDemo } from './nav-list.demo';
 import { PaginationDefaultDemo, PaginationDisabledDemo } from './pagination.demo';
 import {
@@ -38,7 +43,7 @@ import {
   SelectErrorDemo,
   SelectPlaceholderDemo,
 } from './select.demo';
-import { SkeletonDefaultDemo, SkeletonCardDemo } from './skeleton.demo';
+import { SkeletonCardDemo, SkeletonDefaultDemo } from './skeleton.demo';
 import { ThemeToggleDemo } from './theme-toggle.demo';
 import { TextareaDefaultDemo, TextareaDisabledDemo, TextareaErrorDemo } from './textarea.demo';
 
@@ -54,11 +59,11 @@ export const controlCategories = [
 /**
  * 展示型控件：只负责渲染，不接受任何交互回调。
  *
- * 它们没有「接线」这个概念——`Skeleton` 不会响应用户，`EmptyState` 的动作是可选的。
- * 门禁 `check-ui-contract.mjs` 对这里列出的控件跳过接线检查。**加进来的代价**是
- * 这个控件从此不能承载交互，所以只在真的没有交互时才列。
+ * 它们没有「接线」这个概念——`Skeleton` 不会响应用户，`EmptyState` 的动作是可选的，
+ * `Icon` 一律对辅助技术隐藏。门禁 `check-ui-contract.mjs` 对这里列出的控件跳过接线检查。
+ * **加进来的代价**是这个控件从此不能承载交互，所以只在真的没有交互时才列。
  */
-export const presentationalControls = ['Skeleton', 'EmptyState'] as const;
+export const presentationalControls = ['Skeleton', 'EmptyState', 'Icon'] as const;
 
 export type ControlCategoryId = (typeof controlCategories)[number]['id'];
 
@@ -75,51 +80,35 @@ export interface ControlSpec {
 
 export const controls: ControlSpec[] = [
   {
-    id: 'archive-browser/default',
-    component: 'ArchiveBrowser',
-    name: '多档案浏览',
-    category: 'display',
-    description: '多卡选择、键盘切换、分页、排序和数据更新。',
-    Demo: ArchiveBrowserDefaultDemo,
-  },
-  {
-    id: 'archive-browser/empty',
-    component: 'ArchiveBrowser',
-    name: '空档案列表',
-    category: 'display',
-    description: '无档案时的展示。',
-    Demo: ArchiveBrowserEmptyDemo,
-  },
-  {
-    id: 'archive-browser/model-error',
-    component: 'ArchiveBrowser',
-    name: '多档案模型失败',
-    category: 'display',
-    description: '模型不可用时保留档案文字与选择。',
-    Demo: ArchiveBrowserFailureDemo,
-  },
-  {
-    id: 'archive-browser/invalid',
-    component: 'ArchiveBrowser',
-    name: '无效档案输入',
-    category: 'display',
-    description: '重复或缺失 ID 的错误提示。',
-    Demo: ArchiveBrowserInvalidDemo,
-  },
-  {
     id: 'archive-showcase/default',
     component: 'ArchiveShowcase',
-    name: '档案展示',
+    name: '档案展示（默认）',
     category: 'display',
-    description: '验证档案纸卡投影和静止帧复用。',
+    description: '三维档案卡匣陈列与详情展示控件。',
     Demo: ArchiveShowcaseDefaultDemo,
+  },
+  {
+    id: 'archive-showcase/empty',
+    component: 'ArchiveShowcase',
+    name: '档案展示（空态）',
+    category: 'display',
+    description: '无档案记录时的展示态。',
+    Demo: ArchiveShowcaseEmptyDemo,
+  },
+  {
+    id: 'archive-showcase/reduced-motion',
+    component: 'ArchiveShowcase',
+    name: '档案展示（减弱动效）',
+    category: 'display',
+    description: '遵循减弱动效偏好的展示态。',
+    Demo: ArchiveShowcaseReducedMotionDemo,
   },
   {
     id: 'button/default',
     component: 'Button',
     name: '默认按钮',
     category: 'action',
-    description: '最基础的按钮样式。',
+    description: '最基础的按钮：纸白实底的圆角矩形，承载普通操作。',
     Demo: ButtonDefaultDemo,
   },
   {
@@ -127,7 +116,7 @@ export const controls: ControlSpec[] = [
     component: 'Button',
     name: '主要按钮',
     category: 'action',
-    description: '页面主操作使用。',
+    description: '页面主操作使用：墨黑胶囊。全站只有主操作是胶囊。',
     Demo: ButtonPrimaryDemo,
   },
   {
@@ -143,8 +132,57 @@ export const controls: ControlSpec[] = [
     component: 'Button',
     name: '禁用按钮',
     category: 'action',
-    description: '不可用状态。',
+    description: '不可用状态：米灰底 + 次级墨字，与其余控件的禁用是同一套。',
     Demo: ButtonDisabledDemo,
+  },
+  {
+    id: 'button/active',
+    component: 'Button',
+    name: '选中按钮',
+    category: 'action',
+    description:
+      '选中是米灰底 + 左侧青绿短线，不描边。用 Tab 把焦点移上来会另有一圈离边的焦点环：环说键盘在这里，短线说这一项被选中。',
+    Demo: ButtonActiveDemo,
+  },
+  {
+    id: 'button/loading',
+    component: 'Button',
+    name: '加载按钮',
+    category: 'action',
+    description: '提交进行中：转圈，不可再点。',
+    Demo: ButtonLoadingDemo,
+  },
+  {
+    id: 'button/ghost',
+    component: 'Button',
+    name: '浅底按钮',
+    category: 'action',
+    description: '放在已经有底色的容器里时用。',
+    Demo: ButtonGhostDemo,
+  },
+  {
+    id: 'button/inline',
+    component: 'Button',
+    name: '行内按钮',
+    category: 'action',
+    description: '嵌在文字行里的操作，不带边框。',
+    Demo: ButtonInlineDemo,
+  },
+  {
+    id: 'button/pill',
+    component: 'Button',
+    name: '胶囊容器里的按钮',
+    category: 'action',
+    description: '放进顶栏那种胶囊容器时用：圆角跟随容器。',
+    Demo: ButtonPillDemo,
+  },
+  {
+    id: 'button/size',
+    component: 'Button',
+    name: '按钮尺寸',
+    category: 'action',
+    description: '小 / 中 / 大三档。',
+    Demo: ButtonSizeDemo,
   },
   {
     id: 'input/default',
@@ -359,6 +397,14 @@ export const controls: ControlSpec[] = [
     Demo: MenuDefaultDemo,
   },
   {
+    id: 'menu/pill',
+    component: 'Menu',
+    name: '胶囊容器里的菜单',
+    category: 'navigation',
+    description: '放进顶栏胶囊容器时用：触发器的圆角跟随容器。',
+    Demo: MenuPillDemo,
+  },
+  {
     id: 'pagination/default',
     component: 'Pagination',
     name: '分页器',
@@ -393,9 +439,9 @@ export const controls: ControlSpec[] = [
   {
     id: 'skeleton/default',
     component: 'Skeleton',
-    name: '骨架屏',
+    name: '骨架屏（细条）',
     category: 'feedback',
-    description: '首屏未拿到数据时的占位。已有数据刷新时不要用（会闪）。',
+    description: '1–2 行的行内小占位。已有数据刷新时不要用骨架（会闪）。',
     Demo: SkeletonDefaultDemo,
   },
   {
@@ -403,7 +449,7 @@ export const controls: ControlSpec[] = [
     component: 'Skeleton',
     name: '卡片骨架',
     category: 'feedback',
-    description: '更高的行高，模拟卡片布局。',
+    description: '细条的高行版本，贴在面板、弹层这类小地方里。',
     Demo: SkeletonCardDemo,
   },
   {
@@ -421,5 +467,14 @@ export const controls: ControlSpec[] = [
     category: 'feedback',
     description: '错误态必须有出路：能重试就给重试。',
     Demo: ErrorStateWithRetryDemo,
+  },
+  {
+    id: 'icon/default',
+    component: 'Icon',
+    name: '图标集',
+    category: 'display',
+    description:
+      '全站唯一的图标来源：24 单位画布、1.6 描边。登记表里没有的图标不要在页面里内联手写。',
+    Demo: IconDefaultDemo,
   },
 ];

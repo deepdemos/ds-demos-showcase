@@ -1,0 +1,437 @@
+/* ==========================================================================
+   公开浏览批次共享配方（home / demos / explore / search / rankings / author /
+   classification / recommendation-strip 共用；跨批次副本逐字复制、同名同值）
+   取值只认 tokens.css 的 var(--*)；字面色仅限规范白名单。
+   ========================================================================== */
+
+/* ---------- 轻面板：工具条、筛选面板、表单分组（无投影） ---------- */
+.panel {
+  padding: var(--sp-4);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+/* ---------- 附页（无题签）：纸白 + 边线 + 贴地投影 ---------- */
+.sheet {
+  padding: var(--sp-4) 20px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+}
+
+/* ---------- 展示题名：只换字体与字距，不改字号字重 ---------- */
+.serifTitle {
+  font-family: var(--font-serif);
+  letter-spacing: 0.02em;
+}
+
+.displayTitle {
+  font-family: var(--font-display);
+}
+
+/* ---------- 行内文字链接 ---------- */
+.textLink {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.textLink:hover {
+  color: var(--ink-1);
+}
+
+/* ---------- 按钮外观的站内跳转（取值对齐控件库默认 Button） ---------- */
+.pillLink {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  color: var(--ink-1);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 2px rgba(62, 50, 34, 0.05),
+    0 6px 16px -10px rgba(62, 50, 34, 0.14);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.pillLink:hover {
+  background: var(--cream-1);
+  border-color: var(--line-3);
+}
+
+.pillLinkPrimary {
+  border-color: var(--pill-ink);
+  background: var(--pill-ink);
+  color: var(--ink-inverse);
+}
+
+.pillLinkPrimary:hover {
+  border-color: #2f2c28;
+  background: #2f2c28;
+}
+
+/* ---------- 纸片缩略图（.thumb 72×45 / .thumbSm 56×35，同几何 Empty 变体） ---------- */
+.thumb {
+  display: block;
+  width: 72px;
+  aspect-ratio: 16 / 10;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    var(--shadow-paper);
+}
+
+.thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbEmpty {
+  display: block;
+  width: 72px;
+  aspect-ratio: 16 / 10;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: 6px;
+  background: var(--cream-1);
+}
+
+.thumbSm {
+  display: block;
+  width: 56px;
+  aspect-ratio: 16 / 10;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    var(--shadow-paper);
+}
+
+.thumbSm img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbSmEmpty {
+  display: block;
+  width: 56px;
+  aspect-ratio: 16 / 10;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: 6px;
+  background: var(--cream-1);
+}
+
+/* ---------- 数字与次要文字 ---------- */
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--ink-4);
+}
+
+/* ---------- 提示条（原型 04-feedback.css） ---------- */
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.bannerInfo {
+  border-color: color-mix(in oklab, var(--info) 28%, transparent);
+  background: var(--info-soft);
+}
+
+.bannerWarn {
+  border-color: color-mix(in oklab, var(--warn) 28%, transparent);
+  background: var(--warn-soft);
+}
+
+.bannerDanger {
+  border-color: color-mix(in oklab, var(--danger) 28%, transparent);
+  background: var(--danger-soft);
+}
+
+.bannerSuccess {
+  border-color: color-mix(in oklab, var(--success) 28%, transparent);
+  background: var(--success-soft);
+}
+
+/* ---------- 字段级错误（放在 label 之外，配 role=alert 使用） ---------- */
+.fieldError {
+  font-size: var(--fs-small);
+  color: var(--danger);
+}
+
+/* ---------- 作品库：已选条件条与 chip ---------- */
+.activeBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line-1);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  font-size: var(--fs-small);
+  color: var(--ink-1);
+  white-space: nowrap;
+}
+
+.chipRemove {
+  color: var(--ink-3);
+  text-decoration: none;
+}
+
+.chipRemove:hover {
+  color: var(--ink-1);
+}
+
+.filterDimLabel {
+  color: var(--ink-3);
+}
+
+/* ---------- 搜索页：顶部搜索栏（panel 口径 + 760px 版心） ---------- */
+.searchHero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-width: 760px;
+  padding: var(--sp-4);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+/* ---------- 分类页：相邻取值胶囊 ---------- */
+.siblingPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.siblingPill:hover {
+  background: var(--cream-1);
+  border-color: var(--line-3);
+}
+
+/* ---------- 为你推荐：作品库顶部一排小卡（轻透磨砂条，横向滑动） ---------- */
+.rec {
+  padding: 12px 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-lg);
+  background: linear-gradient(170deg, rgba(255, 255, 255, 0.84), rgba(248, 244, 236, 0.62));
+}
+
+.recHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+
+.recTitle {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+}
+
+.recList {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recList > li {
+  min-width: 0;
+}
+
+@media (max-width: 1023px) {
+  .recList {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .recList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+/* 推荐条的一张：带耳签的纸签（与作品库的文件夹卡同一套语言），不再是孤零零的圆角矩形。
+   根元素可以是链接也可以是按钮（访客态点一下切换大窗），纸面在内层 .recCardInner 上 */
+.recCard {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-1);
+  text-align: left;
+  text-decoration: none;
+  transform: none;
+}
+
+.recEar {
+  --ear-fill: #f5eddd;
+  --ear-flare: 6px;
+  --ear-r: 8px;
+  align-self: flex-start;
+  height: 24px;
+  max-width: 100%;
+  padding: 0 10px;
+  font-size: var(--fs-caption);
+  color: var(--ink-3);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.recCardInner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--paper-line-strong);
+  border-radius: 0 10px 10px 10px;
+  background-color: var(--paper);
+  background-image: var(--paper-grain);
+  box-shadow: var(--shadow-paper);
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    box-shadow var(--dur-base) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.recList .thumbSm,
+.recList .thumbSmEmpty {
+  width: 44px;
+}
+
+@media (hover: hover) {
+  .recCard:hover .recCardInner {
+    transform: translateY(-2px);
+    background-color: var(--cream-0);
+    border-color: var(--line-2);
+    box-shadow: var(--shadow-paper-lift);
+  }
+}
+
+/* 「正被翻开的那一张」靠材质说：耳签压成墨色、纸面加深一档。不描边——描边是焦点环的语言，
+   选中不能长得像聚焦（焦点环 ≠ 选中）。写在 data-active 上，访客态按钮与登录态链接共用 */
+.recCard[data-active='true'] .recCardInner {
+  background-color: var(--cream-1);
+  border-color: var(--line-2);
+}
+
+.recCard[data-active='true'] .recEar {
+  --ear-fill: var(--pill-ink);
+  background: var(--pill-ink);
+  color: var(--ink-inverse);
+}
+
+.recCard[data-active='true'] .recEar::before {
+  border-color: var(--pill-ink);
+  box-shadow: none;
+}
+
+.recBody {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.recName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink-1);
+}
+
+.recMeta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+}

@@ -88,6 +88,25 @@ func (q *Queries) CountCustomCollections(ctx context.Context, accountID int64) (
 	return total, err
 }
 
+const countPublicCollectionsByAuthor = `-- name: CountPublicCollectionsByAuthor :one
+SELECT count(*)::bigint AS total
+FROM collections c
+JOIN accounts a ON a.id = c.account_id
+JOIN profiles p ON p.account_id = a.id
+WHERE lower(p.username) = lower($1::text)
+  AND a.status = 'active'
+  AND c.visibility = 'public'
+  AND NOT c.is_default
+`
+
+// 与 ListPublicCollectionsByAuthor 的 WHERE 逐字一致：total 与列表条数对不上时页数会算错。
+func (q *Queries) CountPublicCollectionsByAuthor(ctx context.Context, username string) (int64, error) {
+	row := q.db.QueryRow(ctx, countPublicCollectionsByAuthor, username)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
 const createCollection = `-- name: CreateCollection :one
 INSERT INTO collections (account_id, name, description, visibility)
 SELECT $1, $2, $3,
@@ -274,6 +293,62 @@ func (q *Queries) ListCollectionItems(ctx context.Context, collectionID int64) (
 	return items, nil
 }
 
+const listCollectionPreviewCovers = `-- name: ListCollectionPreviewCovers :many
+SELECT ranked.collection_id,
+       ranked.cover_url
+FROM (
+    SELECT ci.collection_id,
+           d.cover_url,
+           row_number() OVER (PARTITION BY ci.collection_id
+                              ORDER BY ci.added_at DESC, d.id DESC)::bigint AS rn
+    FROM collection_items ci
+    JOIN demos d ON d.id = ci.demo_id
+    JOIN demo_public_demos p ON p.demo_id = d.id
+    WHERE ci.collection_id = ANY ($1::bigint[])
+      AND d.cover_url IS NOT NULL
+) ranked
+WHERE ranked.rn <= 3
+ORDER BY ranked.collection_id, ranked.rn
+`
+
+type ListCollectionPreviewCoversRow struct {
+	CollectionID int64
+	CoverUrl     pgtype.Text
+}
+
+// 一批夹的预览封面（收藏夹卡片的「一夹多页」，契约 Collection.previewCovers）。
+//
+// 收 `ids` 是数组：列表页一页夹一次取全，绝不在 Go 里对每个夹各查一遍（N+1）。
+// 排序与截断的口径：
+//
+//	按 `added_at DESC, id DESC` 取每夹前 3 张——与 ListCollectionItems 的条目顺序
+//	完全一致，「最前面几件」用的是同一个「加入时间倒序」；
+//	只收有封面（cover_url IS NOT NULL）且仍可访问的作品——可访问的判据就是
+//	ListCollectionItems 里 accessible 那一条：JOIN demo_public_demos 视图，
+//	不在这里复述「approved + published + 未删 + listed 渠道」四条件（单一出处）。
+//
+// row_number() 窗口先把每夹的候选按顺序编号，外层只留前 3——
+// 不写窗口函数的话，一页 20 夹 × 每夹 500 条会把全部条目都拉回 Go 再截。
+func (q *Queries) ListCollectionPreviewCovers(ctx context.Context, ids []int64) ([]ListCollectionPreviewCoversRow, error) {
+	rows, err := q.db.Query(ctx, listCollectionPreviewCovers, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCollectionPreviewCoversRow{}
+	for rows.Next() {
+		var i ListCollectionPreviewCoversRow
+		if err := rows.Scan(&i.CollectionID, &i.CoverUrl); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCollectionsByAccount = `-- name: ListCollectionsByAccount :many
 SELECT c.id, c.name, c.description, c.is_default, c.visibility,
        c.created_at, c.updated_at,
@@ -309,6 +384,71 @@ func (q *Queries) ListCollectionsByAccount(ctx context.Context, accountID int64)
 			&i.Name,
 			&i.Description,
 			&i.IsDefault,
+			&i.Visibility,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ItemCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublicCollectionsByAuthor = `-- name: ListPublicCollectionsByAuthor :many
+SELECT c.id,
+       c.name,
+       c.description,
+       c.visibility,
+       c.created_at,
+       c.updated_at,
+       (SELECT count(*) FROM collection_items ci WHERE ci.collection_id = c.id)::bigint AS item_count
+FROM collections c
+JOIN accounts a ON a.id = c.account_id
+JOIN profiles p ON p.account_id = a.id
+WHERE lower(p.username) = lower($1::text)
+  AND a.status = 'active'
+  AND c.visibility = 'public'
+  AND NOT c.is_default
+ORDER BY c.updated_at DESC, c.id DESC
+LIMIT $3 OFFSET $2
+`
+
+type ListPublicCollectionsByAuthorParams struct {
+	Username  string
+	RowOffset int32
+	RowLimit  int32
+}
+
+type ListPublicCollectionsByAuthorRow struct {
+	ID          int64
+	Name        string
+	Description string
+	Visibility  string
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+	ItemCount   int64
+}
+
+// 作者页的公开收藏夹：默认夹永远私有（COL-002），所以 NOT is_default 与
+// c.visibility = 'public' 两道都要有，不能只靠默认夹的 CHECK 兜。
+func (q *Queries) ListPublicCollectionsByAuthor(ctx context.Context, arg ListPublicCollectionsByAuthorParams) ([]ListPublicCollectionsByAuthorRow, error) {
+	rows, err := q.db.Query(ctx, listPublicCollectionsByAuthor, arg.Username, arg.RowOffset, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublicCollectionsByAuthorRow{}
+	for rows.Next() {
+		var i ListPublicCollectionsByAuthorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
 			&i.Visibility,
 			&i.CreatedAt,
 			&i.UpdatedAt,

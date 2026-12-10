@@ -1,0 +1,278 @@
+.loading {
+  font-family: 'MiSans', 'Mi Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font-synthesis: none;
+  line-height: 1.25;
+  color: #171410;
+  position: absolute;
+  inset: 0;
+  background: #f3eee5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  z-index: 50;
+  padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right))
+    env(safe-area-inset-bottom) max(20px, env(safe-area-inset-left));
+  will-change: opacity;
+  transition: opacity 0.6s;
+}
+
+.loading[hidden] {
+  display: none;
+}
+
+.loading.loaded {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loadingMark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 44px;
+  text-align: center;
+  color: #171410;
+  user-select: none;
+}
+
+.loadingWordmark {
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  padding-left: 0.24em;
+  line-height: 1;
+}
+
+.loadingSubtitle {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.36em;
+  padding-left: 0.36em;
+  line-height: 1;
+  color: #7a7265;
+}
+
+.loadingLabel {
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #888277;
+}
+
+.loadingBar {
+  width: 180px;
+  height: 1px;
+  background: #bab3a5;
+  position: relative;
+  margin-top: 20px;
+  overflow: hidden;
+}
+
+.loadingBar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 60px;
+  background: #414639;
+  animation: rhineLoadingSweep 1.3s ease-in-out infinite;
+}
+
+.loading[data-entry='waiting'] > .loadingBar::after {
+  animation: none;
+  width: 100%;
+}
+
+.loading[data-entry='error'] > .loadingBar {
+  display: none;
+}
+
+.reduceMotion > .loadingBar::after {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loadingBar::after {
+    animation: none;
+  }
+}
+
+@keyframes rhineLoadingSweep {
+  from {
+    transform: translateX(-60px);
+  }
+  to {
+    transform: translateX(180px);
+  }
+}
+
+.entryControls {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  margin-top: 32px;
+  max-width: calc(100vw - 40px);
+  text-align: center;
+}
+
+.entryStart:global(.entry-start) {
+  min-height: 48px;
+  height: auto;
+  padding: 8px 24px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-block: 1px solid #969183;
+  background: transparent;
+  color: #171410;
+  font: inherit;
+  font-size: 16px;
+  letter-spacing: 2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.entryStart:global(.entry-start):hover:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  border-block-color: #171410;
+}
+
+.entryStart:global(.entry-start):disabled {
+  color: #888277;
+  cursor: wait;
+  background: transparent;
+}
+
+.entryStart:global(.entry-start):focus-visible {
+  outline: 2px solid #555c45;
+  outline-offset: 5px;
+}
+
+.entryStatus {
+  font-size: 12px;
+  color: #777468;
+  line-height: 1.8;
+  margin: 14px 0 0;
+}
+
+.emptyState {
+  padding: 24px;
+  text-align: center;
+}
+
+.emptyState h1 {
+  margin: 0 0 12px;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.emptyState p {
+  margin: 0;
+  color: #675f53;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.errorState {
+  width: min(700px, calc(100% - 40px));
+  text-align: center;
+}
+
+.errorState strong {
+  font-size: 29px;
+}
+
+.errorState p {
+  font-size: 18px;
+  line-height: 2;
+  color: #7c7568;
+}
+
+.errorDetail {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #a79e8f;
+  overflow-wrap: anywhere;
+}
+
+.errorReconnect:global(.entry-start) {
+  margin-top: 30px;
+  font: inherit;
+  font-size: 16px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-bottom: 1px solid currentColor;
+  padding: 0 0 8px;
+  height: auto;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.errorReconnect:global(.entry-start):hover {
+  background: transparent;
+  box-shadow: none;
+}
+
+.errorReconnect:global(.entry-start):focus-visible {
+  outline: 2px solid #555c45;
+  outline-offset: 5px;
+  box-shadow: none;
+}
+
+@media (max-width: 600px), (max-height: 500px) {
+  .loadingMark {
+    gap: 9px;
+    margin-bottom: 32px;
+  }
+  .loadingWordmark {
+    font-size: clamp(24px, 7.5vw, 32px);
+    letter-spacing: 0.2em;
+    padding-left: 0.2em;
+  }
+  .loadingSubtitle {
+    font-size: 9.5px;
+    letter-spacing: 0.28em;
+    padding-left: 0.28em;
+  }
+  .loadingLabel {
+    font-size: 9px;
+    letter-spacing: 1.3px;
+  }
+  .errorState strong {
+    font-size: 20px;
+  }
+  .errorState p {
+    font-size: 14px;
+    line-height: 1.7;
+  }
+}
+
+@media (max-height: 500px) {
+  .loadingMark {
+    gap: 6px;
+    margin-bottom: 20px;
+  }
+  .loadingWordmark {
+    font-size: clamp(24px, 5.5vw, 32px);
+  }
+  .loadingBar {
+    margin-top: 12px;
+  }
+  .entryControls {
+    margin-top: 18px;
+  }
+  .entryStart:global(.entry-start) {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .entryStatus {
+    margin-top: 8px;
+    font-size: 11px;
+  }
+}

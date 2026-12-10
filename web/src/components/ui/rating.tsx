@@ -1,4 +1,6 @@
 import { useId, useState, type KeyboardEvent } from 'react';
+import { Icon } from './icon';
+import styles from './rating.module.css';
 
 /**
  * 五颗星评分控件。
@@ -6,7 +8,6 @@ import { useId, useState, type KeyboardEvent } from 'react';
  * # 为什么自己写而不是用 Ring UI
  *
  * Ring UI 里没有评分控件（`components/` 下只有 input / input-size / tags-input / text 那一类）。
- * AGENTS.md 允许「简单自定义样式用 Tailwind utilities」——五颗星正好是这个范围。
  *
  * # 为什么是按钮不是 radio
  *
@@ -33,15 +34,6 @@ export interface RatingProps {
 }
 
 const SCORES = [1, 2, 3, 4, 5] as const;
-
-const STAR = (
-  <svg viewBox="0 0 20 20" aria-hidden="true" className="size-6">
-    <path
-      d="M10 1.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8L10 14.9l-5.2 2.8 1-5.8L1.5 7.8l5.9-.9z"
-      fill="currentColor"
-    />
-  </svg>
-);
 
 export function Rating({ value, onChange, disabled, label, showValueText }: RatingProps) {
   const id = useId();
@@ -73,15 +65,15 @@ export function Rating({ value, onChange, disabled, label, showValueText }: Rati
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <span id={id + '-label'} className="text-sm text-gray-600 dark:text-gray-400">
+    <div className={styles.root}>
+      <span id={id + '-label'} className={styles.label}>
         {label}
       </span>
       <div
         role="radiogroup"
         aria-labelledby={id + '-label'}
         aria-disabled={disabled || undefined}
-        className="flex items-center gap-0.5"
+        className={styles.stars}
         onMouseLeave={() => setHover(0)}
       >
         {SCORES.map((score) => {
@@ -103,21 +95,23 @@ export function Rating({ value, onChange, disabled, label, showValueText }: Rati
               onBlur={() => setHover(0)}
               onKeyDown={(event) => onKeyDown(event, score)}
               onClick={() => pick(score)}
-              className={[
-                'appearance-none rounded border-0 bg-transparent p-0.5 transition-colors',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1',
-                'focus-visible:outline-blue-500',
-                disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-                filled ? 'text-amber-500' : 'text-gray-300 dark:text-gray-600 hover:text-amber-400',
-              ].join(' ')}
+              className={[styles.star, filled ? styles.filled : '', disabled ? styles.disabled : '']
+                .filter(Boolean)
+                .join(' ')}
             >
-              {STAR}
+              {/* 星形取自图标登记表；实心/空心靠 fill，描边宽度与其余图标一致 */}
+              <Icon
+                name="star"
+                size={19}
+                className={styles.icon}
+                fill={filled ? 'currentColor' : 'none'}
+              />
             </button>
           );
         })}
       </div>
       {showValueText ? (
-        <span className="text-sm tabular-nums text-gray-600 dark:text-gray-400">
+        <span className={styles.valueText}>
           {/* 「你还没评分」说的是我自己的票；页面旁边那句「还没有人评分」说的是全站。
               两句话原本都写成「未评分」，看起来像自相矛盾（issue #377）。 */}
           {value > 0 ? value + ' 分' : '你还没评分'}

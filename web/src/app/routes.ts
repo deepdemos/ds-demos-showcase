@@ -38,6 +38,14 @@ export interface NavEntry {
   permissions?: readonly string[];
 }
 
+/**
+ * 外壳形态。
+ *
+ * full 表示画布自己占满视口、不套 AppShell 页脚（如全屏探索画布）。
+ * 页脚里的入口由页面画布内的排版承担，两边不各写一份。
+ */
+export type PageChrome = 'default' | 'full';
+
 export interface PageEntry {
   /** 稳定 id，用于路由元素表、导航与测试；不随文案变化。 */
   id: string;
@@ -51,6 +59,8 @@ export interface PageEntry {
   access: RouteAccess;
   width: PageWidth;
   availability: PageAvailability;
+  /** 外壳形态；默认 default（带页脚）。 */
+  chrome?: PageChrome;
   /** 可选的导航登记；没登记的页面只能从别的页面进入。 */
   nav?: NavEntry;
 }
@@ -75,7 +85,7 @@ export const pages: readonly PageEntry[] = [
     description: '站点的入口与当前可去的地方。',
     group: 'public',
     access: { kind: 'public' },
-    width: 'default',
+    width: 'wide',
     availability: 'ready',
   },
   {
@@ -93,11 +103,12 @@ export const pages: readonly PageEntry[] = [
     id: 'explore',
     path: '/explore',
     title: '探索',
-    description: '热门、最新与模型目录的入口。',
+    description: '以档案场景浏览公开作品。',
     group: 'public',
     access: { kind: 'public' },
     width: 'wide',
     availability: 'ready',
+    chrome: 'full',
     nav: { area: 'primary', label: '探索', order: 15 },
   },
   {
@@ -107,6 +118,8 @@ export const pages: readonly PageEntry[] = [
     description: '作品内容、作者、模型声明与相关入口。',
     group: 'public',
     access: { kind: 'public' },
+    // 三段式（封面页 → 运行台 → 附页）排成一列，跟 IA §5.1 的 default 版心；
+    // 运行台靠「宽屏展开」局部破格，不靠整页放宽
     width: 'default',
     availability: 'ready',
   },
@@ -211,7 +224,7 @@ export const pages: readonly PageEntry[] = [
     description: '按不同口径与时间范围看作品。',
     group: 'public',
     access: { kind: 'public' },
-    width: 'narrow',
+    width: 'wide',
     availability: 'ready',
     nav: { area: 'primary', label: '排行榜', order: 20 },
   },
@@ -283,7 +296,7 @@ export const pages: readonly PageEntry[] = [
     description: '自己的收藏夹列表。',
     group: 'me',
     access: { kind: 'auth' },
-    width: 'narrow',
+    width: 'wide',
     availability: 'ready',
     nav: { area: 'user', label: '收藏夹', order: 20 },
   },
@@ -340,7 +353,8 @@ export const pages: readonly PageEntry[] = [
     access: { kind: 'auth' },
     width: 'narrow',
     availability: 'ready',
-    nav: { area: 'user', label: '设置', order: 50 },
+    // 不进导航：资料与偏好还没有服务端接口，页面目前只是指路的空壳。
+    // 留一个空壳入口比没有入口更伤；地址保留，等接口接上再登记回导航。
   },
   {
     id: 'settings-preferences',
@@ -525,6 +539,24 @@ export const pages: readonly PageEntry[] = [
       group: '治理',
       requiresAdmin: true,
       permissions: ['setting.write'],
+    },
+  },
+  {
+    id: 'admin-audit',
+    path: '/admin/audit',
+    title: '审计日志',
+    description: '按对象类型、对象 ID、动作与 reason 关键词检索治理审计记录。',
+    group: 'admin',
+    access: { kind: 'permission', anyOf: ['audit.read'] },
+    width: 'wide',
+    availability: 'ready',
+    nav: {
+      area: 'admin',
+      label: '审计日志',
+      order: 20,
+      group: '治理',
+      requiresAdmin: true,
+      permissions: ['audit.read'],
     },
   },
   {

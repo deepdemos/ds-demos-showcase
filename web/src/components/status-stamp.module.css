@@ -1,0 +1,105 @@
+/* 状态章（M-07 盖章）。取值只认 tokens.css 的 var(--*)。 */
+
+.stamp {
+  --stamp-ink: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  position: relative;
+  min-width: 46px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1.5px solid var(--stamp-ink);
+  border-radius: 6px;
+  color: var(--stamp-ink);
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+  transform: rotate(-8deg);
+  transform-origin: 50% 60%;
+  user-select: none;
+  /* 墨迹不匀：分形噪点喂给 alpha，在 0.8~1 之间浮动——多数地方是实的，局部淡一点。
+     只取噪点自己的 alpha 通道（斜率 0.6、截距 0.58）：alpha 不参与预乘，
+     各浏览器算出来一致；早先取的是 R/G 通道，按预乘后的颜色一算墨就只剩六成 */
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.6 0.58'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.6 0.58'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  -webkit-mask-size: 120px 120px;
+  mask-size: 120px 120px;
+}
+
+/* 双线印框：粗边之内隔 2px 再一道细线，印章的常见做法。
+   画在盒内而不是用 outline：上面的 mask 只盖到边框盒，盒外的 outline 会被整个裁掉 */
+.stamp::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border: 1px solid var(--stamp-ink);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* 墨色按「下一步谁来动」取，与我的作品列表原来的徽章色调一一对应 */
+.success {
+  --stamp-ink: var(--signal-ink);
+}
+
+.warn {
+  --stamp-ink: var(--warn);
+}
+
+.danger {
+  --stamp-ink: var(--danger);
+}
+
+.neutral {
+  --stamp-ink: var(--ink-4);
+}
+
+/* 骑缝：半个章身探出父容器的上沿，压在两张纸的接缝上 */
+.straddle {
+  margin-top: -19px;
+  flex-shrink: 0;
+}
+
+/* 落章：从放大 1.4 倍的虚影压到实处，带一点回拧。--ease-spring 前段走得快——
+   大约前三分之一就已经落定，后面是极轻的回弹；再放得更大就会压到旁边的题名上 */
+.stamped {
+  animation: stamp-land var(--dur-move) var(--ease-spring) both;
+}
+
+@keyframes stamp-land {
+  0% {
+    opacity: 0;
+    transform: rotate(-8deg) scale(1.4);
+  }
+  62% {
+    opacity: 1;
+    transform: rotate(-9.5deg) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(-8deg) scale(1);
+  }
+}
+
+/* 减少动态效果：保留淡入，去掉放大与回拧 */
+@keyframes stamp-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamped {
+    animation-name: stamp-fade;
+    animation-timing-function: var(--ease-out);
+  }
+}

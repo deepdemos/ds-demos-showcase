@@ -10,8 +10,9 @@
  * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
- * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
- * 共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
+ * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
+ * 共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -39,6 +40,10 @@ export * from './accountStatus';
 export * from './adminAppeal';
 export * from './adminAppealList';
 export * from './adminAppealStatus';
+export * from './adminClassification';
+export * from './adminClassificationList';
+export * from './adminClassificationMerge';
+export * from './adminClassificationUpdate';
 export * from './adminFeaturedItem';
 export * from './adminFeaturedList';
 export * from './adminInbox';
@@ -47,10 +52,19 @@ export * from './adminModelList';
 export * from './adminModelMerge';
 export * from './adminModelRow';
 export * from './adminSettingsList';
+export * from './adminUser';
+export * from './adminUserList';
 export * from './appealDecision';
 export * from './appealDecisionDecision';
 export * from './appealReviewResult';
 export * from './appealReviewResultStatus';
+export * from './auditActionOption';
+export * from './auditEntityTypeOption';
+export * from './auditLogItem';
+export * from './auditLogItemActorType';
+export * from './auditLogItemAfter';
+export * from './auditLogItemBefore';
+export * from './auditLogList';
 export * from './benchmarkDetail';
 export * from './benchmarkDetailDisplayTier';
 export * from './benchmarkImportBenchmark';
@@ -115,6 +129,8 @@ export * from './demoRating';
 export * from './demoRatingInput';
 export * from './demoRevision';
 export * from './demoRevisionSource';
+export * from './demoRuntimeIdentity';
+export * from './demoRuntimeToken';
 export * from './demoSummary';
 export * from './demoSummaryMatchedIn';
 export * from './demoTimeline';
@@ -133,10 +149,12 @@ export * from './inboxProposal';
 export * from './lifecycleState';
 export * from './listAdminAppealsParams';
 export * from './listAdminAppealsStatus';
+export * from './listAdminAuditParams';
 export * from './listAdminModelsParams';
 export * from './listAdminProposalsParams';
 export * from './listAdminProposalsSource';
 export * from './listAdminProposalsStatus';
+export * from './listAdminUsersParams';
 export * from './listDemoReviewQueueParams';
 export * from './listDemoReviewQueueState';
 export * from './listDemosParams';
@@ -152,6 +170,7 @@ export * from './listRankingsParams';
 export * from './listRankingsRange';
 export * from './listRecommendationsParams';
 export * from './listRelatedDemosParams';
+export * from './listUserCollectionsParams';
 export * from './listUserDemosParams';
 export * from './loginRequest';
 export * from './me';
@@ -195,6 +214,7 @@ export * from './notificationList';
 export * from './notificationPayload';
 export * from './passwordResetCodeRequest';
 export * from './passwordResetRequest';
+export * from './profileCollectionList';
 export * from './profileDemo';
 export * from './profileDemoList';
 export * from './proposalBatchItem';
@@ -224,6 +244,10 @@ export * from './proposalWithdrawnStatus';
 export * from './publicFeaturedItem';
 export * from './publicFeaturedList';
 export * from './publicProfile';
+export * from './publicSiteClassificationCounts';
+export * from './publicSiteDemoType';
+export * from './publicSiteStats';
+export * from './publicSiteStatsRecentDays';
 export * from './publishRequest';
 export * from './publishRequestLang';
 export * from './publishRequestVisibility';
@@ -251,8 +275,15 @@ export * from './reviewResultKind';
 export * from './reviewResultModerationState';
 export * from './revisionList';
 export * from './searchUpstreamModelsParams';
+export * from './setAdminUserRoleRequest';
+export * from './setAdminUserStatusRequest';
+export * from './setAdminUserStatusRequestStatus';
 export * from './siteSettingItem';
 export * from './siteSettingValueType';
+export * from './siteVisitDay';
+export * from './siteVisitOnlineSources';
+export * from './siteVisitOnlineSourcesWindowSeconds';
+export * from './siteVisitStats';
 export * from './submissionResult';
 export * from './submissionResultModerationState';
 export * from './submitDemoBody';

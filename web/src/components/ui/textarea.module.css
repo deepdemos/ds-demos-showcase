@@ -1,0 +1,105 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 6px;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 9px var(--sp-3, 12px);
+  border: 1px solid var(--line-2, rgba(60, 50, 36, 0.18));
+  border-radius: var(--r-md, 12px);
+  background: var(--paper, #fffdf9);
+  color: var(--ink-1, #1c1a17);
+  font-family: var(
+    --font-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI Variable Text',
+    'Segoe UI',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    sans-serif
+  );
+  font-size: var(--fs-body, 14px);
+  line-height: var(--lh-body, 1.6);
+  resize: vertical;
+  transition:
+    border-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    box-shadow var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    background-color var(--dur-fast, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.textarea::placeholder {
+  color: var(--ink-5, #8f887d);
+}
+
+.textarea:hover:not(:disabled, [aria-invalid='true']) {
+  border-color: var(--line-3, rgba(60, 50, 36, 0.3));
+}
+
+.textarea:focus {
+  outline: none;
+  border-color: var(--signal, #1f8a83);
+  box-shadow: 0 0 0 3px var(--signal-soft, rgba(31, 138, 131, 0.14));
+}
+
+.textarea[aria-invalid='true'] {
+  border-color: var(--danger, #b2382a);
+}
+
+.textarea[aria-invalid='true']:focus {
+  border-color: var(--danger, #b2382a);
+  box-shadow: 0 0 0 3px rgba(178, 56, 42, 0.14);
+}
+
+.textarea:disabled {
+  border-color: var(--line-1, rgba(60, 50, 36, 0.1));
+  background: var(--cream-2, #f4ecdf);
+  color: var(--ink-4, #6d665c);
+  cursor: not-allowed;
+}
+
+.footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.error {
+  font-size: var(--fs-caption, 12px);
+  color: var(--danger, #b2382a);
+}
+
+.count {
+  margin-left: auto;
+  font-family: var(
+    --font-mono,
+    'JetBrains Mono',
+    'Cascadia Mono',
+    'SF Mono',
+    Consolas,
+    ui-monospace,
+    monospace
+  );
+  font-size: var(--fs-micro, 12px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--ink-4, #6d665c);
+}
+
+/* 使用伪元素渲染计数文本，避免混入外层 <label> 的 textContent 干扰标签匹配 */
+.count::after {
+  content: attr(data-count);
+}
+
+.countReached {
+  color: var(--warn, #8a621a);
+}
