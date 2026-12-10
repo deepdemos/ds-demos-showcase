@@ -12,8 +12,8 @@ info:
     作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
-    精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
-    共 97 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好，
+    共 98 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -3129,6 +3129,114 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/audit:
+    get:
+      operationId: listAdminAudit
+      tags: [治理]
+      summary: 审计日志列表
+      description: |
+        分页读取 `audit_log`，按创建时间倒序（同一时刻按 id 倒序）。**只读端点**：
+        查询审计本身不写审计行（GOV-018）。
+
+        需要 `audit.read`，只有 `admin` 有；`moderator` 不读审计（`before` 快照可能含隐私字段）。
+        支持对象类型、对象 id、动作、操作者 id、批次 id、时间范围与 `reason` 关键词筛选。
+        页面上只渲染对象类型 / 对象 id / 动作 / reason 四个筛选项——人员与时间只作为列展示，
+        不提供人员下拉或时间范围控件（GOV-019）。
+
+        `actions` / `entity_types` 随响应返回，前端下拉直接使用，不写死白名单（GOV-017）。
+        `entity_types[].routeTemplate` 用于把审计行拼成后台深链；为 null 的类型（当前只有
+        `report` 预留）不渲染链接。
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: entityType
+          in: query
+          schema:
+            type: string
+        - name: entityId
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: actorId
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: batchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          description: 创建时间下界（含）
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: 创建时间上界（含）
+          schema:
+            type: string
+            format: date-time
+        - name: reason
+          in: query
+          description: reason 关键词（不区分大小写的包含匹配）
+          schema:
+            type: string
+            maxLength: 500
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: 审计列表与筛选项目录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogList'
+        '400':
+          description: 分页越界、id 非正、batchId 不是 UUID，或 from 晚于 to
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 没有审计查看权限（`audit.read`，仅 admin）
           content:
             application/json:
               schema:
@@ -8495,6 +8603,118 @@ components:
         pageSize:
           type: integer
           minimum: 1
+
+    AuditActionOption:
+      type: object
+      additionalProperties: false
+      required: [key, description, isActive]
+      properties:
+        key:
+          type: string
+        description:
+          type: string
+          description: 中文说明；历史审计行即使动作已停用也保留可读文案
+        isActive:
+          type: boolean
+          description: 已停用的动作仍会返回（历史行需要），但前端筛选下拉不应提供
+
+    AuditEntityTypeOption:
+      type: object
+      additionalProperties: false
+      required: [key, description, isActive, routeTemplate]
+      properties:
+        key:
+          type: string
+        description:
+          type: string
+        isActive:
+          type: boolean
+        routeTemplate:
+          type: string
+          nullable: true
+          description: 后台深链模板，含 `{id}`；null 表示该类型还没有可跳转的管理页
+
+    AuditLogItem:
+      type: object
+      additionalProperties: false
+      required: [id, actorType, actorId, actorRole, actorName, action, entityType, entityId, before, after, reason, batchId, requestId, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        actorType:
+          type: string
+          enum: [user, system]
+        actorId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 操作者 accounts.id；system 或账号已删除时为 null
+        actorRole:
+          type: string
+          description: 操作发生时的角色快照（user / moderator / admin / system）
+        actorName:
+          type: string
+          description: 操作者显示名（display_name 回退 username）；系统行或账号已删除为空串
+        action:
+          type: string
+          description: 目录表 audit_actions.key
+        entityType:
+          type: string
+          description: 目录表 audit_entity_types.key
+        entityId:
+          type: integer
+          format: int64
+        before:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: 改前关键字段快照（JSON），可能为 null
+        after:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: 改后关键字段快照（JSON），可能为 null
+        reason:
+          type: string
+        batchId:
+          type: string
+          format: uuid
+          nullable: true
+        requestId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    AuditLogList:
+      type: object
+      additionalProperties: false
+      required: [items, total, page, pageSize, actions, entityTypes]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogItem'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditActionOption'
+        entityTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntityTypeOption'
 
     AppealDecision:
       type: object
