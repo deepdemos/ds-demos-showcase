@@ -4,7 +4,7 @@
 
 - 来源仓：`RhineLabUI_Deepdemos`，初始导入提交为 `8bd2eb33fed70face7755205f0ae2d56b1fbb5d3`。
 - 当前源码由 DS 主站维护，位置是 `web/src/components/ui/archive/`；上游同路径文档只说明来源，不再代表主站实现状态。
-- 主站接入修复由源仓 issue #2 跟踪；场景异步编译与卸载竞态由源仓 issue #3 跟踪，修复边界见 `docs/已知松点.md` 第 78 条。
+- 主站接入修复由源仓 issue #2 跟踪；场景异步编译与卸载竞态由源仓 issue #3 跟踪，本仓尚未为此单独登记松点，边界由源仓 issue #3 跟踪。
 - 源码复制范围是上游组件运行所需模块，不含 `src/preview/`、`src/main.tsx`、`src/test/`、`__tests__/`、`.local-test-data/`、`reference/` 或真实档案数据。
 - 本 PR 合入时 `web/src/components/ui/archive/` 源码子树共 137 个文件（含 MIT `LICENSE` 与 `render-quality.test.ts`，暂不含 `fonts.css` 与 `styles/global.css`）；待 #724 合入 `fonts.css` 与 `styles/global.css` 后达到完整态。
 
