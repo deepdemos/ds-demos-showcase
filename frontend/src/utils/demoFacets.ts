@@ -5,6 +5,13 @@
 // 纯逻辑因此**完全无法单测**。下沉后它们可被 vitest 直接断言（见 tests/demoFacets.test.ts）。
 import { tagStrLabel } from './funMode'
 
+/** 首屏默认展开的高频分面键；游戏与技术 / 数值维度走渐进披露。 */
+const HIGH_FREQUENCY_FACET_KEYS = ['model', 'category', 'type'] as const
+
+export function defaultFacetOpen(key: string): boolean {
+  return (HIGH_FREQUENCY_FACET_KEYS as readonly string[]).includes(key)
+}
+
 /** 分面组（抽屉里一组筛选值的形状，只需这几个字段即可计算） */
 export interface FacetGroup {
   key: string
