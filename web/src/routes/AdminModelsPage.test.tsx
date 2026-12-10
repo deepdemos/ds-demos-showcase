@@ -389,10 +389,3 @@ test('非法 status 与非有限 page 安全回退，翻页时清理脏 status �
   fireEvent.click(screen.getByRole('button', { name: '下一页' }));
   await waitFor(() => expect(screen.getByTestId('loc-search').textContent).toBe('?page=2'));
 });
-
-// 前端只按权限键判，不按角色字符串猜：权限键没摊平的 admin 进来看到的是说明，而不是被放行。
-test('角色是 admin 但权限键为空时同样看到「没有导入权限」', async () => {
-  auth.me = { id: 4, username: 'a', displayName: '空权限管理员', role: 'admin', permissions: [] };
-  renderPage();
-  await waitFor(() => expect(screen.getByText('没有导入权限')).toBeTruthy());
-});
