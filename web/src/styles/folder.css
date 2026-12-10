@@ -1,0 +1,311 @@
+/* ==========================================================================
+   米白半透明磨砂 PP 文件夹体系（全站统一的作品容器与档案耳签）
+   - 轮廓：SVG 一体式 path 同时裁切与三笔描边（切边 / 左上受光亮线 / 外圈低对比边线）
+   - 材质：乳白轻薄渐变 + 细颗粒 + 斜向高光；前袋带真实 backdrop-filter 磨砂透色
+   ========================================================================== */
+
+/* ---------- 磨砂 PP 材质底 ---------- */
+.fmat {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(160deg, var(--pp-hi) 0%, var(--pp-face) 52%, var(--pp-lo) 100%);
+  box-shadow: inset 0 -16px 24px rgba(178, 162, 134, 0.11);
+}
+
+.fmat::before {
+  content: '';
+  position: absolute;
+  inset: -30% -20%;
+  background: linear-gradient(
+    116deg,
+    transparent 38%,
+    rgba(255, 255, 255, 0.34) 46%,
+    rgba(255, 255, 255, 0.05) 54%,
+    transparent 64%
+  );
+  pointer-events: none;
+}
+
+.fmat::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--grain);
+  background-size: 160px 160px;
+  opacity: 0.065;
+  pointer-events: none;
+}
+
+/* 一体式壳的默认兜底裁切（首帧量完尺寸前不会闪出直角） */
+.pp-folder-shell {
+  position: relative;
+  clip-path: inset(0 round 16px);
+}
+
+/* 三笔轮廓：切边 / 左上受光亮线 / 背光外边线 */
+.folder-outline {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.folder-outline--edge path {
+  stroke: var(--pp-cut);
+}
+
+.folder-outline--lit {
+  -webkit-mask-image: linear-gradient(135deg, #000 0%, rgba(0, 0, 0, 0.5) 36%, transparent 62%);
+  mask-image: linear-gradient(135deg, #000 0%, rgba(0, 0, 0, 0.5) 36%, transparent 62%);
+}
+
+.folder-outline--lit path {
+  stroke: var(--pp-edge);
+}
+
+.folder-outline--line path {
+  stroke: var(--pp-line);
+}
+
+/* SVG 文件夹耳签文字 */
+.pp-tab {
+  position: absolute;
+  left: var(--tab-pad-x, 14px);
+  top: 0;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(var(--tab-w, 120px) - var(--tab-pad-x, 14px) * 2 + 4px);
+  height: var(--tab-h, 30px);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
+.pp-tab > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pp-tab__aside {
+  color: var(--ink-4);
+}
+
+/* 运行台 / 精选大窗窄到放不下「主标 · 副标」时只留主标（动效词典 M-06：耳签禁止截断）；
+   作品卡自身在桌面三栏约 340px 宽，必须单独按卡片阈值控制，否则会把每张卡的分类副标都藏掉 */
+@container (max-width: 560px) {
+  .pp-stage-frame .pp-tab__aside,
+  .pp-stage-frame__shape .pp-tab__aside {
+    display: none;
+  }
+}
+
+@container (max-width: 220px) {
+  .pp-folder-card .pp-tab__aside {
+    display: none;
+  }
+}
+
+/* 耳签左缘的分类色带：3px 竖条，像书脊标签那样带功能（维度 → 色相见 tokens 的 --band-*）。
+   只在有分类的卡上挂这个类，别的耳签不会被一根看不见的竖条挤偏 */
+.pp-tab--band::before {
+  content: '';
+  flex: none;
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--band, var(--band-subject));
+}
+
+/* 分类色带的圆点形态：分类签、索引卡、目录行、筛选标签上那一点，与耳签左缘的竖条同源。
+   容器自己带 --band（features/demo 的 bandStyle）；这里不设兜底色，没色带就不该看得见它 */
+.pp-band-dot {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--band);
+  /* 落在行内文字里时与 x 高对齐；进了 flex 容器则由容器的 align-items 管 */
+  vertical-align: 1px;
+}
+
+/* ---------- 纯 CSS 弧形耳签（附页题签 / 首页底栏耳签 / 窄屏分类耳签） ---------- */
+.pp-ear {
+  --ear-fill: #f5eddd;
+  --ear-base: var(--canvas-paper);
+  --ear-flare: 8px;
+  --ear-r: 10px;
+  --ear-arc-l: radial-gradient(
+    circle at 0.5px -0.5px,
+    transparent calc(var(--ear-flare) - 0.5px),
+    var(--paper-line-strong) calc(var(--ear-flare) - 0.5px),
+    var(--paper-line-strong) calc(var(--ear-flare) + 0.5px),
+    var(--ear-fill) calc(var(--ear-flare) + 0.5px)
+  );
+  --ear-arc-r: radial-gradient(
+    circle at calc(100% - 0.5px) -0.5px,
+    transparent calc(var(--ear-flare) - 0.5px),
+    var(--paper-line-strong) calc(var(--ear-flare) - 0.5px),
+    var(--paper-line-strong) calc(var(--ear-flare) + 0.5px),
+    var(--ear-fill) calc(var(--ear-flare) + 0.5px)
+  );
+  --ear-side: linear-gradient(var(--paper-line-strong), var(--paper-line-strong));
+  --ear-under: linear-gradient(var(--ear-base), var(--ear-base));
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--ear-r) var(--ear-r) 0 0;
+  background: linear-gradient(180deg, #fffdf7 0%, #f5eddd 100%);
+  white-space: nowrap;
+}
+
+.pp-ear::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 var(--ear-flare) 0;
+  border: 1px solid var(--paper-line-strong);
+  border-bottom: 0;
+  border-radius: var(--ear-r) var(--ear-r) 0 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94);
+  pointer-events: none;
+}
+
+.pp-ear::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--ear-flare) * -1);
+  right: calc(var(--ear-flare) * -1);
+  bottom: 0;
+  height: var(--ear-flare);
+  background:
+    var(--ear-arc-l) left 0 top 0 / calc(var(--ear-flare) + 1px) var(--ear-flare) no-repeat,
+    var(--ear-arc-r) right 0 top 0 / calc(var(--ear-flare) + 1px) var(--ear-flare) no-repeat,
+    var(--ear-under) left 0 top 0 / calc(var(--ear-flare) + 1px) var(--ear-flare) no-repeat,
+    var(--ear-under) right 0 top 0 / calc(var(--ear-flare) + 1px) var(--ear-flare) no-repeat;
+  pointer-events: none;
+}
+
+.pp-ear--start::after {
+  left: 0;
+  background:
+    var(--ear-side) left 0 top 0 / 1px var(--ear-flare) no-repeat,
+    var(--ear-arc-r) right 0 top 0 / calc(var(--ear-flare) + 1px) var(--ear-flare) no-repeat,
+    var(--ear-under) right 0 top 0 / calc(var(--ear-flare) + 1px) var(--ear-flare) no-repeat;
+}
+
+/* 带弧形题签的档案附页：全站唯一的「耳签 + 纸」配方（ArchiveSheet 组件）。
+   耳高 34px、纸的上沿落在 33px，耳根压住纸上沿 1px；相邻两张之间留 16px。
+   耳在文档流里而不是绝对定位：窄到放不下时耳签换行、自己长高，纸跟着下移（M-06：禁止截断） */
+.pp-filed {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.pp-filed + .pp-filed {
+  margin-top: var(--sp-4);
+}
+
+.pp-filed__ear {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  max-width: 100%;
+  /* 耳根压住纸上沿 1px */
+  margin: 0 0 -1px;
+  padding: 6px 18px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 22px;
+  color: var(--ink-1);
+  text-align: left;
+  /* 允许换行：一行放不下就两行，不在末尾省略成「档案信…」 */
+  height: auto;
+  min-height: 34px;
+  white-space: normal;
+}
+
+/* 题签换了字（筛选生效、翻页）：新签从上方落下贴上，只在字真的变了时播一次 */
+.pp-filed__ear-label {
+  min-width: 0;
+}
+
+.pp-filed__ear-label.is-tagged {
+  animation: pp-ear-tag var(--dur-base) var(--ease-spring) both;
+}
+
+@keyframes pp-ear-tag {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-filed__ear-label.is-tagged {
+    animation: none;
+  }
+}
+
+/* 题签右侧的索引信息（编号、件数）：等宽小字，不抢题签 */
+.pp-filed__aside {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  color: var(--ink-4);
+}
+
+.pp-filed__body {
+  padding: var(--sp-4) 20px;
+  border: 1px solid var(--paper-line-strong);
+  border-radius: 0 14px 14px 14px;
+  background-color: var(--paper);
+  /* 纸纤维：一层极淡的暖色噪点，纸读起来是纸而不是一块浅色 */
+  background-image: var(--paper-grain);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    var(--shadow-paper);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .pp-filed:hover > .pp-filed__body {
+    border-color: rgba(146, 118, 76, 0.52);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.96),
+      var(--shadow-paper-lift);
+  }
+}
+/*
+   本文件只放磨砂 PP 的「底子」：材质与弧形耳签。
+   建在它上面的两件东西各自成文件，加载顺序即层叠顺序（见 global.css）：
+   folder-card.css（作品卡）、folder-stage.css（详情运行台外框与 M-02 翻开过场）。
+ */
