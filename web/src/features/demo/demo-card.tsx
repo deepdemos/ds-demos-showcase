@@ -188,11 +188,14 @@ export function DemoCard({ demo }: { demo: DemoCardData }) {
                 />
               ) : (
                 // 素封面：编号、题名首字与分类色带排成一张档案封面，装饰性的，对辅助技术隐藏
-                <div className="pp-folder-card__plaincover" aria-hidden="true">
-                  <span className="pp-folder-card__plaincover-no">{noText ?? UNCLASSIFIED}</span>
-                  <span className="pp-folder-card__plaincover-glyph">{titleGlyph(demo.title)}</span>
-                  <span className="pp-folder-card__plaincover-band" />
-                </div>
+                <>
+                  <div className="pp-folder-card__plaincover" aria-hidden="true">
+                    <span className="pp-folder-card__plaincover-no">{noText ?? UNCLASSIFIED}</span>
+                    <span className="pp-folder-card__plaincover-glyph">{titleGlyph(demo.title)}</span>
+                    <span className="pp-folder-card__plaincover-band" />
+                  </div>
+                  <span className="sr-only">无封面</span>
+                </>
               )}
             </div>
 
