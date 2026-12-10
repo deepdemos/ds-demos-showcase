@@ -23,6 +23,7 @@ export interface ArchiveShowcaseProps {
   activeModelSortId?: string | null;
   onModelSortChange?: (modelId: string | null) => void;
   skipStartupGate?: boolean;
+  skipInitialStartupReveal?: boolean;
   reducedMotion?: boolean;
   quality?: Partial<RenderQuality>;
   superPerformance?: boolean;

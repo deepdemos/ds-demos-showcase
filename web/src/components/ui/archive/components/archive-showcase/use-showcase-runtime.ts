@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
@@ -11,7 +12,7 @@ import { enableGamepad } from '../../gamepad';
 import type { MotionKey, MotionPreferences } from '../../motion-preferences';
 import type { RenderQuality } from '../../render-quality';
 import { ArchiveScene } from '../../scene';
-import type { ArchiveStartupOverlayProps } from './ArchiveStartupOverlay';
+import { STARTUP_HIDE_DURATION_MS, type ArchiveStartupOverlayProps } from './ArchiveStartupOverlay';
 import type { MobileDetailSheetHandle } from './MobileDetailSheet';
 import type { ModelVotesOverlayHandle } from './ModelVotesOverlay';
 import { copyTextToClipboard } from './shared';
@@ -126,12 +127,36 @@ export function useShowcaseRuntime(options: ShowcaseRuntimeOptions) {
     setStartupPhase,
   } = setters;
 
+  const startupFadeDoneRef = useRef(false);
+
+  const finishStartupFade = useCallback(() => {
+    if (startupFadeDoneRef.current) return;
+    startupFadeDoneRef.current = true;
+    const loadingElement = startupPortalTarget ?? viewportRef.current?.querySelector('#loading');
+    const restoreFocus =
+      Boolean(loadingElement?.contains(document.activeElement)) ||
+      document.activeElement === document.body;
+    setStartupOverlayVisible(false);
+    setStartupFading(false);
+    if (restoreFocus && activeModeRef.current === 'archive') {
+      returnFocusToScene();
+    }
+  }, [
+    activeModeRef,
+    returnFocusToScene,
+    setStartupFading,
+    setStartupOverlayVisible,
+    startupPortalTarget,
+    viewportRef,
+  ]);
+
   const completeStartup = useCallback(() => {
     if (startedRef.current || !readyRef.current) return;
     startedRef.current = true;
+    startupFadeDoneRef.current = false;
     setStarted(true);
     setStartupPhase('started');
-    const fade = motionActive('surfaceTransitions') ? 600 : 0;
+    const fade = motionActive('surfaceTransitions') ? STARTUP_HIDE_DURATION_MS : 0;
     setStartupFading(true);
     const initialMode = activeModeRef.current;
     if (stageRef.current) stageRef.current.dataset.mode = initialMode;
@@ -150,39 +175,26 @@ export function useShowcaseRuntime(options: ShowcaseRuntimeOptions) {
       modelVotesRef.current?.startIntro(false);
     }
     if (stageRef.current) stageRef.current.inert = false;
-    scheduleTimeout(() => {
-      const loadingElement = startupPortalTarget ?? viewportRef.current?.querySelector('#loading');
-      const restoreFocus =
-        Boolean(loadingElement?.contains(document.activeElement)) ||
-        document.activeElement === document.body;
-      setStartupOverlayVisible(false);
-      setStartupFading(false);
-      if (restoreFocus && activeModeRef.current === 'archive') {
-        returnFocusToScene();
-      }
-    }, fade);
+    scheduleTimeout(finishStartupFade, fade > 0 ? fade + 80 : 0);
     if (initialMode !== 'detail') {
       scheduleTimeout(() => prewarmDatasetProviders(), 3500);
     }
   }, [
     activeModeRef,
     controlledDetailOpenRef,
+    finishStartupFade,
     modelVotesRef,
     motionActive,
     prewarmDatasetProviders,
     readyRef,
-    returnFocusToScene,
     scheduleTimeout,
     sceneRef,
     setStarted,
     setStartupFading,
-    setStartupOverlayVisible,
     setStartupPhase,
     stageRef,
     startedRef,
-    startupPortalTarget,
     suppressDetailCallbackRef,
-    viewportRef,
   ]);
 
   useEffect(() => {
@@ -201,8 +213,9 @@ export function useShowcaseRuntime(options: ShowcaseRuntimeOptions) {
     readyRef.current = false;
     setStarted(false);
     startedRef.current = false;
+    startupFadeDoneRef.current = false;
     setStartupPhase('loading');
-    setStartupOverlayVisible(!skipStartupGateRef.current);
+    setStartupOverlayVisible(true);
     setStartupFading(false);
     setStartupError(undefined);
 
@@ -485,5 +498,5 @@ export function useShowcaseRuntime(options: ShowcaseRuntimeOptions) {
     controlledDetailOpenRef,
   ]);
 
-  return { completeStartup };
+  return { completeStartup, finishStartupFade };
 }

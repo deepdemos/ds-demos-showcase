@@ -1,10 +1,23 @@
-import { Component, lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
+import {
+  Component,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { ArchiveShowcaseProps as UpstreamArchiveShowcaseProps } from './archive';
+import { MistDissolveSurface, type MistDissolveBlockSpec } from './archive/mist-dissolve-surface';
 import startupStyles from './archive/components/archive-showcase/ArchiveStartupOverlay.module.css';
 import { Button } from './button';
 import { EmptyState } from './empty-state';
 
 export type { ArchiveDatasetInput, ArchiveRecord, ArchiveRecordInput } from './archive';
+
+const FALLBACK_REVEAL_DURATION_MS = 460;
 
 function createArchiveShowcaseLazy() {
   return lazy(async () => {
@@ -43,22 +56,127 @@ class ArchiveErrorBoundary extends Component<ArchiveErrorBoundaryProps, { failed
   }
 }
 
-function ArchiveLoadingFallback({ reducedMotion = false }: { reducedMotion?: boolean }) {
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function ArchiveLoadingFallback({
+  reducedMotion = false,
+  skipReveal = false,
+  onShown,
+}: {
+  reducedMotion?: boolean;
+  skipReveal?: boolean;
+  onShown?: () => void;
+}) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const markRef = useRef<HTMLDivElement | null>(null);
+  const labelRef = useRef<HTMLSpanElement | null>(null);
+  const barRef = useRef<HTMLElement | null>(null);
+  const skipRevealOnMountRef = useRef(skipReveal);
+  const onShownRef = useRef(onShown);
+  onShownRef.current = onShown;
+
+  useEffect(() => {
+    onShownRef.current?.();
+  }, []);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const header = headerRef.current;
+    if (
+      !root ||
+      !header ||
+      skipRevealOnMountRef.current ||
+      reducedMotion ||
+      prefersReducedMotion()
+    ) {
+      if (root) root.dataset.dissolving = 'false';
+      return;
+    }
+
+    const blocks: MistDissolveBlockSpec[] = [];
+    if (markRef.current) {
+      blocks.push({
+        el: markRef.current,
+        variant: 'text',
+        cols: 12,
+        rows: 4,
+        delay: 0,
+        span: 0.78,
+      });
+    }
+    if (labelRef.current) {
+      blocks.push({
+        el: labelRef.current,
+        variant: 'text',
+        cols: 10,
+        rows: 3,
+        delay: 0.1,
+        span: 0.78,
+      });
+    }
+    if (barRef.current) {
+      blocks.push({
+        el: barRef.current,
+        variant: 'text',
+        cols: 10,
+        rows: 2,
+        delay: 0.18,
+        span: 0.74,
+      });
+    }
+
+    const surface = new MistDissolveSurface({
+      svgHost: header,
+      blocks,
+      revealDuration: FALLBACK_REVEAL_DURATION_MS,
+      mode: 'state',
+    });
+    root.dataset.dissolving = 'true';
+    surface.reveal(true, () => {
+      if (rootRef.current) rootRef.current.dataset.dissolving = 'false';
+    });
+
+    return () => {
+      surface.dispose();
+    };
+  }, [reducedMotion]);
+
   const classes = [startupStyles.loading, reducedMotion ? startupStyles.reduceMotion : '']
     .filter(Boolean)
     .join(' ');
   return (
-    <div className={classes} role="status" aria-label="正在加载档案场景" data-entry="loading">
-      <div
-        className={`loading-mark ${startupStyles.loadingMark}`}
-        role="img"
-        aria-label="DeepDemos — AI Demo Archive"
-      >
-        <span className={`loading-wordmark ${startupStyles.loadingWordmark}`}>DEEPDEMOS</span>
-        <span className={`loading-subtitle ${startupStyles.loadingSubtitle}`}>AI DEMO ARCHIVE</span>
+    <div
+      ref={rootRef}
+      className={classes}
+      role="status"
+      aria-label="正在加载档案场景"
+      data-entry="loading"
+    >
+      <div className={startupStyles.loadingBackdrop} aria-hidden="true" />
+      <div ref={headerRef} className={`loading-header ${startupStyles.loadingHeader}`}>
+        <div
+          ref={markRef}
+          className={`loading-mark ${startupStyles.loadingMark}`}
+          role="img"
+          aria-label="DeepDemos — AI Demo Archive"
+        >
+          <span className={`loading-wordmark ${startupStyles.loadingWordmark}`}>DEEPDEMOS</span>
+          <span className={`loading-subtitle ${startupStyles.loadingSubtitle}`}>
+            AI DEMO ARCHIVE
+          </span>
+        </div>
+        <span ref={labelRef} className={startupStyles.loadingLabel}>
+          CONNECTING TO DEEPDEMOS
+        </span>
+        <i ref={barRef} className={startupStyles.loadingBar} aria-hidden="true" />
       </div>
-      <span className={startupStyles.loadingLabel}>CONNECTING TO DEEPDEMOS</span>
-      <i className={startupStyles.loadingBar} aria-hidden="true" />
     </div>
   );
 }
@@ -95,10 +213,16 @@ export function ArchiveShowcase({
   const [LazyArchiveShowcase, setLazyArchiveShowcase] = useState(createArchiveShowcaseLazy);
   const [runtimeFailed, setRuntimeFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [fallbackShown, setFallbackShown] = useState(false);
+
+  const markFallbackShown = useCallback(() => {
+    setFallbackShown(true);
+  }, []);
 
   const retry = useCallback(() => {
     setLazyArchiveShowcase(() => createArchiveShowcaseLazy());
     setRuntimeFailed(false);
+    setFallbackShown(false);
     setAttempt((value) => value + 1);
   }, []);
 
@@ -124,7 +248,11 @@ export function ArchiveShowcase({
   if (loading) {
     return (
       <div className={wrapperClassName}>
-        <ArchiveLoadingFallback reducedMotion={reducedMotion} />
+        <ArchiveLoadingFallback
+          reducedMotion={reducedMotion}
+          skipReveal={fallbackShown}
+          onShown={markFallbackShown}
+        />
       </div>
     );
   }
@@ -136,8 +264,21 @@ export function ArchiveShowcase({
         fallback={<ArchiveRuntimeFallback onRetry={retry} />}
         onError={handleSceneError}
       >
-        <Suspense fallback={<ArchiveLoadingFallback reducedMotion={reducedMotion} />}>
-          <LazyArchiveShowcase {...props} records={records} onError={handleSceneError} />
+        <Suspense
+          fallback={
+            <ArchiveLoadingFallback
+              reducedMotion={reducedMotion}
+              skipReveal={fallbackShown}
+              onShown={markFallbackShown}
+            />
+          }
+        >
+          <LazyArchiveShowcase
+            {...props}
+            records={records}
+            skipInitialStartupReveal={props.skipInitialStartupReveal ?? fallbackShown}
+            onError={handleSceneError}
+          />
         </Suspense>
       </ArchiveErrorBoundary>
     </div>

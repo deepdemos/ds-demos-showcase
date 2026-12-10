@@ -5,51 +5,81 @@
   color: #171410;
   position: absolute;
   inset: 0;
-  background: #f3eee5;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
+  justify-content: flex-start;
   flex-direction: column;
   z-index: 50;
-  padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right))
-    env(safe-area-inset-bottom) max(20px, env(safe-area-inset-left));
-  will-change: opacity;
-  transition: opacity 0.6s;
+  padding: max(clamp(28px, 4.5vh, 48px), env(safe-area-inset-top))
+    max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom))
+    max(clamp(24px, 3.6vw, 59px), env(safe-area-inset-left));
+  overflow: hidden;
 }
 
 .loading[hidden] {
   display: none;
 }
 
+.loading[data-entry='empty'],
+.loading[data-entry='error'] {
+  align-items: center;
+  justify-content: center;
+  padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right))
+    env(safe-area-inset-bottom) max(20px, env(safe-area-inset-left));
+}
+
 .loading.loaded {
-  opacity: 0;
   pointer-events: none;
+}
+
+.loadingBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: #f3eee5;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.loadingHeader {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  max-width: min(560px, 100%);
+}
+
+.loading[data-dissolving='true'] .loadingMark,
+.loading[data-dissolving='true'] .loadingLabel,
+.loading[data-dissolving='true'] .loadingBar,
+.loading[data-dissolving='true'] .entryControls {
+  will-change: transform, opacity, filter;
 }
 
 .loadingMark {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 44px;
-  text-align: center;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 18px;
+  text-align: left;
   color: #171410;
   user-select: none;
 }
 
 .loadingWordmark {
-  font-size: 40px;
+  font-size: clamp(28px, 2.8vw, 38px);
   font-weight: 700;
-  letter-spacing: 0.24em;
-  padding-left: 0.24em;
+  letter-spacing: 0.2em;
   line-height: 1;
 }
 
 .loadingSubtitle {
   font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.36em;
-  padding-left: 0.36em;
+  letter-spacing: 0.32em;
   line-height: 1;
   color: #7a7265;
 }
@@ -65,7 +95,7 @@
   height: 1px;
   background: #bab3a5;
   position: relative;
-  margin-top: 20px;
+  margin-top: 14px;
   overflow: hidden;
 }
 
@@ -78,16 +108,16 @@
   animation: rhineLoadingSweep 1.3s ease-in-out infinite;
 }
 
-.loading[data-entry='waiting'] > .loadingBar::after {
+.loading[data-entry='waiting'] .loadingBar::after {
   animation: none;
   width: 100%;
 }
 
-.loading[data-entry='error'] > .loadingBar {
+.loading[data-entry='error'] .loadingBar {
   display: none;
 }
 
-.reduceMotion > .loadingBar::after {
+.reduceMotion .loadingBar::after {
   animation: none;
 }
 
@@ -108,11 +138,11 @@
 
 .entryControls {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-direction: column;
-  margin-top: 32px;
-  max-width: calc(100vw - 40px);
-  text-align: center;
+  margin-top: 24px;
+  max-width: calc(100vw - 48px);
+  text-align: left;
 }
 
 .entryStart:global(.entry-start) {
@@ -154,10 +184,12 @@
   font-size: 12px;
   color: #777468;
   line-height: 1.8;
-  margin: 14px 0 0;
+  margin: 12px 0 0;
 }
 
 .emptyState {
+  position: relative;
+  z-index: 1;
   padding: 24px;
   text-align: center;
 }
@@ -177,6 +209,8 @@
 }
 
 .errorState {
+  position: relative;
+  z-index: 1;
   width: min(700px, calc(100% - 40px));
   text-align: center;
 }
@@ -226,22 +260,24 @@
 }
 
 @media (max-width: 600px), (max-height: 500px) {
+  .loading {
+    padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+      max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  }
   .loadingMark {
-    gap: 9px;
-    margin-bottom: 32px;
+    gap: 6px;
+    margin-bottom: 14px;
   }
   .loadingWordmark {
-    font-size: clamp(24px, 7.5vw, 32px);
-    letter-spacing: 0.2em;
-    padding-left: 0.2em;
+    font-size: clamp(22px, 6.5vw, 30px);
+    letter-spacing: 0.16em;
   }
   .loadingSubtitle {
     font-size: 9.5px;
-    letter-spacing: 0.28em;
-    padding-left: 0.28em;
+    letter-spacing: 0.24em;
   }
   .loadingLabel {
-    font-size: 9px;
+    font-size: 9.5px;
     letter-spacing: 1.3px;
   }
   .errorState strong {
@@ -254,18 +290,21 @@
 }
 
 @media (max-height: 500px) {
+  .loading {
+    padding-top: max(18px, env(safe-area-inset-top));
+  }
   .loadingMark {
-    gap: 6px;
-    margin-bottom: 20px;
+    gap: 5px;
+    margin-bottom: 12px;
   }
   .loadingWordmark {
-    font-size: clamp(24px, 5.5vw, 32px);
+    font-size: clamp(22px, 5vw, 28px);
   }
   .loadingBar {
-    margin-top: 12px;
+    margin-top: 10px;
   }
   .entryControls {
-    margin-top: 18px;
+    margin-top: 16px;
   }
   .entryStart:global(.entry-start) {
     min-height: 44px;
