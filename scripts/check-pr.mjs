@@ -15,6 +15,10 @@ export const GENERATED_PREFIXES = [
   'backend/internal/store/', // sqlc：查询 → Go
   'web/src/api/gen/', // orval：契约 → TypeScript
 ];
+// 第三方按需分片字体（如 MiSans unicode-range .woff2 分片）：
+// 每个字重拆成上百个二进制分片，不是手写源码，无法按 20 文件硬拆 PR。
+// 只豁免该目录下的 `.woff2` 二进制分片本身；同目录许可、说明、样式或任何其他扩展名仍计入手写预算。
+export const VENDORED_FONT_PREFIX = 'web/public/archive/fonts/';
 const TITLE_PATTERN = /^(feat|fix|refactor|docs|chore|test|perf|build|ci)(\([A-Za-z0-9.-]+\))?!?: \S.*/;
 // 只认明确的关联动词：裸 `issue #N` 不算；提及式（如行内代码）由正文预处理剥离。
 const ISSUE_PATTERN = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s*[:：]?\s*#[1-9]\d*\b/i;
@@ -38,6 +42,15 @@ export function isGeneratedFile(path) {
   return typeof path === 'string' && GENERATED_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 
+export function isVendoredFontShard(path) {
+  return (
+    typeof path === 'string' &&
+    path.startsWith(VENDORED_FONT_PREFIX) &&
+    path.endsWith('.woff2') &&
+    !path.split('/').includes('..')
+  );
+}
+
 /** 把一条改动记录统一成路径字符串（清单里带不带行数都接受）。 */
 function toPath(entry) {
   if (typeof entry === 'string') return entry;
@@ -45,13 +58,14 @@ function toPath(entry) {
   return null;
 }
 
-/** 只数「人写的」文件：生成物不进预算。 */
+/** 只数「人写的」文件：生成物与受限目录内的第三方字体分片不进预算。 */
 export function handwrittenFiles(files) {
   const paths = (Array.isArray(files) ? files : []).map(toPath).filter(Boolean);
-  const hand = paths.filter((path) => !isGeneratedFile(path));
+  const isExempt = (path) => isGeneratedFile(path) || isVendoredFontShard(path);
+  const hand = paths.filter((path) => !isExempt(path));
   return {
     files: hand.length,
-    skipped: paths.filter((path) => isGeneratedFile(path)),
+    skipped: paths.filter((path) => isExempt(path)),
   };
 }
 
@@ -140,7 +154,7 @@ function main() {
 
   const size = handwrittenFiles(files);
   const scope = isDocsOnly(files) ? 'docs-only（豁免规模上限）' : 'code';
-  const skipped = size.skipped.length > 0 ? ` · 生成物 ${size.skipped.length} 个不计入` : '';
+  const skipped = size.skipped.length > 0 ? ` · 生成物/字体分片 ${size.skipped.length} 个不计入` : '';
   const lines = pr.additions + pr.deletions;
   console.log(
     `pr-guard ok: "${pr.title}" · ${scope} · ${size.files} files${skipped} · ${lines} lines（仅记录，不限） · issue linked`,
