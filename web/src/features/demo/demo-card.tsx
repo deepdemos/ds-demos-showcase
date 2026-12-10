@@ -8,6 +8,13 @@ export type DemoCardData = Pick<
 
 /** 作品卡：作品库、搜索、探索共用一套结构与留白。 */
 export function DemoCard({ demo }: { demo: DemoCardData }) {
+  const hitLabel =
+    demo.matchedIn === 'description'
+      ? '简介命中'
+      : demo.matchedIn === 'classification'
+        ? '分类命中'
+        : null;
+
   return (
     <Link
       to={'/demos/' + demo.slug}
@@ -23,9 +30,7 @@ export function DemoCard({ demo }: { demo: DemoCardData }) {
       <h2 className="line-clamp-2 min-h-12 text-base font-medium text-gray-900">
         {demo.title ?? '（无标题）'}
       </h2>
-      {demo.matchedIn === 'description' ? (
-        <p className="mt-1 text-xs text-amber-700">简介命中</p>
-      ) : null}
+      {hitLabel ? <p className="mt-1 text-xs text-amber-700">{hitLabel}</p> : null}
       <p className="mt-auto pt-3 text-xs text-gray-500">
         {new Date(demo.createdAt).toLocaleDateString('zh-CN')}
       </p>

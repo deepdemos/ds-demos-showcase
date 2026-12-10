@@ -29,6 +29,13 @@ const (
 	// reviewReasonMax 与 demo_timeline.message 的 CHECK（<= 500）和
 	// audit_log.reason 的 CHECK 一致。在这里先挡一次，报错才说得清是哪一列。
 	reviewReasonMax = 500
+
+	// 作品与策展域权限键（与 db/schema/20-governance.sql 及迁移种子行逐字一致）。
+	PermReview         = "demo.review"
+	PermPublish        = "demo.publish"
+	PermFeatured       = "demo.featured"
+	PermCurate         = "demo.curate"
+	PermProposalReview = "proposal.review"
 )
 
 var (

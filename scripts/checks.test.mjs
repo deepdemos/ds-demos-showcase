@@ -10,6 +10,7 @@ import {
   handwrittenFiles,
   isDocsOnly,
   isGeneratedFile,
+  isVendoredFontShard,
   parseChangedFiles,
   validatePullRequest,
 } from './check-pr.mjs';
@@ -227,6 +228,39 @@ test('isGeneratedFile：只认三个已知生成目录', () => {
   assert.equal(isGeneratedFile('backend/internal/httpapi/identity.go'), false);
   assert.equal(isGeneratedFile('web/src/api/genx/a.ts'), false);
   assert.equal(isGeneratedFile(undefined), false);
+});
+
+test('isVendoredFontShard：只放行 archive/fonts 下的 .woff2 分片并拒绝越界路径与非字体文件', () => {
+  assert.equal(isVendoredFontShard('web/public/archive/fonts/misans-webfont-4.3.1/regular/0.woff2'), true);
+  assert.equal(isVendoredFontShard('web/public/archive/fonts/NOTICE.txt'), false);
+  assert.equal(isVendoredFontShard('web/public/archive/fonts/MiSans-license.pdf'), false);
+  assert.equal(isVendoredFontShard('web/public/archive/fonts/evil.js'), false);
+  assert.equal(isVendoredFontShard('web/public/archive/fonts/../assets/a.woff2'), false);
+  assert.equal(isVendoredFontShard('web/public/other/0.woff2'), false);
+  assert.equal(isVendoredFontShard(undefined), false);
+});
+
+test('PR 门禁：archive/fonts 下的 .woff2 分片不计入手写文件数，同批手写与许可文件仍计入上限', () => {
+  const shards = Array.from(
+    { length: 60 },
+    (_, i) => `web/public/archive/fonts/misans-webfont-4.3.1/regular/${i}.woff2`,
+  );
+  const okFiles = [...shards, 'web/public/archive/fonts/NOTICE.txt', 'web/src/components/ui/archive/fonts.css'];
+  const size = handwrittenFiles(okFiles);
+  assert.equal(size.files, 2);
+  assert.equal(size.skipped.length, 60);
+  assert.deepEqual(
+    validatePullRequest({ title: 'feat(explore): 引入内置 MiSans 字体分片', body: 'Refs #637', files: okFiles }),
+    [],
+  );
+
+  const tooManyHand = [...shards, ...Array.from({ length: 21 }, (_, i) => `web/src/f${i}.ts`)];
+  const errors = validatePullRequest({
+    title: 'feat(explore): 混入过多手写文件',
+    body: 'Refs #637',
+    files: tooManyHand,
+  });
+  assert.ok(errors.some((error) => error.includes('文件上限')));
 });
 
 // 行数门禁与 PR 门禁共用同一份生成目录名单：两边各写一份的话，
