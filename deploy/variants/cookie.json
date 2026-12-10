@@ -1,0 +1,9 @@
+{
+  "prodName": "__Host-dd_variant",
+  "devName": "dd_variant",
+  "path": "/",
+  "valueMaxLength": 64,
+  "httpOnly": true,
+  "sameSite": "Lax",
+  "maxAgeSeconds": 2592000
+}

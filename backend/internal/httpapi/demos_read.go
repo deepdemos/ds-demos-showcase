@@ -73,7 +73,7 @@ func (h *Handler) ListDemos(w http.ResponseWriter, r *http.Request, params api.L
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	// 四个筛选：维度内 OR、维度间 AND（见 demos.sql 的注释）。
+	// 五个筛选：维度内 OR、维度间 AND（见 demos.sql 的注释）。
 	// 空的与全空格的 slug 直接丢掉——`?genre=` 是「没选」而不是「选了一个空值」。
 	genre, ok := filterSlugs(params.Genre)
 	if !ok {
@@ -95,9 +95,14 @@ func (h *Handler) ListDemos(w http.ResponseWriter, r *http.Request, params api.L
 		writeError(w, http.StatusBadRequest, api.InvalidParam, "筛选条件太多，每个维度最多 50 个")
 		return
 	}
+	author, ok := filterAuthors(params.Author)
+	if !ok {
+		writeError(w, http.StatusBadRequest, api.InvalidParam, "筛选条件太多，每个维度最多 50 个")
+		return
+	}
 
 	filters := store.CountPublishedDemosParams{
-		Q: q, Genre: genre, Technique: technique, Subject: subject, Model: model,
+		Q: q, Genre: genre, Technique: technique, Subject: subject, Model: model, Author: author,
 	}
 	total, err := h.queries.CountPublishedDemos(ctx, filters)
 	if err != nil {
@@ -113,6 +118,7 @@ func (h *Handler) ListDemos(w http.ResponseWriter, r *http.Request, params api.L
 		Technique: technique,
 		Subject:   subject,
 		Model:     model,
+		Author:    author,
 		Sort:      sortBy,
 		Seed:      strconv.FormatInt(seed, 10),
 		RowOffset: int32((page - 1) * pageSize),
