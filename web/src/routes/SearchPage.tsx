@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, EmptyState, ErrorState, Input, Pagination, Skeleton } from '@/components/ui';
 import { Page } from '@/components/layout/page';
-import { DemoCard } from '@/features/demo/demo-card';
+import { DemoResultList } from '@/features/demo/demo-views';
 import {
   listClassifications,
   listDemos,
@@ -13,6 +13,7 @@ import {
   type DemoList,
   type Model,
 } from '@/api';
+import shared from './public-pages.module.css';
 
 const PAGE_SIZE = 20;
 const SEARCH_TYPES = ['all', 'demos', 'models', 'classifications'] as const;
@@ -57,6 +58,7 @@ interface GroupSectionProps {
   skeletonHeight: string;
   children: ReactNode;
 }
+
 function GroupSection({
   id,
   title,
@@ -71,11 +73,11 @@ function GroupSection({
     <section aria-labelledby={id}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-baseline gap-2">
-          <h2 id={id} className="m-0 text-base font-semibold">
+          <h2 id={id} className="m-0 text-base font-semibold text-[var(--ink-1)]">
             {title}
           </h2>
           {count !== undefined ? (
-            <span className="text-sm text-gray-500">共 {count} 条</span>
+            <span className={shared.mono + ' text-sm text-[var(--ink-4)]'}>共 {count} 条</span>
           ) : null}
         </div>
         {action}
@@ -95,11 +97,12 @@ function GroupSection({
           />
         </div>
       ) : null}
-      {isEmpty ? <p className="mt-4 text-sm text-gray-500">没有匹配的{title}。</p> : null}
+      {isEmpty ? <p className="mt-4 text-sm text-[var(--ink-4)]">没有匹配的{title}。</p> : null}
       {children}
     </section>
   );
 }
+
 interface CatalogRow {
   key: string;
   to: string;
@@ -107,27 +110,37 @@ interface CatalogRow {
   subtitle: string;
   meta?: string;
 }
+
 function CatalogList({ rows }: { rows: CatalogRow[] }) {
   if (rows.length === 0) return null;
   return (
-    <ul className="mt-4 list-none divide-y divide-gray-200 border-y border-gray-200 p-0">
+    <ul
+      className={
+        shared.sheet + ' mt-4 list-none divide-y divide-[var(--line-1)] p-0 overflow-hidden'
+      }
+    >
       {rows.map((row) => (
-        <li key={row.key} className="flex flex-wrap items-center justify-between gap-2 py-3">
+        <li key={row.key} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
           <div className="min-w-0">
             <Link
-              className="font-medium text-gray-900 underline-offset-2 hover:underline"
+              className="font-medium text-[var(--ink-1)] underline-offset-2 hover:underline"
               to={row.to}
             >
               {row.title}
             </Link>
-            <p className="m-0 mt-0.5 text-xs text-gray-500">{row.subtitle}</p>
+            <p className={shared.mono + ' m-0 mt-0.5 text-xs text-[var(--ink-4)]'}>
+              {row.subtitle}
+            </p>
           </div>
-          {row.meta ? <span className="text-xs text-gray-500">{row.meta}</span> : null}
+          {row.meta ? (
+            <span className={shared.mono + ' text-xs text-[var(--ink-3)]'}>{row.meta}</span>
+          ) : null}
         </li>
       ))}
     </ul>
   );
 }
+
 export function SearchPage() {
   const [params, setParams] = useSearchParams();
   const q = (params.get('q') ?? '').trim();
@@ -135,6 +148,7 @@ export function SearchPage() {
   const page = Math.max(1, Number(params.get('page')) || 1);
   const [draft, setDraft] = useState(q);
   useEffect(() => setDraft(q), [q]);
+
   // queryKey 不包含 type：切换分组只改 URL，不重复发请求。
   const demosQuery = useQuery({
     queryKey: ['search', 'demos', q, page],
@@ -163,6 +177,7 @@ export function SearchPage() {
     },
     enabled: q !== '',
   });
+
   const needle = q.toLowerCase();
   const matchedModels = useMemo(
     () => (q === '' ? [] : (modelsQuery.data ?? []).filter((m) => matchesModel(m, needle))),
@@ -178,6 +193,7 @@ export function SearchPage() {
       matchesClassification(item, dimensionLabels.get(item.dimension) ?? item.dimension, needle),
     );
   }, [classificationsQuery.data, dimensionLabels, needle, q]);
+
   const visibleDemos = demosQuery.data ? demosQuery.data.items.slice(0, PAGE_SIZE) : [];
   const modelRows: CatalogRow[] = matchedModels.slice(0, PAGE_SIZE).map((m) => ({
     key: m.slug,
@@ -195,6 +211,7 @@ export function SearchPage() {
       subtitle: (dimensionLabels.get(item.dimension) ?? item.dimension) + ' · ' + item.slug,
       meta: item.demoCount + ' 个作品',
     }));
+
   function submit(event: FormEvent) {
     event.preventDefault();
     const next = new URLSearchParams();
@@ -202,38 +219,53 @@ export function SearchPage() {
     if (type !== 'all') next.set('type', type);
     setParams(next);
   }
+
+  function clearSearch() {
+    setDraft('');
+    setParams(new URLSearchParams());
+  }
+
   function updateParam(key: 'type' | 'page', value: string | null) {
     const next = new URLSearchParams(params);
     if (value === null) next.delete(key);
     else next.set(key, value);
     setParams(next);
   }
+
   return (
     <Page title="搜索" description={q ? '关键词：' + q : '按关键词搜索公开作品、模型与分类。'}>
-      <form className="mt-6 flex max-w-xl items-end gap-2" onSubmit={submit} role="search">
-        <label className="flex flex-1 flex-col gap-1 text-sm">
-          关键词
-          <Input
-            fullWidth
-            type="search"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="作品、模型或分类里的词"
-            maxLength={100}
-            aria-label="搜索作品"
-          />
-        </label>
-        <Button type="submit" primary>
-          搜索
-        </Button>
-      </form>
+      <div className={'mt-6 ' + shared.searchHero}>
+        <form className="flex items-end gap-2" onSubmit={submit} role="search">
+          <label className="flex flex-1 flex-col gap-1 text-sm text-[var(--ink-2)]">
+            关键词
+            <Input
+              fullWidth
+              type="search"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="作品、模型或分类里的词"
+              maxLength={100}
+              aria-label="搜索作品"
+            />
+          </label>
+          <Button type="submit" primary>
+            搜索
+          </Button>
+          {q !== '' ? (
+            <Button type="button" onClick={clearSearch}>
+              清除
+            </Button>
+          ) : null}
+        </form>
+      </div>
+
       {q === '' ? (
         <div className="mt-6">
           <EmptyState
             title="还没有搜索"
             description="输入关键词后按搜索。"
             action={
-              <Link className="text-sm underline" to="/demos">
+              <Link className={shared.textLink} to="/demos">
                 去作品库
               </Link>
             }
@@ -267,7 +299,7 @@ export function SearchPage() {
                 count={demosQuery.data?.total}
                 action={
                   type === 'all' && demosQuery.data && demosQuery.data.total > 0 ? (
-                    <Link className="text-sm underline" to={'/demos?q=' + encodeURIComponent(q)}>
+                    <Link className={shared.textLink} to={'/demos?q=' + encodeURIComponent(q)}>
                       查看全部作品
                     </Link>
                   ) : null
@@ -278,13 +310,9 @@ export function SearchPage() {
               >
                 {demosQuery.data && visibleDemos.length > 0 ? (
                   <>
-                    <ul className="mt-4 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
-                      {visibleDemos.map((demo) => (
-                        <li key={demo.slug}>
-                          <DemoCard demo={demo} />
-                        </li>
-                      ))}
-                    </ul>
+                    <div className="mt-2">
+                      <DemoResultList items={visibleDemos} signature={`${q}|${page}`} view="grid" />
+                    </div>
                     {type === 'demos' ? (
                       <div className="mt-4 flex justify-end">
                         <Pagination
@@ -310,7 +338,7 @@ export function SearchPage() {
                 count={modelsQuery.data ? matchedModels.length : undefined}
                 action={
                   modelsQuery.data && matchedModels.length > 0 ? (
-                    <Link className="text-sm underline" to="/models">
+                    <Link className={shared.textLink} to="/models">
                       查看全部模型
                     </Link>
                   ) : null

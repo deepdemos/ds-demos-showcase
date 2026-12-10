@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import {
   Button,
-  Checkbox,
   EmptyState,
   ErrorState,
   Input,
@@ -12,8 +11,16 @@ import {
   Skeleton,
 } from '@/components/ui';
 import { Page } from '@/components/layout/page';
-import { DemoCard } from '@/features/demo/demo-card';
-import { RecommendationStrip } from '@/features/demo/recommendation-strip';
+import { DemosFeaturedShowcase } from '@/features/demo/DemosFeaturedShowcase';
+import {
+  DemoResultList,
+  DemoViewSwitcher,
+  readDemoView,
+  type DemoView,
+} from '@/features/demo/demo-views';
+import { DemosFilterPanel } from '@/features/demo/demos-filter-panel';
+import shared from './public-pages.module.css';
+import styles from './DemosPage.module.css';
 import {
   listClassifications,
   listDemos,
@@ -25,6 +32,9 @@ import {
 } from '@/api';
 
 const PAGE_SIZE = 12;
+
+/** 结果区在加载中 / 还没有数据时先空着：它要保持挂载，换一批时的离场旧卡才有地方画。 */
+const NO_ITEMS: never[] = [];
 
 /** 四个可筛维度。顺序与契约里的参数顺序一致。 */
 const FACETS = ['genre', 'technique', 'subject', 'model'] as const;
@@ -131,6 +141,8 @@ export function DemosPage() {
   const activeFacets = FACETS.reduce((n, f) => n + facets[f].length, 0);
   const sort = readSort(searchParams.get('sort'));
   const seed = readSeed(searchParams.get('seed'));
+  // 摆放方式也放 URL：分享出去的链接落在同一副样子上，后退能回到上一种摆法。
+  const view = readDemoView(searchParams.get('view'));
 
   // URL 变了（后退、点链接）就把输入框同步过来；否则输入框会停在旧词上，
   // 看起来像「搜索没生效」。
@@ -195,6 +207,13 @@ export function DemosPage() {
     setSearchParams(params);
   };
 
+  const changeView = (next: DemoView) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'grid') params.delete('view');
+    else params.set('view', next);
+    setSearchParams(params);
+  };
+
   const goToPage = (next: number) => {
     const params = new URLSearchParams(searchParams);
     if (next <= 1) params.delete('page');
@@ -225,167 +244,231 @@ export function DemosPage() {
     setSearchParams(params);
   };
 
-  return (
-    <Page title="作品库" description={(q ? `搜索「${q}」，` : '') + SORT_NOTES[sort]}>
-      <div className="mt-6">
-        {/* 排序：三种口径（SCH-006）。放 URL 里，刷新/后退都保持同一个视角。 */}
-        <div className="flex max-w-xs flex-col gap-1 text-sm">
-          <label htmlFor="demos-sort">排序</label>
-          <Select
-            id="demos-sort"
-            value={sort}
-            options={SORT_OPTIONS}
-            onChange={(next) => changeSort(next as SortMode)}
-          />
-        </div>
+  // 顶部快捷形态胶囊：只列当前有公开作品的形态项；再点当前已选胶囊则回到「全部」。
+  const quickGenres = (catalog.data?.items ?? []).filter(
+    (c) => c.dimension === 'genre' && c.demoCount > 0,
+  );
+  const activeQuickGenre = facets.genre.length === 1 ? facets.genre[0] : '';
 
-        <form className="mt-4 flex max-w-xl items-end gap-2" onSubmit={submitSearch} role="search">
-          <label className="flex flex-1 flex-col gap-1 text-sm">
-            关键词
+  const selectQuickGenre = (slug: string) => {
+    const params = new URLSearchParams(searchParams);
+    params.delete('genre');
+    if (slug && activeQuickGenre !== slug) params.append('genre', slug);
+    params.delete('page');
+    setSearchParams(params);
+  };
+
+  // 结果集的指纹：页码 / 搜索词 / 排序 / 筛选。它一变就是「换了一批」，归档动效（M-04）由此触发。
+  const signature = [
+    page,
+    q,
+    sort,
+    seed,
+    facets.genre,
+    facets.technique,
+    facets.subject,
+    facets.model,
+  ]
+    .map((part) => (Array.isArray(part) ? part.join(',') : String(part)))
+    .join('|');
+
+  // 已选条件的 chip 标签：分类维度查目录项的 label，模型维度查模型名；缺项回落 slug。
+  const activeChips = FACETS.flatMap((facet) =>
+    facets[facet].map((slug) => ({
+      facet,
+      slug,
+      label:
+        facet === 'model'
+          ? (models.data?.find((m) => m.slug === slug)?.name ?? slug)
+          : (catalog.data?.items.find((c) => c.dimension === facet && c.slug === slug)?.label ??
+            slug),
+    })),
+  );
+
+  return (
+    <Page
+      title="作品库"
+      description={(q ? `搜索「${q}」，` : '') + SORT_NOTES[sort]}
+      actions={data ? <span className={styles.headerMeta}>共 {data.total} 件</span> : undefined}
+    >
+      {/* 顶部精选展窗 + 为你推荐条：仅复用当页列表与推荐查询，不额外触发 listDemos。 */}
+      <div className={styles.recSlot}>
+        <DemosFeaturedShowcase
+          pageDemos={data?.items ?? []}
+          showCarousel={!q && activeFacets === 0 && page === 1}
+        />
+      </div>
+
+      {/* 无框单基线工具条：左侧形态快捷胶囊 + 右侧排序与搜索。 */}
+      <div className={styles.toolbar}>
+        {quickGenres.length > 0 ? (
+          <div className={styles.segmented} role="group" aria-label="按形态筛选">
+            <Button
+              type="button"
+              inline
+              className={styles.segmentedBtn}
+              aria-pressed={facets.genre.length === 0}
+              disabled={isFetching}
+              onClick={() => selectQuickGenre('')}
+            >
+              全部
+            </Button>
+            {quickGenres.map((c) => (
+              <Button
+                key={c.slug}
+                type="button"
+                inline
+                className={styles.segmentedBtn}
+                aria-pressed={activeQuickGenre === c.slug}
+                disabled={isFetching}
+                onClick={() => selectQuickGenre(c.slug)}
+              >
+                <span>{c.label}</span>
+                <span className={styles.segmentedCount}>{c.demoCount}</span>
+              </Button>
+            ))}
+          </div>
+        ) : null}
+
+        <div className={styles.toolbarEnd}>
+          <DemoViewSwitcher value={view} onChange={changeView} />
+
+          {/* 排序：三种口径（SCH-006）。放 URL 里，刷新/后退都保持同一个视角。 */}
+          <div className={styles.sortWrap}>
+            <label htmlFor="demos-sort" className="sr-only">
+              排序
+            </label>
+            <Select
+              id="demos-sort"
+              value={sort}
+              options={SORT_OPTIONS}
+              onChange={(next) => changeSort(next as SortMode)}
+            />
+          </div>
+
+          <form className={styles.searchForm} onSubmit={submitSearch} role="search">
             <Input
               type="search"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="标题、简介或分类里的词"
+              placeholder="标题或简介里的词"
               maxLength={100}
               aria-label="搜索作品"
+              className={styles.searchInputWrap}
+              inputClassName={styles.searchInput}
             />
-          </label>
-          <Button type="submit" primary>
-            搜索
-          </Button>
-          {q ? (
-            <Button type="button" onClick={clearSearch}>
-              清除
+            <Button type="submit" primary>
+              搜索
             </Button>
-          ) : null}
-        </form>
-
-        {/* 推荐条自己决定渲不渲染：未登录、没有种子、读失败都整块不出。 */}
-        <div className="mt-6">
-          <RecommendationStrip />
+            {q ? (
+              <Button type="button" onClick={clearSearch}>
+                清除
+              </Button>
+            ) : null}
+          </form>
         </div>
-
-        {/*
-          筛选器只在目录读到之后出现：目录没来时给出一个空壳会让人以为「一个都筛不了」。
-          只列「至少有一件作品在用」（demoCount > 0）或「当前已选中」的词条——
-          92 条里大半是 0，全列出来会把筛选器变成一面墙。
-        */}
-        {catalog.data ? (
-          <details className="mt-4 max-w-xl" open={activeFacets > 0}>
-            <summary className="cursor-pointer text-sm text-gray-600">
-              筛选{activeFacets > 0 ? `（已选 ${activeFacets} 项）` : ''}
-              {activeFacets > 0 ? (
-                <span className="ml-3">
-                  <Button type="button" inline onClick={clearFacets}>
-                    清除筛选
-                  </Button>
-                </span>
-              ) : null}
-            </summary>
-
-            <div className="mt-3 flex flex-col gap-3">
-              {catalog.data.dimensions.map((dim) => {
-                const options = catalog.data.items.filter(
-                  (c) =>
-                    c.dimension === dim.dimension &&
-                    (c.demoCount > 0 || facets[dim.dimension].includes(c.slug)),
-                );
-                if (options.length === 0) return null;
-                return (
-                  <div key={dim.dimension} className="flex flex-col gap-1">
-                    <p className="m-0 text-xs text-gray-600">{dim.label}</p>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1">
-                      {options.map((c) => (
-                        <Checkbox
-                          key={`${c.dimension}:${c.slug}`}
-                          label={`${c.label}（${c.demoCount}）`}
-                          checked={facets[dim.dimension].includes(c.slug)}
-                          indeterminate={false}
-                          disabled={isFetching}
-                          onChange={(e) => toggleFacet(dim.dimension, c.slug, e.target.checked)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* 模型维度不在分类目录里：它来自 models 表，与分类是两套数据。 */}
-              {models.data && models.data.length > 0 ? (
-                <div className="flex flex-col gap-1">
-                  <p className="m-0 text-xs text-gray-600">模型</p>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1">
-                    {models.data.map((m) => (
-                      <Checkbox
-                        key={m.slug}
-                        label={m.name}
-                        checked={facets.model.includes(m.slug)}
-                        indeterminate={false}
-                        disabled={isFetching}
-                        onChange={(e) => toggleFacet('model', m.slug, e.target.checked)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          </details>
-        ) : null}
       </div>
 
-      {isPending && <Skeleton lines={6} lineHeight="h-24" />}
+      {/* 已选条件条：只在真的有筛选时出现；移除一枚 chip 与取消勾选同一条路径（都回第 1 页）。 */}
+      {activeFacets > 0 ? (
+        <div className={styles.activeBar}>
+          <span className={styles.activeLabel}>已选</span>
+          {activeChips.map(({ facet, slug, label }) => (
+            <span key={facet + ':' + slug} className={shared.chip}>
+              <span>{label}</span>
+              <Button
+                type="button"
+                inline
+                className={shared.chipRemove}
+                aria-label={'移除筛选 ' + label}
+                onClick={() => toggleFacet(facet, slug, false)}
+              >
+                ×
+              </Button>
+            </span>
+          ))}
+          <Button type="button" inline onClick={clearFacets}>
+            清除筛选
+          </Button>
+        </div>
+      ) : null}
+
+      {/*
+        筛选器只在目录读到之后出现：目录没来时给出一个空壳会让人以为「一个都筛不了」。
+        只列「至少有一件作品在用」（demoCount > 0）或「当前已选中」的词条——
+        92 条里大半是 0，全列出来会把筛选器变成一面墙。
+      */}
+      {catalog.data ? (
+        <DemosFilterPanel
+          catalog={catalog.data}
+          models={models.data}
+          facets={facets}
+          activeCount={activeFacets}
+          disabled={isFetching}
+          onToggle={toggleFacet}
+        />
+      ) : null}
+
+      {isPending && (
+        <div className={styles.stateWrap}>
+          <Skeleton lines={6} lineHeight="h-24" />
+        </div>
+      )}
 
       {isError && (
-        <ErrorState
-          title="作品列表加载失败"
-          description={error instanceof Error ? error.message : undefined}
-          onRetry={() => void refetch()}
-          retrying={isFetching}
-        />
+        <div className={styles.stateWrap}>
+          <ErrorState
+            title="作品列表加载失败"
+            description={error instanceof Error ? error.message : undefined}
+            onRetry={() => void refetch()}
+            retrying={isFetching}
+          />
+        </div>
       )}
 
       {data &&
         data.items.length === 0 &&
         (q ? (
-          <EmptyState
-            title="没有匹配的作品"
-            description={`「${q}」没有匹配到任何作品。换个词，或者清除搜索看全部。`}
-            action={
-              <Button type="button" onClick={clearSearch}>
-                清除搜索
-              </Button>
-            }
-          />
-        ) : (
-          <EmptyState
-            title="还没有公开的作品"
-            description="第一个作品发布并通过审核后，会出现在这里。"
-          />
-        ))}
-
-      {data && data.items.length > 0 && (
-        <>
-          <ul className="m-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
-            {data.items.map((demo) => (
-              <li key={demo.slug}>
-                <DemoCard demo={demo} />
-              </li>
-            ))}
-          </ul>
-
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <span className="whitespace-nowrap text-sm text-gray-500">共 {data.total} 个作品</span>
-
-            <Pagination
-              page={data.page}
-              pageCount={Math.max(1, Math.ceil(data.total / data.pageSize))}
-              onPageChange={goToPage}
-              disabled={isFetching}
+          <div className={styles.stateWrap}>
+            <EmptyState
+              title="没有匹配的作品"
+              description={`「${q}」没有匹配到任何作品。换个词，或者清除搜索看全部。`}
+              action={
+                <Button type="button" onClick={clearSearch}>
+                  清除搜索
+                </Button>
+              }
             />
           </div>
-        </>
-      )}
+        ) : (
+          <div className={styles.stateWrap}>
+            <EmptyState
+              title="还没有公开的作品"
+              description="第一个作品发布并通过审核后，会出现在这里。"
+            />
+          </div>
+        ))}
+
+      {/* 结果区常驻（加载中 / 空结果时只是空着）：换一批时旧卡的离场余影画在这里 */}
+      <DemoResultList
+        items={data?.items ?? NO_ITEMS}
+        signature={signature}
+        view={view}
+        hidden={!data || data.items.length === 0}
+      />
+
+      {data && data.items.length > 0 ? (
+        <div className={styles.resultBar}>
+          <span className={styles.resultCount}>共 {data.total} 个作品</span>
+
+          <Pagination
+            page={data.page}
+            pageCount={Math.max(1, Math.ceil(data.total / data.pageSize))}
+            onPageChange={goToPage}
+            disabled={isFetching}
+          />
+        </div>
+      ) : null}
     </Page>
   );
 }
