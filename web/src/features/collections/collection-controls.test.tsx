@@ -58,4 +58,36 @@ describe('CollectionControls', () => {
     fireEvent.click(screen.getByRole('button', { name: /重试/ }));
     await waitFor(() => expect(listCollections).toHaveBeenCalledTimes(2));
   });
+
+  test('已在默认夹时书签是实心的，aria-pressed 与文字同步为已收藏', async () => {
+    vi.mocked(getCollectionStatus).mockResolvedValue({
+      status: 200,
+      data: { inDefault: true, collectionIds: [] },
+    } as never);
+    vi.mocked(listCollections).mockResolvedValue({
+      status: 200,
+      data: {
+        items: [
+          {
+            id: 1,
+            name: '默认夹',
+            description: '',
+            isDefault: true,
+            visibility: 'private',
+            itemCount: 1,
+            createdAt: '2026-12-04T00:00:00Z',
+            updatedAt: '2026-12-04T00:00:00Z',
+          },
+        ],
+      },
+    } as never);
+
+    renderControl();
+
+    const button = await screen.findByRole('button', { name: '已收藏' });
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    // 图标对辅助技术隐藏，可访问名称只来自文字；实心与否落在 fill 上
+    expect(button.querySelector('svg')).toHaveAttribute('fill', 'currentColor');
+    expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
 });
