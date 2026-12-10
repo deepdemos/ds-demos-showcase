@@ -67,7 +67,7 @@ describe('真实路由树', () => {
   test('404 按清单的 not-found 宽度渲染', async () => {
     renderAt('/no-such-page');
     expect(await screen.findByRole('heading', { name: '404' })).toBeInTheDocument();
-    expect(document.querySelector('.max-w-3xl')).toBeInTheDocument();
-    expect(document.querySelector('.max-w-4xl')).toBeNull();
+    expect(document.querySelector('[data-page-width="narrow"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-page-width="wide"]')).toBeNull();
   });
 });

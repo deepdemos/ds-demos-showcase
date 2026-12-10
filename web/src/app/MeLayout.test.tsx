@@ -78,8 +78,7 @@ describe('MeLayout', () => {
       'href',
       '/me/notifications',
     );
-    // 「设置」没有服务端接口，是个空壳：不进导航，免得点进去只有一句「尚未接入」
-    expect(within(nav).queryByRole('link', { name: '设置' })).toBeNull();
+    expect(within(nav).getByRole('link', { name: '设置' })).toHaveAttribute('href', '/me/settings');
     expect(screen.getByText('我的作品正文')).toBeInTheDocument();
   });
 
