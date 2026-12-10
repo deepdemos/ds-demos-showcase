@@ -1,5 +1,6 @@
 import { AdminAppealsPage } from '@/routes/AdminAppealsPage';
 import { AdminAuditPage } from '@/routes/AdminAuditPage';
+import { AdminFeedbackPage } from '@/routes/AdminFeedbackPage';
 import { AdminFeaturedPage } from '@/routes/AdminFeaturedPage';
 import { AdminSettingsPage } from '@/routes/AdminSettingsPage';
 import { BenchmarkDetailPage } from '@/routes/BenchmarkDetailPage';
@@ -84,6 +85,7 @@ export const routeElements: RouteElementMap = {
   'admin-proposals': <ProposalsPage />,
   'admin-proposal': <ProposalDetailPage />,
   'admin-appeals': <AdminAppealsPage />,
+  'admin-feedback': <AdminFeedbackPage />,
   'admin-audit': <AdminAuditPage />,
   'admin-models': <AdminModelsPage />,
   'admin-featured': <AdminFeaturedPage />,

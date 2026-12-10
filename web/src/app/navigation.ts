@@ -16,6 +16,7 @@ export const ADMIN_PERMISSIONS = [
   'demo.rebuild',
   'content.erase',
   'proposal.review',
+  'feedback.review',
   ...MODEL_ADMIN_PERMISSIONS,
   'user.read',
   'user.status',
