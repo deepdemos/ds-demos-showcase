@@ -41,7 +41,7 @@ test('作品库列出作品，点进去能看到详情', async ({ app, screen })
 
   // 详情页的 h1 是作品标题，不论哪一条作品都会有；预览区由「运行台」承载。
   await expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(screen.getByRole('heading', { name: '运行台' })).toBeVisible();
+  await expect(screen.getByRole('heading', { name: '预览' })).toBeVisible();
 });
 
 test('未登录访问待审队列会被送回登录页', async ({ app, screen }) => {

@@ -136,7 +136,7 @@ export function AdminModelsPage() {
     );
   }
 
-  if (!hasAnyPermission(me, MODEL_ADMIN_PERMISSIONS)) {
+  if (me.role !== 'admin' && !hasAnyPermission(me, MODEL_ADMIN_PERMISSIONS)) {
     return (
       <Page title="模型导入">
         <EmptyState
