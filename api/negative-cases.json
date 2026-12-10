@@ -17,6 +17,15 @@
         }
       }
     ],
+    "GET /api/v1/admin/classifications": [
+      {
+        "case": "没有 classification.edit 权限的用户回 403，不返回词表",
+        "test": {
+          "file": "backend/internal/httpapi/classification_admin_integration_test.go",
+          "name": "TestIntegrationAdminClassificationList"
+        }
+      }
+    ],
     "GET /api/v1/admin/reviews/demo": [
       {
         "case": "没有 demo.review 权限的用户 403，不返回待审列表",
@@ -165,6 +174,33 @@
         "test": {
           "file": "backend/internal/httpapi/handlers_test.go",
           "name": "TestHealthzDatabaseDownDoesNotLeak"
+        }
+      }
+    ],
+    "PATCH /api/v1/admin/classifications/{id}": [
+      {
+        "case": "展示名为空回 400；不存在回 404",
+        "test": {
+          "file": "backend/internal/httpapi/classification_admin_integration_test.go",
+          "name": "TestIntegrationAdminClassificationRenameAndRetire"
+        }
+      }
+    ],
+    "POST /api/v1/admin/classifications/{id}/merge": [
+      {
+        "case": "跨维度合并与源有子项都回 409，源行不删",
+        "test": {
+          "file": "backend/internal/httpapi/classification_admin_integration_test.go",
+          "name": "TestIntegrationAdminClassificationMerge"
+        }
+      }
+    ],
+    "POST /api/v1/admin/classifications/{id}/retire": [
+      {
+        "case": "编号不是正整数回 400；有子项或已退役的分类项回 409，行不删",
+        "test": {
+          "file": "backend/internal/httpapi/classification_admin_integration_test.go",
+          "name": "TestIntegrationAdminClassificationRenameAndRetire"
         }
       }
     ],

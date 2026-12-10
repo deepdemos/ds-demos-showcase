@@ -26,6 +26,18 @@ type ServerInterface interface {
 	// 导入一份第三方基准快照
 	// (POST /api/v1/admin/benchmarks/import)
 	ImportBenchmarks(w http.ResponseWriter, r *http.Request)
+	// 管理端分类词表（含退役态与引用计数）
+	// (GET /api/v1/admin/classifications)
+	ListAdminClassifications(w http.ResponseWriter, r *http.Request)
+	// 分类项改名（slug 不动）
+	// (PATCH /api/v1/admin/classifications/{id})
+	UpdateAdminClassification(w http.ResponseWriter, r *http.Request, id int64)
+	// 合并分类项（软删，不删行）
+	// (POST /api/v1/admin/classifications/{id}/merge)
+	MergeAdminClassification(w http.ResponseWriter, r *http.Request, id int64)
+	// 退役分类项（不删行）
+	// (POST /api/v1/admin/classifications/{id}/retire)
+	RetireAdminClassification(w http.ResponseWriter, r *http.Request, id int64)
 	// 看这个作品挂在哪些渠道上
 	// (GET /api/v1/admin/demos/{slug}/channels)
 	ListDemoChannels(w http.ResponseWriter, r *http.Request, slug string)
@@ -335,6 +347,30 @@ func (_ Unimplemented) ListAdminAudit(w http.ResponseWriter, r *http.Request, pa
 // 导入一份第三方基准快照
 // (POST /api/v1/admin/benchmarks/import)
 func (_ Unimplemented) ImportBenchmarks(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 管理端分类词表（含退役态与引用计数）
+// (GET /api/v1/admin/classifications)
+func (_ Unimplemented) ListAdminClassifications(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 分类项改名（slug 不动）
+// (PATCH /api/v1/admin/classifications/{id})
+func (_ Unimplemented) UpdateAdminClassification(w http.ResponseWriter, r *http.Request, id int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 合并分类项（软删，不删行）
+// (POST /api/v1/admin/classifications/{id}/merge)
+func (_ Unimplemented) MergeAdminClassification(w http.ResponseWriter, r *http.Request, id int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 退役分类项（不删行）
+// (POST /api/v1/admin/classifications/{id}/retire)
+func (_ Unimplemented) RetireAdminClassification(w http.ResponseWriter, r *http.Request, id int64) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1107,6 +1143,119 @@ func (siw *ServerInterfaceWrapper) ImportBenchmarks(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ImportBenchmarks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminClassifications operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminClassifications(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminClassifications(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAdminClassification operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAdminClassification(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAdminClassification(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MergeAdminClassification operation middleware
+func (siw *ServerInterfaceWrapper) MergeAdminClassification(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MergeAdminClassification(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RetireAdminClassification operation middleware
+func (siw *ServerInterfaceWrapper) RetireAdminClassification(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RetireAdminClassification(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3936,6 +4085,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/admin/benchmarks/import", wrapper.ImportBenchmarks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/classifications", wrapper.ListAdminClassifications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/admin/classifications/{id}", wrapper.UpdateAdminClassification)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/admin/classifications/{id}/merge", wrapper.MergeAdminClassification)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/admin/classifications/{id}/retire", wrapper.RetireAdminClassification)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/admin/demos/{slug}/channels", wrapper.ListDemoChannels)

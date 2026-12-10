@@ -547,6 +547,64 @@ type AdminAppealList struct {
 	Total    int           `json:"total"`
 }
 
+// AdminClassification defines model for AdminClassification.
+type AdminClassification struct {
+	// Aliases 别名；只有 `subject` 会有
+	Aliases []string `json:"aliases"`
+
+	// ChildCount 以它为父项、且仍是 `active` 的子项数。已退役的子项不计入——它们不需要改挂，
+	// 也不该把父项永久锁死；而 `active` 子项只要还剩一个，合并与退役都会被拒绝。
+	ChildCount int `json:"childCount"`
+
+	// DemoCount 引用这一项的作品数，统计**全部** `demo_classifications` 行（含未发布、
+	// 已下架）。与公开目录那个只数已发布作品的 `demoCount` 不是同一个口径。
+	DemoCount int `json:"demoCount"`
+
+	// Description 说明，可为空串
+	Description string `json:"description"`
+
+	// Dimension 分类维度之一：`genre` / `technique` / `subject`
+	Dimension string `json:"dimension"`
+
+	// Id 库内主键；管理动作按它寻址，但公开链接用 `slug`
+	Id int64 `json:"id"`
+
+	// Label 展示名
+	Label string `json:"label"`
+
+	// MergedIntoId 合并归宿 id；非空表示这一项已被合并且状态是 `deprecated`
+	MergedIntoId *int64 `json:"mergedIntoId"`
+
+	// ParentId 父项 id，只有 `genre` 可能有；其余维度永远是 null
+	ParentId *int64 `json:"parentId"`
+
+	// Slug 稳定标识；改名不改变它
+	Slug string `json:"slug"`
+
+	// Sort 同维度内的排序值
+	Sort int `json:"sort"`
+
+	// Status 分类项状态：`active` / `deprecated`；合并后的源项也是 `deprecated`
+	Status string `json:"status"`
+}
+
+// AdminClassificationList defines model for AdminClassificationList.
+type AdminClassificationList struct {
+	Items []AdminClassification `json:"items"`
+}
+
+// AdminClassificationMerge defines model for AdminClassificationMerge.
+type AdminClassificationMerge struct {
+	// TargetId 归宿分类项 id；必须与源同维度、`active` 且没有归宿
+	TargetId int64 `json:"targetId"`
+}
+
+// AdminClassificationUpdate defines model for AdminClassificationUpdate.
+type AdminClassificationUpdate struct {
+	// Label 新的展示名；去掉首尾空白后不能为空
+	Label string `json:"label"`
+}
+
 // AdminFeaturedItem defines model for AdminFeaturedItem.
 type AdminFeaturedItem struct {
 	Channel string `json:"channel"`
@@ -2363,11 +2421,16 @@ type ProposalSourceDemo struct {
 
 // ProposalSubmission defines model for ProposalSubmission.
 type ProposalSubmission struct {
-	// Kind 提案 kind；当前白名单只有 `new_benchmark`
+	// Kind 提案 kind；当前白名单是 `new_benchmark` 与 `new_classification`
 	Kind string `json:"kind"`
 
 	// Payload 按 kind 的形状（与 `ck_proposals_payload` 同源的必填子集，应用层再收窄）。
 	// `new_benchmark` 要求 `name`；`homepage_url` / `publisher` / `description` / `category` 可选。
+	// `new_classification` 要求 `dimension` 与 `slug`，`label` 可选（缺省用 slug）。
+	// `slug` 是去重键 `dimension:slug` 的后半段，且大小写归一：折成小写后不能含
+	// 冒号、空白或控制字符（中文 slug 原样保留）；违者回 400。
+	// `dimension` 必须真实存在且是 `open` 维度；`fixed` 维度回 422，管理员先建值。
+	// 通过后只生成提案，不写 `classifications` 表。
 	Payload map[string]interface{} `json:"payload"`
 }
 
@@ -3209,6 +3272,12 @@ type ReviewAdminAppealJSONRequestBody = AppealDecision
 
 // ImportBenchmarksJSONRequestBody defines body for ImportBenchmarks for application/json ContentType.
 type ImportBenchmarksJSONRequestBody = BenchmarkImportRequest
+
+// UpdateAdminClassificationJSONRequestBody defines body for UpdateAdminClassification for application/json ContentType.
+type UpdateAdminClassificationJSONRequestBody = AdminClassificationUpdate
+
+// MergeAdminClassificationJSONRequestBody defines body for MergeAdminClassification for application/json ContentType.
+type MergeAdminClassificationJSONRequestBody = AdminClassificationMerge
 
 // AddDemoChannelJSONRequestBody defines body for AddDemoChannel for application/json ContentType.
 type AddDemoChannelJSONRequestBody = DemoChannelRequest
