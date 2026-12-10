@@ -12,7 +12,7 @@
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
  * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -34,11 +34,94 @@
  */
 import type {
   Error,
+  FeedbackReceipt,
+  FeedbackSubmission,
   MyProposal,
   ProposalSubmission,
   ProposalSubmissionResult,
   ProposalWithdrawn
 } from '../model';
+
+
+export type submitFeedbackResponse201 = {
+  data: FeedbackReceipt
+  status: 201
+}
+
+export type submitFeedbackResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type submitFeedbackResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type submitFeedbackResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type submitFeedbackResponseSuccess = (submitFeedbackResponse201) & {
+  headers: Headers;
+};
+export type submitFeedbackResponseError = (submitFeedbackResponse400 | submitFeedbackResponse401 | submitFeedbackResponse503) & {
+  headers: Headers;
+};
+
+export type submitFeedbackResponse = (submitFeedbackResponseSuccess | submitFeedbackResponseError)
+
+export const getSubmitFeedbackUrl = () => {
+
+
+
+
+  return `/api/v1/feedback`
+}
+
+/**
+ * 登录用户的说法通道（#522）。**只要求登录，不设权限键**——反馈的全部价值是
+ * 「普通用户不用 GitHub 也能把话说出来」，加一道权限等于把它关掉。
+ *
+ * 正文按**字符**（rune）计 10–2000：少于 10 是不成句的噪声，多于 2000 是
+ * 提工单而不是提反馈。两端都由应用层先挡，`feedbacks` 表的 CHECK 兜底。
+ *
+ * 不做匿名、不做回复线程、不做附件（#522 非目标）。提交后没有回执详情页，
+ * 处理结果由站内通知送达（`feedback.resolved` / `feedback.dismissed`）。
+ * @summary 提交一条站内反馈
+ */
+export const submitFeedback = async (feedbackSubmission: FeedbackSubmission, options?: RequestInit): Promise<submitFeedbackResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getSubmitFeedbackUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(feedbackSubmission)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: submitFeedbackResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as submitFeedbackResponse
+}
 
 
 export type submitProposalResponse202 = {

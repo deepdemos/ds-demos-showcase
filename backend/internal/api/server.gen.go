@@ -56,6 +56,9 @@ type ServerInterface interface {
 	// 整体替换精选池与排序
 	// (PUT /api/v1/admin/featured)
 	ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request)
+	// 反馈列表
+	// (GET /api/v1/admin/feedback)
+	ListAdminFeedback(w http.ResponseWriter, r *http.Request, params ListAdminFeedbackParams)
 	// 聚合收件箱
 	// (GET /api/v1/admin/inbox)
 	GetAdminInbox(w http.ResponseWriter, r *http.Request, params GetAdminInboxParams)
@@ -263,6 +266,9 @@ type ServerInterface interface {
 	// 首页精选作品列表
 	// (GET /api/v1/featured)
 	ListFeaturedDemos(w http.ResponseWriter, r *http.Request)
+	// 提交一条站内反馈
+	// (POST /api/v1/feedback)
+	SubmitFeedback(w http.ResponseWriter, r *http.Request)
 	// 当前登录者
 	// (GET /api/v1/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -428,6 +434,12 @@ func (_ Unimplemented) ListAdminFeatured(w http.ResponseWriter, r *http.Request)
 // 整体替换精选池与排序
 // (PUT /api/v1/admin/featured)
 func (_ Unimplemented) ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 反馈列表
+// (GET /api/v1/admin/feedback)
+func (_ Unimplemented) ListAdminFeedback(w http.ResponseWriter, r *http.Request, params ListAdminFeedbackParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -842,6 +854,12 @@ func (_ Unimplemented) PostDemoView(w http.ResponseWriter, r *http.Request, slug
 // 首页精选作品列表
 // (GET /api/v1/featured)
 func (_ Unimplemented) ListFeaturedDemos(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 提交一条站内反馈
+// (POST /api/v1/feedback)
+func (_ Unimplemented) SubmitFeedback(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1492,6 +1510,55 @@ func (siw *ServerInterfaceWrapper) ReplaceAdminFeatured(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReplaceAdminFeatured(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminFeedback operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminFeedback(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminFeedbackParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "status", r.URL.Query(), &params.Status)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "page", r.URL.Query(), &params.Page)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "pageSize", r.URL.Query(), &params.PageSize)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageSize", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminFeedback(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3451,6 +3518,26 @@ func (siw *ServerInterfaceWrapper) ListFeaturedDemos(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// SubmitFeedback operation middleware
+func (siw *ServerInterfaceWrapper) SubmitFeedback(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubmitFeedback(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
 
@@ -4381,6 +4468,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/v1/admin/featured", wrapper.ReplaceAdminFeatured)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/feedback", wrapper.ListAdminFeedback)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/admin/inbox", wrapper.GetAdminInbox)
 	})
 	r.Group(func(r chi.Router) {
@@ -4586,6 +4676,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/featured", wrapper.ListFeaturedDemos)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/feedback", wrapper.SubmitFeedback)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/me", wrapper.GetMe)
