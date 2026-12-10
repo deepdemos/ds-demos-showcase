@@ -181,7 +181,8 @@ test('投稿 → 待审 → 通过 → 发布 → 公开可见 → 可下载', a
   await screen.getByTestId('user-menu-trigger').click();
   await screen.getByRole('menuitem', { name: '登出' }).click();
   await app.open('/demos');
-  await expect(screen.getByText(title)).toBeVisible();
+  // 作品库会把同一件作品画在精选大窗、推荐条与结果列表三处：只在结果区里断言
+  await expect(screen.getByTestId('demo-results').getByText(title).first()).toBeVisible();
 
   // ---- 8. 匿名访问者能把作品下回去（DEMO-038~041）-----------------------
   //
@@ -192,7 +193,7 @@ test('投稿 → 待审 → 通过 → 发布 → 公开可见 → 可下载', a
   //
   // 用 fetch 直接读响应头而不是真点链接：`<a download>` 的落盘行为没法在
   // 页面上下文里断言，而「响应头对不对」才是我们真正能控制的那部分。
-  await screen.getByText(title).click();
+  await screen.getByTestId('demo-results').getByText(title).first().click();
 
   // 模型声明跟着版本走：投稿时声明的那一个，发布后匿名访问者也看得到。
   // 这一条串起了「表单 → 表单字段 → 版本级声明 → 详情接口 → 页面」整条链，
