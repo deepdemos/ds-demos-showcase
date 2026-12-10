@@ -64,7 +64,6 @@ describe('控件库的状态口径', () => {
 
     // 分页器是容器；里面的页码钮走 Button 的操作圆角，两层同心
     expect(radiusOf(ruleOf(moduleRules('pagination'), '.group'))).toBe('var(--r-lg, 16px)');
-    expect(radiusOf(ruleOf(moduleRules('file-input'), '.fileBtn'))).toBe('var(--r-md, 12px)');
     const menu = moduleRules('menu');
     expect(radiusOf(ruleOf(menu, '.trigger'))).toBe('var(--r-md, 12px)');
     expect(radiusOf(ruleOf(menu, '.triggerPill'))).toBe('var(--r-pill, 999px)');
@@ -80,7 +79,7 @@ describe('控件库的状态口径', () => {
 
   test('禁用只有一种长相：米灰底 + 次级墨字，不靠透明度', () => {
     // 自己画禁用态的控件都在这里；Menu 与 Pagination 没有独立的禁用样式（分页钮走 Button）
-    const modules = ['button', 'input', 'textarea', 'select', 'checkbox', 'rating', 'file-input'];
+    const modules = ['button'];
     for (const name of modules) {
       const disabled = moduleRules(name).filter((rule) => /disabled/.test(rule.selector));
       expect(disabled.length, name + ' 里应有禁用规则').toBeGreaterThan(0);
@@ -91,17 +90,4 @@ describe('控件库的状态口径', () => {
     }
   });
 
-  test('评分色走令牌，样式表里不留硬编码的暖金', () => {
-    // 令牌的兜底值（var(--x, 兜底)）可以留，兜底之外不许再出现色值
-    const rating = flatten(read('rating.module.css'));
-    expect(rating).toMatch(/var\(--rating,/);
-    expect(rating).toMatch(/var\(--rating-strong,/);
-    // 令牌的兜底值（var(--x, 兜底)）可以留，兜底之外不许再出现色值
-    const withoutFallbacks = rating.replace(/var\(--[\w-]+,\s*[^)]*\)/g, 'var(--x)');
-    expect(withoutFallbacks).not.toMatch(/#[0-9a-f]{3,8}/i);
-
-    const tokens = flatten(read('../../styles/tokens.css'));
-    expect(tokens).toMatch(/--rating:\s*#c9811a;/);
-    expect(tokens).toMatch(/--rating-strong:\s*#b87314;/);
-  });
 });

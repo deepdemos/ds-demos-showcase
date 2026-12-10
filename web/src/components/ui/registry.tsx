@@ -38,13 +38,12 @@ import { MenuDefaultDemo, MenuPillDemo } from './menu.demo';
 import { NavListHorizontalDemo, NavListVerticalDemo } from './nav-list.demo';
 import { PaginationDefaultDemo, PaginationDisabledDemo } from './pagination.demo';
 import {
-  SelectCompactDemo,
   SelectDefaultDemo,
   SelectDisabledDemo,
   SelectErrorDemo,
   SelectPlaceholderDemo,
 } from './select.demo';
-import { SkeletonArchiveDemo, SkeletonCardDemo, SkeletonDefaultDemo } from './skeleton.demo';
+import { SkeletonCardDemo, SkeletonDefaultDemo } from './skeleton.demo';
 import { ThemeToggleDemo } from './theme-toggle.demo';
 import { TextareaDefaultDemo, TextareaDisabledDemo, TextareaErrorDemo } from './textarea.demo';
 
@@ -318,15 +317,6 @@ export const controls: ControlSpec[] = [
   },
 
   {
-    id: 'select/compact',
-    component: 'Select',
-    name: '紧凑下拉选择',
-    category: 'selection',
-    description: '放进横向工具栏与筛选条时按内容自适应宽度，不挤压相邻标签。',
-    Demo: SelectCompactDemo,
-  },
-
-  {
     id: 'select/disabled',
     component: 'Select',
     name: '禁用下拉选择',
@@ -461,14 +451,6 @@ export const controls: ControlSpec[] = [
     category: 'feedback',
     description: '细条的高行版本，贴在面板、弹层这类小地方里。',
     Demo: SkeletonCardDemo,
-  },
-  {
-    id: 'skeleton/archive',
-    component: 'Skeleton',
-    name: '取档',
-    category: 'feedback',
-    description: '整块内容在取：空文件夹轮廓描边 + 耳签滑入。3 行及以上不传形态时默认就是它。',
-    Demo: SkeletonArchiveDemo,
   },
   {
     id: 'error-state/default',
