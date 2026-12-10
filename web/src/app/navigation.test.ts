@@ -47,19 +47,13 @@ describe('导航派生', () => {
 
   test('个人区二级导航使用 /me 地址，不混入管理入口', () => {
     const items = meNav(me(['demo.review']));
-    expect(items.map((item) => item.label)).toEqual([
-      '我的作品',
-      '收藏夹',
-      '浏览历史',
-      '通知',
-      '设置',
-    ]);
+    // 「设置」不进导航：它还没有服务端接口，是个空壳；地址保留，等接上再登记
+    expect(items.map((item) => item.label)).toEqual(['我的作品', '收藏夹', '浏览历史', '通知']);
     expect(items.map((item) => item.to)).toEqual([
       '/me/demos',
       '/me/collections',
       '/me/history',
       '/me/notifications',
-      '/me/settings',
     ]);
   });
 
@@ -69,7 +63,6 @@ describe('导航派生', () => {
       '/me/collections',
       '/me/history',
       '/me/notifications',
-      '/me/settings',
     ]);
   });
 

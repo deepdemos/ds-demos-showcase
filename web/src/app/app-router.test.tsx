@@ -68,6 +68,6 @@ describe('真实路由树', () => {
     renderAt('/no-such-page');
     expect(await screen.findByRole('heading', { name: '404' })).toBeInTheDocument();
     expect(document.querySelector('[data-page-width="narrow"]')).toBeInTheDocument();
-    expect(document.querySelector('[data-page-width="wide"]')).toBeNull();
+    expect(document.querySelector('[data-page-width="default"]')).toBeNull();
   });
 });
