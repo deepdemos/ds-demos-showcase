@@ -34,6 +34,22 @@ func (s *stub) ListAdminModels(_ http.ResponseWriter, _ *http.Request, _ api.Lis
 	s.hits = append(s.hits, "admin-models")
 }
 
+func (s *stub) ListAdminClassifications(http.ResponseWriter, *http.Request) {
+	s.hits = append(s.hits, "admin-classifications")
+}
+
+func (s *stub) UpdateAdminClassification(_ http.ResponseWriter, _ *http.Request, id int64) {
+	s.hits = append(s.hits, "update-classification:"+strconv.FormatInt(id, 10))
+}
+
+func (s *stub) MergeAdminClassification(_ http.ResponseWriter, _ *http.Request, id int64) {
+	s.hits = append(s.hits, "merge-classification:"+strconv.FormatInt(id, 10))
+}
+
+func (s *stub) RetireAdminClassification(_ http.ResponseWriter, _ *http.Request, id int64) {
+	s.hits = append(s.hits, "retire-classification:"+strconv.FormatInt(id, 10))
+}
+
 func (s *stub) CreateModel(_ http.ResponseWriter, _ *http.Request) {
 	s.hits = append(s.hits, "create-model")
 }
@@ -182,6 +198,10 @@ func (s *stub) GetUserProfile(_ http.ResponseWriter, _ *http.Request, username s
 
 func (s *stub) ListUserDemos(_ http.ResponseWriter, _ *http.Request, username string, _ api.ListUserDemosParams) {
 	s.hits = append(s.hits, "user-demos:"+username)
+}
+
+func (s *stub) ListUserCollections(_ http.ResponseWriter, _ *http.Request, username string, _ api.ListUserCollectionsParams) {
+	s.hits = append(s.hits, "user-collections:"+username)
 }
 
 func (s *stub) GetMyHistory(_ http.ResponseWriter, _ *http.Request, _ api.GetMyHistoryParams) {
@@ -380,6 +400,9 @@ func (s *stub) ReplaceAdminFeatured(http.ResponseWriter, *http.Request) {
 	s.hits = append(s.hits, "replace-featured")
 }
 
+func (s *stub) ListAdminAudit(http.ResponseWriter, *http.Request, api.ListAdminAuditParams) {
+}
+
 func (s *stub) ListAdminSettings(http.ResponseWriter, *http.Request) {
 	s.hits = append(s.hits, "admin-settings")
 }
@@ -405,6 +428,7 @@ func TestRouterUsesContractPaths(t *testing.T) {
 		{http.MethodGet, "/api/v1/me", "me"},
 		{http.MethodGet, "/api/v1/users/it-author", "user:it-author"},
 		{http.MethodGet, "/api/v1/users/it-author/demos", "user-demos:it-author"},
+		{http.MethodGet, "/api/v1/users/it-author/collections", "user-collections:it-author"},
 		{http.MethodGet, "/api/v1/me/history", "my-history"},
 		{http.MethodDelete, "/api/v1/me/history", "delete-my-history"},
 		{http.MethodPut, "/api/v1/me/history/settings", "history-settings"},
@@ -440,6 +464,11 @@ func TestRouterUsesContractPaths(t *testing.T) {
 		// 写成 "detail:upstream" 就说明上游搜索被 /api/v1/models/{slug} 抢走了。
 		{http.MethodGet, "/api/v1/models/upstream", "upstream-search"},
 		// 管理端厂商下拉：静态段与 slug-suggestion 同级，谁也不该抢谁的路由。
+		{http.MethodGet, "/api/v1/admin/classifications", "admin-classifications"},
+		// 动作段夹在 /admin/classifications/{id} 后面，不能被列表路由吃掉。
+		{http.MethodPatch, "/api/v1/admin/classifications/7", "update-classification:7"},
+		{http.MethodPost, "/api/v1/admin/classifications/7/merge", "merge-classification:7"},
+		{http.MethodPost, "/api/v1/admin/classifications/7/retire", "retire-classification:7"},
 		{http.MethodGet, "/api/v1/admin/models", "admin-models"},
 		{http.MethodGet, "/api/v1/admin/models/vendors", "model-vendors"},
 		// 合并 / 撤销合并（#598）：动作段夹在 /admin/models/{slug} 后面，不能被

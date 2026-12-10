@@ -126,6 +126,82 @@ func TestIntegrationSubmitProposalRejects(t *testing.T) {
 	}
 }
 
+// TestIntegrationSubmitProposalNewClassification 钉住 TAG-003：
+//
+// 普通用户对 open 维度提交新值 -> 生成提案，`classifications` 不新增行。
+// fixed 维度在入口就拒绝（422），不留下一条注定被驳回的提案。
+func TestIntegrationSubmitProposalNewClassification(t *testing.T) {
+	h, idSvc, pool := newSortHandler(t)
+	author, sid := registerVerified(t, pool, idSvc, registerInputFor(t, "分类提案作者"))
+	t.Cleanup(func() { cleanupAuthor(t, pool, author.Sub) })
+
+	tag := uniq()
+	slug := "it-prop-subject-" + tag
+	cleanupProposal := func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM proposals WHERE kind = 'new_classification' AND dedupe_key = $1`, "subject:"+slug)
+	}
+	cleanupProposal()
+	t.Cleanup(cleanupProposal)
+
+	body := `{"kind":"new_classification","payload":{"dimension":"subject","slug":"` + slug + `","label":"测试题材"}}`
+	first := decodeProposalJSON[api.ProposalSubmissionResult](t, submitProposal(t, h, sid, body))
+	if !first.Created {
+		t.Fatal("第一次提交 created = false，想要 true")
+	}
+
+	var classRows, proposalRows int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM classifications WHERE dimension = 'subject' AND slug = $1`, slug).Scan(&classRows); err != nil {
+		t.Fatalf("查分类失败: %v", err)
+	}
+	if classRows != 0 {
+		t.Fatalf("提交提案就写了 classifications，实际 %d 行", classRows)
+	}
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM proposals WHERE kind = 'new_classification' AND dedupe_key = $1`, "subject:"+slug).Scan(&proposalRows); err != nil {
+		t.Fatalf("查提案失败: %v", err)
+	}
+	if proposalRows != 1 {
+		t.Fatalf("提案行数 = %d，想要 1", proposalRows)
+	}
+
+	// 重复提交幂等。
+	second := decodeProposalJSON[api.ProposalSubmissionResult](t, submitProposal(t, h, sid, body))
+	if second.Created || second.Id != first.Id {
+		t.Fatalf("重复提交 = %+v，想要复用 %d", second, first.Id)
+	}
+
+	// fixed 维度：422，不落库。
+	fixed := `{"kind":"new_classification","payload":{"dimension":"genre","slug":"it-prop-genre-` + tag + `"}}`
+	if rec := submitProposal(t, h, sid, fixed); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("fixed 维度 = %d，想要 422：%s", rec.Code, rec.Body.String())
+	}
+	// 未登记维度 / 缺 slug / 多余字段 / slug 里带冒号：400。
+	// 最后一条是去重键的事：`subject:<slug>` 里再出现冒号就拆不开了。
+	for _, bad := range []string{
+		`{"kind":"new_classification","payload":{"dimension":"mood","slug":"` + tag + `"}}`,
+		`{"kind":"new_classification","payload":{"dimension":"subject"}}`,
+		`{"kind":"new_classification","payload":{"dimension":"subject","slug":"` + tag + `","scores":[]}}`,
+		`{"kind":"new_classification","payload":{"dimension":"subject","slug":"cs:go-` + tag + `"}}`,
+	} {
+		if rec := submitProposal(t, h, sid, bad); rec.Code != http.StatusBadRequest {
+			t.Fatalf("非法分类提案 %s = %d，想要 400", bad, rec.Code)
+		}
+	}
+	if rec := submitProposal(t, h, "", body); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("未登录提交分类提案 = %d，想要 401", rec.Code)
+	}
+
+	var pending int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM proposals WHERE kind = 'new_classification' AND status = 'pending'`).Scan(&pending); err != nil {
+		t.Fatalf("查 pending 失败: %v", err)
+	}
+	if pending != 1 {
+		t.Fatalf("pending 分类提案 = %d，想要 1（被拒的提交不该落库）", pending)
+	}
+}
+
 // TestIntegrationSubmitProposalDedupes 同一个榜名只留一条 pending。
 func TestIntegrationSubmitProposalDedupes(t *testing.T) {
 	h, idSvc, pool := newSortHandler(t)

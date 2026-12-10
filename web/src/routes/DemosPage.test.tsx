@@ -130,6 +130,40 @@ test('简介命中的结果带标注', async () => {
 });
 
 /**
+ * 分类命中也要标出来。
+ *
+ * 分类文本不在卡片标题里，只命中分类时用户同样看不到关键词；
+ * 复用同一处标注层级即可，不另做视觉。
+ */
+test('分类命中的结果带标注', async () => {
+  vi.mocked(listDemos).mockResolvedValue({
+    status: 200,
+    data: {
+      items: [
+        {
+          slug: 'a',
+          title: '标题里没有关键词',
+          coverUrl: null,
+          createdAt: '2026-11-01T00:00:00Z',
+          lifecycleState: 'published',
+          matchedIn: 'classification',
+        },
+      ],
+      page: 1,
+      pageSize: 12,
+      total: 1,
+    },
+  } as never);
+
+  renderAt('/demos?q=扩散模型');
+
+  await waitFor(() => {
+    expect(screen.getByText('分类命中')).toBeTruthy();
+  });
+  expect(screen.queryByText('简介命中')).toBeNull();
+});
+
+/**
  * 输入框要跟着 URL 走。
  *
  * 从别的页面点链接进来、或按浏览器后退时，URL 变了而输入框还停在旧词上，

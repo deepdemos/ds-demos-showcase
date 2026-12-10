@@ -26,7 +26,7 @@ FROM nginx:1.27-alpine
 # 所以 API 上游地址是运行时变量（`${API_UPSTREAM}`），不是写死的。
 COPY deploy/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY deploy/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
-COPY --from=build /src/web/dist /usr/share/nginx/html
+COPY --from=build /src/web/dist /usr/share/nginx/html/classic
 
 ENV API_UPSTREAM=api:8080
 
