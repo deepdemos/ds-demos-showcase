@@ -94,7 +94,11 @@ export function checkNegativeCases({ casesFile = CASES_FILE, surfaceFile = SURFA
   }
 
   // 3) 契约外处理器也必须覆盖（它们同样对外可达）。
-  const outsideRequired = requiredOutside ?? ['GET /preview/{slug}/*', 'GET /download/{slug}'];
+  const outsideRequired = requiredOutside ?? [
+    'GET /preview/{slug}/*',
+    'GET /download/{slug}',
+    'GET /_frontend/{id}',
+  ];
   for (const endpoint of outsideRequired) {
     if (!Array.isArray(outside[endpoint]) || outside[endpoint].length === 0) {
       problems.push(`契约外端点没有反例：${endpoint}`);

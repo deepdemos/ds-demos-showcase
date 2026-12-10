@@ -62,6 +62,11 @@ const (
 	// previewCSP 见上面「同源渲染的隔离」。
 	// 不给 allow-same-origin 是刻意的：给了它，sandbox 就等于没有。
 	previewCSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock"
+
+	// previewUnavailableDetail 是「判定可见性的后端暂时不可用」时的 503 文案。
+	// 与 404 分开是刻意的：权限查询失败不是「作品不存在」，混进 404 就等于
+	// 告诉作者作品没了，而真正的问题（库连不上 / 超时）连日志都没人去看。
+	previewUnavailableDetail = "服务暂时不可用，请稍后再试。"
 )
 
 // Preview 托管作品文件。
@@ -72,11 +77,16 @@ type Preview struct {
 	queries  *store.Queries
 	files    storage.Store
 	identity *identity.Service
+	authz    *identity.Authorizer
 }
 
 // NewPreview 组装预览处理器。files 为 nil 表示存储未接线，所有预览返回 404。
 func NewPreview(queries *store.Queries, files storage.Store, identitySvc *identity.Service) *Preview {
-	return &Preview{queries: queries, files: files, identity: identitySvc}
+	var authz *identity.Authorizer
+	if identitySvc != nil {
+		authz = identity.NewAuthorizer(identitySvc, identity.NewStorePermissionChecker(queries))
+	}
+	return &Preview{queries: queries, files: files, identity: identitySvc, authz: authz}
 }
 
 // ServeHTTP 处理 `/preview/{slug}/{rest...}`。
@@ -144,7 +154,12 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	published := row.LifecycleState == "published" &&
 		row.HasPublishedRevision &&
 		row.HasVisibleChannel
-	privilegedView := p.mayPreviewDraft(ctx, r, row.AuthorSub)
+	privilegedView, permErr := p.mayPreviewDraft(ctx, r, row.AuthorSub)
+	if permErr != nil {
+		slog.Error("preview: 判可见性权限失败", "slug", slug, "err", permErr)
+		previewError(w, r, http.StatusServiceUnavailable, previewUnavailableDetail)
+		return
+	}
 	if !published && !privilegedView {
 		previewError(w, r, http.StatusNotFound, previewMissingDetail)
 		return
@@ -323,19 +338,27 @@ func (p *Preview) resolveKey(ctx context.Context, slug string, rev int, rel stri
 }
 
 // mayPreviewDraft 在会话验证成功后按作者或审核读取权限放行。
-func (p *Preview) mayPreviewDraft(ctx context.Context, r *http.Request, authorSub string) bool {
-	if p.identity == nil {
-		return false
+// 保持两段式：先判作者归属，不匹配再走 Authorizer.Check。
+//
+// 返回 error 只表示「后端故障」：没登录、被封禁都是正常的访客身份（false, nil），
+// 而权限查询失败必须冒上去，不能静默降级成「看不到」。
+func (p *Preview) mayPreviewDraft(ctx context.Context, r *http.Request, authorSub string) (bool, error) {
+	if p.authz == nil {
+		return false, nil
 	}
-	sid := readSessionCookie(r)
-	if sid == "" {
-		return false
-	}
-	me, err := p.identity.Me(ctx, sid)
+	actor, err := p.authz.Require(ctx, readSessionCookie(r))
 	if err != nil {
-		return false
+		switch {
+		case errors.Is(err, identity.ErrUnauthorized), errors.Is(err, identity.ErrAccountBanned):
+			return false, nil
+		default:
+			return false, err
+		}
 	}
-	return (authorSub != "" && me.Sub == authorSub) || canReadDemoAsStaff(me)
+	if authorSub != "" && actor.Sub == authorSub {
+		return true, nil
+	}
+	return hasStaffDemoReadPerm(ctx, p.authz, actor.Sub)
 }
 
 // splitPreviewPath 拆出「版本号 / 相对路径 / 是否版本化」。
