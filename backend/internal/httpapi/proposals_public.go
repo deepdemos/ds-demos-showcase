@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,6 +44,7 @@ const (
 	proposalDescriptionMax = 2000
 	proposalHomepageMax    = 500
 	proposalCategoryMax    = 64
+	proposalSlugMax        = 64
 
 	// 频控兜底：设置键 `proposal.max_per_day` 缺行时用这个数。
 	proposalDailyCapFallback = 10
@@ -54,7 +56,8 @@ const (
 // 放开一个新的 kind 之前先确认两件事：它的 payload 形状收得住（见 normalizeProposalPayload），
 // 以及有人会去裁决它（否则提案会一直堆在 pending）。
 var submittableKinds = map[string]bool{
-	"new_benchmark": true,
+	"new_benchmark":      true,
+	"new_classification": true,
 }
 
 // benchmarkCategories 是 `benchmarks.category` 的取值域（模型域 §3.7）。
@@ -97,6 +100,26 @@ func (h *Handler) SubmitProposal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, api.InvalidParam, "payload 无法序列化")
 		return
+	}
+
+	// 只有 open 维度接受自助提案（TAG-003）。fixed 维度是闭集，必须由管理员先建值；
+	// 在这里拦下，比收一条注定被驳回的提案更早告诉提交人该找谁。
+	if kind == "new_classification" {
+		dimension, _ := payload["dimension"].(string)
+		mode, modeErr := h.queries.GetClassificationDimensionMode(ctx, dimension)
+		if errors.Is(modeErr, pgx.ErrNoRows) {
+			writeError(w, http.StatusBadRequest, api.InvalidParam, "维度不存在")
+			return
+		}
+		if modeErr != nil {
+			unavailable(w, modeErr)
+			return
+		}
+		if mode != "open" {
+			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam,
+				"这个维度是闭集，必须由管理员先建值")
+			return
+		}
 	}
 
 	// 撞车即拒（#515 决议第 6 条）：目录里已有同名 slug 或同主页域名的条目时，
@@ -239,9 +262,79 @@ func normalizeProposalPayload(kind string, raw map[string]interface{}) (map[stri
 	switch kind {
 	case "new_benchmark":
 		return normalizeBenchmarkPayload(raw)
+	case "new_classification":
+		return normalizeClassificationPayload(raw)
 	default:
 		return nil, "", fmt.Errorf("这个 kind 尚未开放提交")
 	}
+}
+
+// normalizeClassificationPayload 校验 `new_classification` 的形状。
+//
+// 与设计 §4.7 / G9 一致：payload 是 `{dimension, slug, label}`，
+// 去重键 `dimension:slug` 与批准执行器写进 `classifications` 的键同源。
+// `label` 缺省用 slug —— 执行器也是这个兜底，提交侧先补齐，审核员看到的形状才一致。
+//
+// 维度是不是真的存在、是不是 `open`，**不在这里判断**：那是
+// `GetClassificationDimensionMode` 一处的事（见 SubmitProposal）。词表在库里，
+// 在这里再抄一份取值域，改词表就得改代码，两份迟早不一致。
+func normalizeClassificationPayload(raw map[string]interface{}) (map[string]interface{}, string, error) {
+	allowed := map[string]bool{"dimension": true, "slug": true, "label": true}
+	for key := range raw {
+		if !allowed[key] {
+			return nil, "", fmt.Errorf("不认识的字段 %q（只接受 dimension / slug / label）", key)
+		}
+	}
+
+	dimension, err := requiredText(raw, "dimension", 16, "维度")
+	if err != nil {
+		return nil, "", err
+	}
+
+	rawSlug, err := requiredText(raw, "slug", proposalSlugMax, "slug")
+	if err != nil {
+		return nil, "", err
+	}
+	slug, err := classificationSlug(rawSlug)
+	if err != nil {
+		return nil, "", err
+	}
+
+	label, err := optionalText(raw, "label", proposalNameMax, "展示名")
+	if err != nil {
+		return nil, "", err
+	}
+	if label == "" {
+		label = slug
+	}
+
+	return map[string]interface{}{
+		"dimension": dimension,
+		"slug":      slug,
+		"label":     label,
+	}, dimension + ":" + slug, nil
+}
+
+// classificationSlug 收窄用户提交的分类 slug。
+//
+// 两件事，都因为 slug 不只是展示用的字符串：
+//   - 它是去重键 `dimension:slug` 的后半段，里面再出现冒号，键就拆不开了；
+//   - 空白与控制字符会让同一条分类在库里长出两个写法（`霓虹 都市` 与 `霓虹都市`）。
+//
+// 归一化只做仓库对用户输入一贯的那一步（`strings.ToLower`，形状见 catalog.go 的
+// 查询串处理），**不折成 ASCII**：题材的 slug 本来就是中文（`魔方` / `霓虹都市`），
+// 走 slug.Fold 会得到空串，那就把中文题材挡在门外了。
+func classificationSlug(slug string) (string, error) {
+	folded := strings.ToLower(slug)
+	for _, r := range folded {
+		switch {
+		case r == ':':
+			return "", errors.New("slug 不能包含冒号（它是去重键的分隔符）")
+		case unicode.IsSpace(r), unicode.IsControl(r):
+			return "", errors.New("slug 不能包含空白或控制字符")
+		}
+	}
+	return folded, nil
 }
 
 // normalizeBenchmarkPayload 校验 new_benchmark 的形状（#525 的提交侧）。

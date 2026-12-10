@@ -1512,7 +1512,7 @@ MODEL-001~021 里也没有「作者可以造模型名」这一条。灰测模型
 `model_specs`（参数规格）与 `model_catalog_items`（上游目录快照）仍然空着，本期不接：
 规格的面比字段面大得多（context / 价格 / 模态…），先有真实数据再谈。
 
-**词表来源**：迁移 `0018_classification_seed.sql`，93 行（3 个维度 + genre 顶层 13 + genre 子级 18 + technique 5 + subject 56），由旧站 `GET /api/v1/tags/tag-keys`（10 个键 / 356 个值）归并而成——`type` 与 `game` 里混着类型词与具体作品，前者归 `genre`、后者归 `subject`；`demo`(204)/`html`(43)/`svg`(25)/`slides`(0) 与 `ppt`(0) 是垃圾桶值，剔掉。slug 保留旧站英文原文，label 换中文：这样旧链接与新链接指向同一项。
+**词表来源**：迁移 `0018_classification_seed.sql`，分类项 92 行（genre 顶层 13 + genre 子级 18 + technique 5 + subject 56；另 3 行维度元数据在 `classification_dimensions`），由旧站 `GET /api/v1/tags/tag-keys`（10 个键 / 356 个值）归并而成——`type` 与 `game` 里混着类型词与具体作品，前者归 `genre`、后者归 `subject`；`demo`(204)/`html`(43)/`svg`(25)/`slides`(0) 与 `ppt`(0) 是垃圾桶值，剔掉。slug 保留旧站英文原文，label 换中文：这样旧链接与新链接指向同一项。
 
 **可见性判据的第二张视图**：`demo_listed_channels`（迁移 0019）只含 `visibility = 'listed'`。它与 0017 的 `demo_visible_channels` 不是重复——后者回答「对外可见吗」（`listed` 与 `unlisted` 都是），前者回答「上列表吗」（`unlisted` 可直链但不在列表里）。分类目录上的「游戏 · 230 件」必须与点进去的列表条数一致，所以计数也问这张视图，而不是再抄一遍 `visibility = 'listed'`（`check-single-source` 抓到过那一处）。
 
