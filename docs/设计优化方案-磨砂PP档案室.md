@@ -1250,7 +1250,7 @@ const WIDTH_CLASS: Record<PageWidth, string> = {
 | 原型截图 | 36 张 | `style-showcase` 34 条路由 |
 | 概念参考图 | 4 张 | `concept_a_stationery_archive` / `concept_b_white_gallery` / `concept_c_specimen_lab` / `concept_d_folder_material_study` |
 | 源码分区审查 | 7 个只读 Agent | 外壳基座 / 首页与公开浏览 / 详情投稿认证 / 模型基准个人管理 / 原型材质 / 原型完成度 / 既有台账 |
-| 既有台账核对 | 12 条 P0/P1 抽样 | **在当前 HEAD 全部仍存在** |
+| 既有台账核对 | 12 条 P0/P1 抽样 | **在基线快照上全部成立**（现状见头部批次表） |
 
 **登录态页面（`/me/*`、`/admin/*`）未截图**——无账号凭据，且不应改动用户数据库。相关结论证据强度较低，见 6.6。
 
