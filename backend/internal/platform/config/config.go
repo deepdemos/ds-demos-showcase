@@ -27,7 +27,8 @@ type Config struct {
 	//
 	// **不要与 IPHashSecret 混用**：两处用途不同，一把泄露不该连累另一处。
 	// 未配置时同样进程内随机生成 + WARN，重启后已发的码全部作废。
-	VerificationSecret string
+	VerificationSecret    string
+	DemoRuntimeSigningKey string
 
 	// 发信配置。它们是**部署拓扑**（用哪家邮件服务商、什么凭据），不是运营参数，
 	// 所以不进设置域。全为空时程序仍能启动：logMailer 记一条告警，
@@ -76,7 +77,8 @@ func Load() Config {
 		DatabaseURL:  os.Getenv("DATABASE_URL"),
 		IPHashSecret: os.Getenv("IP_HASH_SECRET"),
 
-		VerificationSecret: os.Getenv("VERIFICATION_SECRET"),
+		VerificationSecret:    os.Getenv("VERIFICATION_SECRET"),
+		DemoRuntimeSigningKey: os.Getenv("DEMO_RUNTIME_SIGNING_KEY"),
 
 		SMTPHost:            os.Getenv("SMTP_HOST"),
 		SMTPPort:            os.Getenv("SMTP_PORT"),
