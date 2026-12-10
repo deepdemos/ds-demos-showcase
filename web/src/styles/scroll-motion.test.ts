@@ -3,14 +3,15 @@ import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 /**
- * M-08「检索」（筛选抽屉）与 M-12「归位」（台面网格视差）都靠较新的 CSS 能力：
- * 前者要 interpolate-size，后者要滚动时间线。这里从样式文本上守住两条——
+ * M-12「归位」（台面网格视差）靠较新的滚动时间线能力：这里从样式文本上守住——
  * 新能力必须包在 @supports 里（老浏览器照旧能用），视差在减少动态效果时必须完全关闭。
+ *
+ * M-08「检索」（筛选抽屉，interpolate-size）的断言随作品库样式批次一起进来，
+ * 本批的 routes/DemosPage.module.css 还不存在。
  */
 
 const SRC = path.resolve(import.meta.dirname, '..');
 const read = (file: string) => readFileSync(path.join(SRC, file), 'utf8');
-const demos = read('routes/DemosPage.module.css');
 const home = read('routes/HomePage.module.css');
 const shell = read('styles/shell.css');
 
@@ -29,29 +30,6 @@ function blockAfter(css: string, condition: string): string {
   }
   throw new Error('块没有闭合：' + condition);
 }
-
-describe('M-08 检索：筛选抽屉', () => {
-  test('内容过渡只在支持 interpolate-size 时启用，时长与曲线取自动效词典', () => {
-    const supported = blockAfter(demos, '@supports (interpolate-size: allow-keywords)');
-    expect(supported).toMatch(/\.collapse::details-content\s*{[^}]*block-size: 0;/);
-    expect(supported).toMatch(
-      /transition:\s*block-size var\(--dur-open\) var\(--ease-out\),\s*content-visibility var\(--dur-open\) allow-discrete;/,
-    );
-    expect(supported).toMatch(/\.collapse\[open\]::details-content\s*{[^}]*block-size: auto;/);
-    // 条件之外不能再有 block-size: 0：不支持时会把抽屉内容永久收起
-    const outside = demos.replace(
-      /@supports \(interpolate-size: allow-keywords\) \{[\s\S]*?\n\}/,
-      '',
-    );
-    expect(outside).not.toMatch(/::details-content/);
-  });
-
-  test('抽屉里的分组依次落位，错峰 20ms', () => {
-    expect(demos).toMatch(
-      /\.collapse\[open\] \.collapseDim\s*{[^}]*animation: drawer-item-in var\(--dur-base\) var\(--ease-out\) both;[^}]*animation-delay: calc\(var\(--i, 0\) \* 20ms\);/,
-    );
-  });
-});
 
 describe('M-12 归位：台面网格视差', () => {
   test('首页：只在支持滚动时间线且未要求减少动态效果时启用', () => {
