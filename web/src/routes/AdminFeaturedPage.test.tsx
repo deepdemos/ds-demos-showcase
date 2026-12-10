@@ -267,7 +267,7 @@ describe('AdminFeaturedPage', () => {
     expect(listDemos).toHaveBeenCalledWith({ q: undefined, sort: 'latest', page: 2, pageSize: 20 });
 
     // 搜索与清空条件
-    fireEvent.change(screen.getByPlaceholderText('输入标题或简介关键词'), {
+    fireEvent.change(screen.getByPlaceholderText('输入标题、简介或分类关键词'), {
       target: { value: '光线' },
     });
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));

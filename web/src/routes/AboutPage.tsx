@@ -121,7 +121,7 @@ export function AboutPage() {
 
       <h2 className="mt-6 text-lg font-semibold">数据与排序</h2>
       <p className="mt-2 text-sm text-gray-700">
-        排行榜只统计当前已上架的作品；评分、浏览与下载都按站点记录计算。搜索只索引标题与简介，
+        排行榜只统计当前已上架的作品；评分、浏览与下载都按站点记录计算。搜索只索引标题、简介与分类，
         不读作品正文。
       </p>
 
