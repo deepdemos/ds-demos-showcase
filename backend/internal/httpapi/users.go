@@ -245,12 +245,20 @@ func (h *Handler) ListUserCollections(w http.ResponseWriter, r *http.Request, us
 		return
 	}
 
+	// 整页夹的预览封面一次取回，与 GET /collections 同一口径：公开夹卡片同样是「一夹多页」，
+	// 不能因为这是公开端点就让前端拿到恒为空的 previewCovers。
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	covers := h.previewCoversOf(ctx, ids)
+
 	items := make([]api.Collection, 0, len(rows))
 	for _, row := range rows {
 		// isDefault 恒为 false：查询已经排除了默认夹。复用 Collection 是为了
 		// 不另造一份和 Collection 长得一样的公开子集。
 		items = append(items, collectionView(row.ID, row.Name, row.Description, false,
-			row.Visibility, row.CreatedAt.Time, row.UpdatedAt.Time, int(row.ItemCount)))
+			row.Visibility, row.CreatedAt.Time, row.UpdatedAt.Time, int(row.ItemCount), covers[row.ID]))
 	}
 	writeJSON(w, http.StatusOK, api.ProfileCollectionList{
 		Items:    items,

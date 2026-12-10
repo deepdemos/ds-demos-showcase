@@ -49,6 +49,15 @@ export interface Collection {
   visibility: CollectionVisibility;
   /** @minimum 0 */
   itemCount: number;
+  /**
+     * 夹里最前面几件作品的封面（按加入时间倒序，最多 3 张），给收藏夹卡片的
+     * 「一夹多页」用。只收**有封面且仍可访问**的作品；空夹为空数组。
+     *
+     * 可选字段：老服务端不返回它时，界面按 `itemCount` 画占位页，不要按夹名生成假封面。
+     * @maxItems 3
+     * @items.maxLength 500
+     */
+  previewCovers?: string[];
   createdAt: string;
   updatedAt: string;
 }

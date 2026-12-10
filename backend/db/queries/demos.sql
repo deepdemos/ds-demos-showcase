@@ -57,6 +57,16 @@
 --
 -- 并列按附录 D：热度并列取较晚登记的在前，最后按 id 倒序，保证翻页稳定。
 -- `random` 用 `md5(slug:seed)`：同一 seed 下每行位置固定，所以翻页不重不漏（SCH-007）。
+--
+-- 卡片摘要列（no / author / rating / demoType / viewCount / descriptionExcerpt）：
+-- 一页一次带全，绝不回 Go 里逐卡补查——那就是 N+1。各列的口径都对齐详情接口：
+--   author      同 GetDemoBySlug 的三段 join（users → accounts → profiles），
+--               作者注销后 author_id 被 SET NULL，COALESCE 出的两个空串就是契约要的口径
+--   rating      同 RatingStatsBySlug：demo_stats 缺行按 0 分 0 票（懒建的表，没有行是常态）
+--   view_count  同 GetDemoBySlug 的 COALESCE；列表只出对外可见的作品，恒可以填
+--   demo_type   同详情访客视角：对外版本（published_revision）的 demo_type
+--   description 详情访客视角展示的就是 demos.description（不是版本表的那份），
+--               截断在 Go 里做（按 rune，见 httpapi 的 excerptOf）
 SELECT d.id, d.slug, d.title, d.cover_url, d.created_at,
        CASE
            WHEN @q::text = '' THEN 'title'
@@ -64,8 +74,19 @@ SELECT d.id, d.slug, d.title, d.cover_url, d.created_at,
            WHEN COALESCE(d.description, '') ILIKE '%' || @q::text || '%' ESCAPE '\'
                THEN 'description'
            ELSE 'classification'
-       END::text AS matched_in
+       END::text AS matched_in,
+       COALESCE(pf.username, '')::text    AS author_username,
+       COALESCE(pf.display_name, '')::text AS author_display_name,
+       COALESCE(st.rating_avg, 0)::float8  AS rating_avg,
+       COALESCE(st.rating_count, 0)::bigint AS rating_count,
+       COALESCE(st.view_count, 0)::bigint   AS view_count,
+       COALESCE(r.demo_type, '')::text      AS demo_type,
+       d.description
 FROM demos d
+LEFT JOIN demo_revisions r ON r.id = d.published_revision_id
+LEFT JOIN users u ON u.id = d.author_id
+LEFT JOIN accounts ac ON ac.sub = u.sub
+LEFT JOIN profiles pf ON pf.account_id = ac.id
 LEFT JOIN demo_stats st ON st.demo_id = d.id
 WHERE d.published_revision_id IS NOT NULL
   AND d.lifecycle_state = 'published'
@@ -739,11 +760,21 @@ WHERE kind = 'demo_dir' AND object_key = @object_key::text;
 --
 -- 只纳入当前已上架作品：走 demo_public_demos 视图（0017/0019/0022 之后新代码
 -- 一律用它，不再各自抄可见性判据）。
+--
+-- 卡片摘要列与 ListPublishedDemos 同一套口径（作者 / 评分 / 类型 / 浏览数 / 简介），
+-- 注释见那条查询——六个口径各是哪张表、为什么 COALESCE，不在两处各写一遍。
 SELECT d.id,
        d.slug,
        COALESCE(d.title, '')::text AS title,
        d.cover_url,
        d.created_at,
+       COALESCE(pf.username, '')::text      AS author_username,
+       COALESCE(pf.display_name, '')::text  AS author_display_name,
+       COALESCE(st.rating_avg, 0)::float8   AS rating_avg,
+       COALESCE(st.rating_count, 0)::bigint AS rating_count,
+       COALESCE(st.view_count, 0)::bigint   AS view_count,
+       COALESCE(r.demo_type, '')::text      AS demo_type,
+       d.description,
        CASE sqlc.arg(board)::text
            WHEN 'avg'   THEN COALESCE(st.rating_avg, 0)::double precision
            WHEN 'god'   THEN COALESCE(st.rating_god, 0)::double precision
@@ -755,6 +786,10 @@ SELECT d.id,
        END AS value
 FROM demo_public_demos dv
 JOIN demos d ON d.id = dv.demo_id
+LEFT JOIN demo_revisions r ON r.id = d.published_revision_id
+LEFT JOIN users u ON u.id = d.author_id
+LEFT JOIN accounts ac ON ac.sub = u.sub
+LEFT JOIN profiles pf ON pf.account_id = ac.id
 LEFT JOIN demo_stats st ON st.demo_id = d.id
 WHERE (sqlc.arg(board)::text NOT IN ('avg', 'god', 'ghost', 'net')
        OR COALESCE(st.rating_count, 0) > 0)
@@ -815,10 +850,23 @@ WHERE d.slug = $1;
 -- 为什么没有兜底：得分 0 的作品不返回。相关作品区空着比塞四件不相干的作品更诚实。
 --
 -- 打成一条语句而不是在 Go 里拼：候选集是「全部已上架作品」，逐个查关联会变成 N+1。
-SELECT d.slug,
+--
+-- `d.id` 也一并带出：卡片的档案编号（no）要用它，分类标签也按它分组——
+-- 之前 handler 为补 id 逐条回查一次（demoIDBySlug），那本身就是个小 N+1，
+-- 列集里有了 id 之后那条路径整个删掉。
+-- 其余卡片摘要列与 ListPublishedDemos 同一套口径，注释见那条查询。
+SELECT d.id,
+       d.slug,
        COALESCE(d.title, '')::text AS title,
        d.cover_url,
        d.created_at,
+       COALESCE(pf.username, '')::text      AS author_username,
+       COALESCE(pf.display_name, '')::text  AS author_display_name,
+       COALESCE(st.rating_avg, 0)::float8   AS rating_avg,
+       COALESCE(st.rating_count, 0)::bigint AS rating_count,
+       COALESCE(st.view_count, 0)::bigint   AS view_count,
+       COALESCE(r.demo_type, '')::text      AS demo_type,
+       d.description,
        ((SELECT count(*) FROM demo_classifications dc
           WHERE dc.demo_id = d.id
             AND dc.classification_id IN (
@@ -833,6 +881,11 @@ SELECT d.slug,
        )::bigint AS score
 FROM demo_public_demos dv
 JOIN demos d ON d.id = dv.demo_id
+LEFT JOIN demo_revisions r ON r.id = d.published_revision_id
+LEFT JOIN users u ON u.id = d.author_id
+LEFT JOIN accounts ac ON ac.sub = u.sub
+LEFT JOIN profiles pf ON pf.account_id = ac.id
+LEFT JOIN demo_stats st ON st.demo_id = d.id
 WHERE d.id <> sqlc.arg(source_id)::bigint
 ORDER BY score DESC, d.created_at DESC, d.id DESC
 LIMIT sqlc.arg(row_limit);
@@ -847,6 +900,8 @@ LIMIT sqlc.arg(row_limit);
 -- 为什么排除自己的作品：作者不需要系统告诉他自己的东西。
 --
 -- 得分 0 不返回，与相关作品同一口径：空着比塞凑数的诚实。
+-- 卡片摘要列（作者 / 评分 / 类型 / 浏览数 / 简介）与 ListPublishedDemos / ListRelatedDemos
+-- 同一套口径，注释见前者。
 WITH seeds AS (
     SELECT demo_id FROM demo_ratings WHERE rater_key = sqlc.arg(viewer_key)::text
     UNION
@@ -874,6 +929,13 @@ SELECT d.id,
        COALESCE(d.title, '')::text AS title,
        d.cover_url,
        d.created_at,
+       COALESCE(pf.username, '')::text      AS author_username,
+       COALESCE(pf.display_name, '')::text  AS author_display_name,
+       COALESCE(st.rating_avg, 0)::float8   AS rating_avg,
+       COALESCE(st.rating_count, 0)::bigint AS rating_count,
+       COALESCE(st.view_count, 0)::bigint   AS view_count,
+       COALESCE(r.demo_type, '')::text      AS demo_type,
+       d.description,
        ((SELECT count(*) FROM demo_classifications dc
           WHERE dc.demo_id = d.id
             AND dc.classification_id IN (SELECT classification_id FROM seed_classes)) * 3
@@ -884,6 +946,11 @@ SELECT d.id,
        )::bigint AS score
 FROM demo_public_demos dv
 JOIN demos d ON d.id = dv.demo_id
+LEFT JOIN demo_revisions r ON r.id = d.published_revision_id
+LEFT JOIN users u ON u.id = d.author_id
+LEFT JOIN accounts ac ON ac.sub = u.sub
+LEFT JOIN profiles pf ON pf.account_id = ac.id
+LEFT JOIN demo_stats st ON st.demo_id = d.id
 WHERE d.id NOT IN (SELECT demo_id FROM seeds)
   AND (d.author_id IS NULL OR d.author_id <> sqlc.arg(author_id)::bigint)
 ORDER BY score DESC, d.created_at DESC, d.id DESC
