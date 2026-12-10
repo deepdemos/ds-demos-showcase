@@ -9,7 +9,6 @@ import (
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 )
 
 // 首页精选位（#428 / #504）：
@@ -60,11 +59,14 @@ func (h *Handler) ListFeaturedDemos(w http.ResponseWriter, r *http.Request) {
 
 // ListAdminFeatured 处理 `GET /api/v1/admin/featured`。
 func (h *Handler) ListAdminFeatured(w http.ResponseWriter, r *http.Request) {
+	if h.queries == nil {
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	if _, err := h.requireAnyPermission(ctx, r, "demo.featured"); err != nil {
-		h.writeFeaturedError(w, err)
+	if _, ok := h.requireActorPermission(ctx, w, r, demo.PermFeatured, "没有精选管理权限"); !ok {
 		return
 	}
 
@@ -89,7 +91,7 @@ func (h *Handler) ListAdminFeatured(w http.ResponseWriter, r *http.Request) {
 
 // ReplaceAdminFeatured 处理 `PUT /api/v1/admin/featured`。
 func (h *Handler) ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request) {
-	if h.demos == nil || h.queries == nil || h.identity == nil {
+	if h.demos == nil || h.queries == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 		return
 	}
@@ -97,11 +99,11 @@ func (h *Handler) ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	actor, err := h.requireAnyPermission(ctx, r, "demo.featured")
-	if err != nil {
-		h.writeFeaturedError(w, err)
+	authActor, ok := h.requireActorPermission(ctx, w, r, demo.PermFeatured, "没有精选管理权限")
+	if !ok {
 		return
 	}
+	actor := demoActorOf(authActor)
 
 	var body api.ReplaceFeaturedRequest
 	if err := decodeJSON(w, r, &body); err != nil {
@@ -134,14 +136,6 @@ func (h *Handler) ReplaceAdminFeatured(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) writeFeaturedError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, identity.ErrUnauthorized):
-		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
-	case errors.Is(err, identity.ErrAccountBanned):
-		writeError(w, http.StatusForbidden, api.Forbidden, "账号已被封禁")
-	case errors.Is(err, errForbidden):
-		writeError(w, http.StatusForbidden, api.Forbidden, "没有精选管理权限")
-	case errors.Is(err, errNotWired):
-		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 	case errors.Is(err, demo.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, api.InvalidParam, messageOf(err))
 	case errors.Is(err, demo.ErrNotFound):

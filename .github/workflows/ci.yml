@@ -93,6 +93,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: 构建产物必须落在 /classic/ 前缀
+        run: |
+          grep -q '/classic/assets/' dist/index.html
+          ! grep -Eq '(src|href)="/assets/' dist/index.html
       - name: 失败处理指引
         if: failure()
         run: echo "::error title=CI 门禁::CI 失败。先读 docs/development-workflow.md：CI 红或发现 bug 必须先提交 issue，再修复；PR 必须关联 issue。"
@@ -126,8 +130,8 @@ jobs:
   # 这些在单元测试和类型检查里全是绿的。
   #
   # 只在 `pull_request` 上跑：合入后的 `push` 不重跑（省钱），代价是 dev 破了要等下一个 PR 才现形。
-  # **刻意不做 required check**：这是全项目第一次在 CI 里同时拉起 postgres + Go API + vite
-  # 三件套，链越长越容易抖；等观察一阵抖动率再决定要不要拦合并。现在红了不挡 PR，但要看。
+  # **e2e 是 required check**（ruleset protect-dev / protect-main-release 已加入）：链再长也不能
+  # 靠跳过来合；抖动先修，必要时把不稳定步骤单独拆出去，不要删这层。
   #
   # 两组用例，覆盖面不同：
   #
@@ -242,7 +246,7 @@ jobs:
           retention-days: 7
       - name: 失败处理指引
         if: failure()
-        run: echo "::error title=CI 门禁::e2e 冒烟失败（非必需 check，但要看）。先下载 e2e-report 里的 trace.md 看是哪一步断的；常见三类：① 代理没配，请求落回前端 SPA；② 跳转目标不存在；③ 服务没起来（看步骤日志里的 api.log / vite.log）。按 docs/development-workflow.md 先建 issue 再修。"
+        run: echo "::error title=CI 门禁::e2e 冒烟失败（required check，红了挡合并）。先下载 e2e-report 里的 trace.md 看是哪一步断的；常见三类：① 代理没配，请求落回前端 SPA；② 跳转目标不存在；③ 服务没起来（看步骤日志里的 api.log / vite.log）。按 docs/development-workflow.md 先建 issue 再修。"
 
   file-size:
     runs-on: ubuntu-latest
@@ -274,11 +278,22 @@ jobs:
       # 容器化那条路：compose 与两个 Dockerfile 的关键约束（端口、健康依赖、数据卷、非 root）
       - name: 容器部署门禁（三个服务 / 端口不泄露 / 健康依赖 / 两处数据卷 / 非 root）
         run: node scripts/check-docker-deploy.mjs
+
+      # 变种清单与边缘配置都是生成物：重新跑一遍生成器，diff 不为空就红。
+      # 这条就是 docs/前端变种设计.md §7 里「重生成后 git diff 必须为空」的接线（#755）。
+      - name: 变种清单与边缘配置须与生成器一致
+        run: |
+          node scripts/generate-variant-source.mjs
+          node scripts/compile-variant-edge.mjs
+          git diff --exit-code deploy/variants deploy/nginx/deepdemos.conf deploy/docker/nginx.conf.template
+          test -z "$(git status --porcelain deploy/variants deploy/nginx/deepdemos.conf deploy/docker/nginx.conf.template)"
+      - name: 变种清单门禁（default / enabled / routes / 布局）
+        run: node scripts/check-variants.mjs
       - name: 作品形态文档门禁（代码 / 数据库清单 / 作者文档三方一致）
         run: node scripts/check-shape-docs.mjs
       - name: 失败处理指引
         if: failure()
-        run: echo "::error title=CI 门禁::file-size 失败（有文件超过 800 行 / 标准对象取值域出现重复或走样 / 单一出处出现新副本 / 端点缺反例 / 部署配置缺项 / 门禁脚本自检失败）。先读 docs/development-workflow.md：先建 issue，再拆分修复，PR 关联 issue。"
+        run: echo "::error title=CI 门禁::file-size 失败（有文件超过 800 行 / 标准对象取值域出现重复或走样 / 单一出处出现新副本 / 端点缺反例 / 部署配置缺项 / 变种清单或边缘配置与生成器不一致 / 门禁脚本自检失败）。先读 docs/development-workflow.md：先建 issue，再拆分修复，PR 关联 issue。"
 
   # 契约门禁：目录表是唯一事实源——权限键、审计动作、审计实体类型、GC 对象类型，
   # 以及生命周期 registry.yaml 对它们的引用；表结构与可变常量两道静态门禁；

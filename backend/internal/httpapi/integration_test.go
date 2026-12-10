@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -689,5 +690,109 @@ func TestIntegrationVisibilityAndModeration(t *testing.T) {
 	h.GetDemo(rec, httptest.NewRequest(http.MethodGet, "/api/v1/demos/it-published", nil), "it-published")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("未过审的详情：expected 404，got %d", rec.Code)
+	}
+}
+
+// 暂停放行、封禁拒绝（#498 接口保证）。
+func TestIntegrationSuspendedAllowedBannedDenied(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	for _, q := range []string{"DELETE FROM demo_stats", "DELETE FROM demo_channels", "DELETE FROM demo_revisions", "DELETE FROM demos", "DELETE FROM web_sessions", "DELETE FROM users", "DELETE FROM accounts"} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("%s 失败: %v", q, err)
+		}
+	}
+	h := New(pool, store.New(pool), integrationIdentity(t, pool), nil, nil)
+	post := func(path, body string, fn func(http.ResponseWriter, *http.Request)) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		fn(rec, req)
+		return rec
+	}
+	if rec := post("/api/v1/auth/register", `{"email":"it-status@example.com","password":"correct-horse-battery","username":"it-status","displayName":"状态口径"}`, h.PostAuthRegister); rec.Code != http.StatusCreated {
+		t.Fatalf("注册应 201，实际 %d", rec.Code)
+	}
+	verifyEmailForTest(t, pool, h, "it-status@example.com")
+	loginRec := post("/api/v1/auth/login", `{"identifier":"it-status","password":"correct-horse-battery"}`, h.PostAuthLogin)
+	if loginRec.Code != http.StatusOK || len(loginRec.Result().Cookies()) != 1 {
+		t.Fatalf("登录应 200 并下发 cookie，实际 %d", loginRec.Code)
+	}
+	cookie := loginRec.Result().Cookies()[0]
+	check := func(want int, label string) {
+		for _, p := range []string{"/api/v1/me", "/api/v1/me/history"} {
+			req := httptest.NewRequest(http.MethodGet, p, nil)
+			req.AddCookie(cookie)
+			rec := httptest.NewRecorder()
+			if p == "/api/v1/me" {
+				h.GetMe(rec, req)
+			} else {
+				h.GetMyHistory(rec, req, api.GetMyHistoryParams{})
+			}
+			if rec.Code != want {
+				t.Fatalf("%s 访问 %s 应 %d，实际 %d（body=%s）", label, p, want, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	if _, err := pool.Exec(ctx, "UPDATE accounts SET previous_status='active', status='suspended' WHERE id IN (SELECT account_id FROM profiles WHERE lower(username)='it-status')"); err != nil {
+		t.Fatalf("设置暂停失败: %v", err)
+	}
+	check(http.StatusOK, "暂停账号")
+	if _, err := pool.Exec(ctx, "UPDATE accounts SET previous_status=status, status='banned' WHERE id IN (SELECT account_id FROM profiles WHERE lower(username)='it-status')"); err != nil {
+		t.Fatalf("设置封禁失败: %v", err)
+	}
+	check(http.StatusForbidden, "封禁账号")
+}
+
+// 权限查询失败不能当成「没有权限」：那会把一次后端故障渲染成
+// 403「没有权限」或 404「作品不存在」，日志里一个字都没有。
+type fakePermissions struct {
+	allowed bool
+	err     error
+}
+
+func (f fakePermissions) HasPermission(context.Context, string, string) (bool, error) {
+	return f.allowed, f.err
+}
+
+func TestHasStaffDemoReadPermPropagatesBackendFailure(t *testing.T) {
+	boom := errors.New("db timeout")
+	check := func(name string, authz *identity.Authorizer, sub string, want bool, wantErr error) {
+		t.Run(name, func(t *testing.T) {
+			if ok, err := hasStaffDemoReadPerm(context.Background(), authz, sub); ok != want || !errors.Is(err, wantErr) {
+				t.Fatalf("= (%v, %v)，期望 (%v, %v)", ok, err, want, wantErr)
+			}
+		})
+	}
+	check("后端故障原样上抛", identity.NewAuthorizer(nil, fakePermissions{err: boom}), "sub-a", false, boom)
+	check("没有权限", identity.NewAuthorizer(nil, fakePermissions{}), "sub-a", false, nil)
+	check("持权限", identity.NewAuthorizer(nil, fakePermissions{allowed: true}), "sub-a", true, nil)
+	check("匿名调用者无权限", identity.NewAuthorizer(nil, fakePermissions{allowed: true}), "", false, nil)
+	check("未接线无权限", nil, "sub-a", false, nil)
+}
+
+// requireActor 的 HTTP 映射不能复用登录页文案：受保护端点未登录必须是「请先登录」。
+type unauthorizedSessions struct{}
+
+func (unauthorizedSessions) Me(context.Context, string) (identity.Account, error) {
+	return identity.Account{}, identity.ErrUnauthorized
+}
+
+func TestRequireActorMapsUnauthorizedAndUnwired(t *testing.T) {
+	rec := httptest.NewRecorder()
+	h := &Handler{authz: identity.NewAuthorizer(unauthorizedSessions{}, nil)}
+	if _, _, _, ok := h.requireActor(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)); ok {
+		t.Fatal("未登录不应通过 requireActor")
+	}
+	if rec.Code != http.StatusUnauthorized || decode(t, rec.Body.Bytes())["message"] != "请先登录" {
+		t.Fatalf("未登录应 401「请先登录」，实际 %d / %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	if _, _, _, ok := newTestHandler(nil, nil, nil).requireActor(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)); ok {
+		t.Fatal("未接线不应通过 requireActor")
+	}
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("未接线应 503，实际 %d", rec.Code)
 	}
 }
