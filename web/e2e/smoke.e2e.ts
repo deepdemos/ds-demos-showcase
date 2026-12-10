@@ -33,15 +33,15 @@ test('作品库列出作品，点进去能看到详情', async ({ app, screen })
   await app.open('/demos');
   await expect(screen.getByRole('heading', { name: '作品库' })).toBeVisible();
 
-  // 种子里每条作品都没有封面，卡片会带「无封面」标记。用它可以区分
-  // 「真的渲染出了卡片」和「只有一个空列表」。
-  const card = screen.getByRole('link', { name: /无封面/ }).first();
+  // 作品卡的耳签带档案编号（如 NO.001），且只出现在网格卡片链接上，用它可以区分
+  // 「真的渲染出了作品卡片」和「只有一个空列表或顶部展窗」。
+  const card = screen.getByRole('link', { name: /NO\.\d+/ }).first();
   await expect(card).toBeVisible();
   await card.click();
 
-  // 详情页的 h1 是作品标题，不论哪一条作品都会有。
+  // 详情页的 h1 是作品标题，不论哪一条作品都会有；预览区由「运行台」承载。
   await expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(screen.getByRole('heading', { name: '预览' })).toBeVisible();
+  await expect(screen.getByRole('heading', { name: '运行台' })).toBeVisible();
 });
 
 test('未登录访问待审队列会被送回登录页', async ({ app, screen }) => {

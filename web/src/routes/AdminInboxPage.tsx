@@ -5,6 +5,8 @@ import { Button, Checkbox, ErrorState, Skeleton } from '@/components/ui';
 import { Page } from '@/components/layout/page';
 import { batchReviewAdminProposals, getAdminInbox, type ProposalBatchItem } from '@/api';
 import { useAuth } from '@/features/auth/AuthContext';
+import styles from './workspace-pages.module.css';
+import admin from './admin-pages.module.css';
 
 /**
  * 聚合收件箱（#433）。
@@ -62,12 +64,17 @@ export function AdminInboxPage() {
 
   const data = inbox.data;
 
+  // 计数为 0 时数字落次级墨色；计数必须留在 <a> 里——可访问名要因数字而与行内
+  // 同名标题链接区分开（getByRole('link', { name: '待审作品' }) 是精确匹配）。
+  const statNumClass = (count: number) =>
+    count === 0 ? `${admin.statNum} ${admin.statNumZero}` : admin.statNum;
+
   return (
     <Page
       title="收件箱"
       description="待审作品、已通过待发布、待处理提案都在这里；计数不受下面列表条数限制。"
       actions={
-        <Link className="text-sm underline" to="/admin/reviews">
+        <Link className={styles.textLink} to="/admin/reviews">
           打开作品审核
         </Link>
       }
@@ -91,50 +98,43 @@ export function AdminInboxPage() {
 
       {data ? (
         <>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <a
-              href="#demo-pending"
-              className="rounded-lg border border-gray-200 p-4 text-inherit no-underline"
-            >
-              <p className="text-sm text-gray-500">待审作品</p>
-              <p className="text-2xl font-semibold">{data.demoPendingCount}</p>
+          <div className={`${admin.statCards} mt-4`}>
+            <a href="#demo-pending" className={admin.statCard}>
+              <p className={statNumClass(data.demoPendingCount)}>{data.demoPendingCount}</p>
+              <p className={admin.statLabel}>待审作品</p>
             </a>
-            <a
-              href="#approved-unpublished"
-              className="rounded-lg border border-gray-200 p-4 text-inherit no-underline"
-            >
-              <p className="text-sm text-gray-500">已通过待发布</p>
-              <p className="text-2xl font-semibold">{data.approvedUnpublishedCount}</p>
+            <a href="#approved-unpublished" className={admin.statCard}>
+              <p className={statNumClass(data.approvedUnpublishedCount)}>
+                {data.approvedUnpublishedCount}
+              </p>
+              <p className={admin.statLabel}>已通过待发布</p>
             </a>
-            <a
-              href="#proposals"
-              className="rounded-lg border border-gray-200 p-4 text-inherit no-underline"
-            >
-              <p className="text-sm text-gray-500">待处理提案</p>
-              <p className="text-2xl font-semibold">{data.proposalPendingCount}</p>
+            <a href="#proposals" className={admin.statCard}>
+              <p className={statNumClass(data.proposalPendingCount)}>{data.proposalPendingCount}</p>
+              <p className={admin.statLabel}>待处理提案</p>
             </a>
           </div>
 
           <section id="demo-pending" className="mt-8">
-            <h2 className="text-lg font-semibold text-gray-900">待审作品</h2>
+            <h2 className="text-lg font-semibold text-[var(--ink-1)]">待审作品</h2>
             {data.demoPending.length === 0 ? (
-              <p className="mt-2 text-sm text-gray-500">没有待审作品。</p>
+              <p className="mt-2 text-sm text-[var(--ink-3)]">没有待审作品。</p>
             ) : (
-              <ul className="mt-2 list-none space-y-2 p-0">
+              <ul className={`${styles.rowList} mt-2`}>
                 {data.demoPending.map((item) => (
-                  <li
-                    key={item.slug}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 p-3"
-                  >
-                    <div className="min-w-0">
-                      <Link className="underline" to={'/demos/' + item.slug}>
+                  <li key={item.slug} className={styles.row}>
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        className={`${styles.rowTitle} block truncate hover:underline`}
+                        to={'/demos/' + item.slug}
+                      >
                         {item.title || item.slug}
                       </Link>
-                      <p className="text-xs text-gray-500">
+                      <p className={`${styles.mono} ${styles.muted} mt-1`}>
                         {item.authorName || '（未知作者）'} · {formatAt(item.submittedAt)}
                       </p>
                     </div>
-                    <Link className="text-sm underline" to="/admin/reviews">
+                    <Link className={styles.textLink} to="/admin/reviews">
                       去审核
                     </Link>
                   </li>
@@ -144,25 +144,25 @@ export function AdminInboxPage() {
           </section>
 
           <section id="approved-unpublished" className="mt-8">
-            <h2 className="text-lg font-semibold text-gray-900">已通过待发布</h2>
+            <h2 className="text-lg font-semibold text-[var(--ink-1)]">已通过待发布</h2>
             {data.approvedUnpublished.length === 0 ? (
-              <p className="mt-2 text-sm text-gray-500">没有等待发布的作品。</p>
+              <p className="mt-2 text-sm text-[var(--ink-3)]">没有等待发布的作品。</p>
             ) : (
-              <ul className="mt-2 list-none space-y-2 p-0">
+              <ul className={`${styles.rowList} mt-2`}>
                 {data.approvedUnpublished.map((item) => (
-                  <li
-                    key={item.slug}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 p-3"
-                  >
-                    <div className="min-w-0">
-                      <Link className="underline" to={'/demos/' + item.slug}>
+                  <li key={item.slug} className={styles.row}>
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        className={`${styles.rowTitle} block truncate hover:underline`}
+                        to={'/demos/' + item.slug}
+                      >
                         {item.title || item.slug}
                       </Link>
-                      <p className="text-xs text-gray-500">
+                      <p className={`${styles.mono} ${styles.muted} mt-1`}>
                         {item.authorName || '（未知作者）'} · {formatAt(item.submittedAt)}
                       </p>
                     </div>
-                    <Link className="text-sm underline" to="/admin/reviews">
+                    <Link className={styles.textLink} to="/admin/reviews">
                       去发布
                     </Link>
                   </li>
@@ -173,13 +173,13 @@ export function AdminInboxPage() {
 
           <section id="proposals" className="mt-8">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-gray-900">待处理提案</h2>
+              <h2 className="text-lg font-semibold text-[var(--ink-1)]">待处理提案</h2>
               {data.proposals.length > 0 ? (
-                <span className="text-xs text-gray-500">已选 {selected.length} 条</span>
+                <span className={`${styles.mono} ${styles.muted}`}>已选 {selected.length} 条</span>
               ) : null}
             </div>
             {selected.length > 0 ? (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div className={`${admin.decisionBox} mt-2 flex flex-wrap items-center gap-2`}>
                 <Button
                   type="button"
                   disabled={batch.isPending}
@@ -198,25 +198,31 @@ export function AdminInboxPage() {
               </div>
             ) : null}
             {batchError ? (
-              <p role="alert" className="mt-2 text-sm text-red-600">
+              <p role="alert" className={`${styles.fieldError} mt-2`}>
                 {batchError}
               </p>
             ) : null}
             {batchResults ? (
               <ul className="mt-2 list-none space-y-1 p-0 text-sm">
                 {batchResults.map((result) => (
-                  <li key={result.id} data-ok={result.ok}>
+                  <li
+                    key={result.id}
+                    data-ok={result.ok}
+                    className={result.ok ? admin.resultLine : admin.resultFailed}
+                  >
                     提案 #{result.id}：{result.ok ? '已处理' : result.error}
                   </li>
                 ))}
               </ul>
             ) : null}
             {data.proposals.length === 0 ? (
-              <p className="mt-2 text-sm text-gray-500">没有待处理提案。</p>
+              <p className="mt-2 text-sm text-[var(--ink-3)]">没有待处理提案。</p>
             ) : (
-              <ul className="mt-2 list-none space-y-2 p-0">
+              <ul className={`${styles.rowList} mt-2`}>
                 {data.proposals.map((proposal) => (
-                  <li key={proposal.id} className="rounded border border-gray-200 p-3">
+                  // 复选框带着整段可见标签，与 .row 的横向 flex 相斥：这行保持上下堆叠，
+                  // 只借 .rowList 的分隔线与行距（padding 取值与 .row 相同）。
+                  <li key={proposal.id} className="border-b border-[var(--line-1)] px-4 py-3">
                     <Checkbox
                       label={'选择：' + (proposal.title || '提案 #' + proposal.id)}
                       checked={selected.includes(proposal.id)}
@@ -231,20 +237,23 @@ export function AdminInboxPage() {
                         })
                       }
                     />
-                    <p className="mt-1 text-sm">
-                      <Link className="underline" to={'/admin/proposals/' + proposal.id}>
+                    <p className="mt-1">
+                      <Link
+                        className={`${styles.rowTitle} block truncate hover:underline`}
+                        to={'/admin/proposals/' + proposal.id}
+                      >
                         {proposal.title || '（没有标题）'}
                       </Link>
-                      <span className="ml-2 text-xs text-gray-500">
-                        {proposal.kind} · {proposal.source}
-                      </span>
                     </p>
-                    <p className="text-xs text-gray-500">{formatAt(proposal.createdAt)}</p>
+                    <p className={`${styles.mono} ${styles.muted} mt-1`}>
+                      #{proposal.id} · {proposal.kind} · {proposal.source} ·{' '}
+                      {formatAt(proposal.createdAt)}
+                    </p>
                   </li>
                 ))}
               </ul>
             )}
-            <p className="mt-2 text-xs text-gray-500">
+            <p className={`${styles.statHint} mt-2`}>
               提案可勾选后批量处理；失败行会单独给出原因。
             </p>
           </section>

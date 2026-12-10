@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { searchUpstreamModels, type UpstreamModel } from '@/api';
 import { Button, EmptyState, ErrorState, Input, Skeleton } from '@/components/ui';
+import wsStyles from '@/routes/workspace-pages.module.css';
 
 // 上游条目选择器：管理端导入页用它挑一条上游条目（#589），投稿页的三层选择器复用同一份
 // 上游层（#590）。
@@ -103,7 +104,7 @@ export function UpstreamModelSelector({
   }, [selectedRef, upstream.data, selectedItem.data]);
 
   return (
-    <section className="flex min-h-0 flex-col gap-3 rounded-xl border border-gray-200 p-4">
+    <section className={`${wsStyles.panel} flex min-h-0 flex-col gap-3`}>
       <div className="flex flex-col gap-2">
         <Input
           aria-label="搜索上游条目"
@@ -113,7 +114,7 @@ export function UpstreamModelSelector({
           disabled={disabled}
           onChange={(e) => setDraft((e.target as HTMLInputElement).value)}
         />
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-[var(--ink-4)]">
           不分页，一次最多 20 条；已收录的条目会标出站内 slug。
         </p>
       </div>
@@ -127,14 +128,14 @@ export function UpstreamModelSelector({
             retrying={upstream.isFetching}
           />
         ) : upstream.isPending ? (
-          <Skeleton lines={6} lineHeight="h-10" />
+          <Skeleton variant="lines" lines={6} lineHeight="h-10" />
         ) : upstream.data.length === 0 ? (
           <EmptyState
             title="没有匹配的条目"
             description="换个搜索词。如果上游目录还没同步过，先点上面的「立即同步」。"
           />
         ) : (
-          <ul className="flex flex-col divide-y divide-gray-100">
+          <ul className="m-0 flex list-none flex-col divide-y divide-[var(--line-1)] p-0">
             {upstream.data.map((item) => {
               const ref = upstreamRef(item);
               const active = ref === selectedRef;
@@ -148,27 +149,29 @@ export function UpstreamModelSelector({
                     aria-current={active ? 'true' : undefined}
                     className={[
                       'w-full !justify-start px-2 py-2 text-left font-normal',
-                      active ? 'bg-blue-50' : 'hover:bg-gray-50',
+                      active ? 'bg-[var(--signal-soft)]' : 'hover:bg-[var(--cream-1)]',
                     ].join(' ')}
                   >
                     <span className="flex items-center gap-2">
-                      <span className="truncate text-sm text-gray-900">{item.name}</span>
+                      <span className="truncate text-sm text-[var(--ink-1)]">{item.name}</span>
                       {item.slug ? (
-                        <span className="shrink-0 rounded bg-green-50 px-1.5 py-0.5 text-[11px] text-green-700">
+                        <span className={`shrink-0 ${wsStyles.badge} ${wsStyles.badgeSuccess}`}>
                           已收录 → {item.slug}
                         </span>
                       ) : (
-                        <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">
+                        <span className={`shrink-0 ${wsStyles.badge} ${wsStyles.badgeNeutral}`}>
                           未收录
                         </span>
                       )}
                       {item.upstreamStatus === 'deprecated' ? (
-                        <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700">
+                        <span className={`shrink-0 ${wsStyles.badge} ${wsStyles.badgeWarn}`}>
                           上游弃用
                         </span>
                       ) : null}
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-gray-500">
+                    <span
+                      className={`mt-0.5 block truncate text-xs text-[var(--ink-4)] ${wsStyles.mono}`}
+                    >
                       {item.providerName} · {item.externalId}
                     </span>
                   </Button>

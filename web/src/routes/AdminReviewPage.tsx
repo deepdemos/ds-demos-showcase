@@ -11,6 +11,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Page } from '@/components/layout/page';
 import { PublishCard } from '@/features/admin/publish-card';
 import { useAuth } from '@/features/auth/AuthContext';
+import styles from './workspace-pages.module.css';
+import admin from './admin-pages.module.css';
 
 /**
  * 裁决失败时的兜底文案。优先用后端返回的 message（它是中文、且带具体原因），
@@ -136,10 +138,7 @@ export function AdminReviewPage() {
             onRetry={() => void queue.refetch()}
             retrying={queue.isFetching}
           />
-          <Link
-            to="/login?return_to=/admin/reviews"
-            className="text-sm text-neutral-600 underline hover:text-neutral-900"
-          >
+          <Link to="/login?return_to=/admin/reviews" className={styles.textLink}>
             去登录
           </Link>
         </div>
@@ -157,21 +156,21 @@ export function AdminReviewPage() {
       {decide.isError ? (
         // 裁决失败不用 ErrorState：那不是「整块内容加载失败」，
         // 而是一次操作的反馈；给整页错误态会让已加载的队列看起来也没了。
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className={styles.fieldError}>
           {decide.error instanceof Error ? decide.error.message : '裁决失败，请重试'}
         </p>
       ) : null}
 
       <section className="space-y-3">
         <div className="space-y-1">
-          <h2 className="text-lg font-medium">已通过 · 待发布</h2>
-          <p className="text-sm text-neutral-500">
+          <h2 className="text-lg font-semibold text-[var(--ink-1)]">已通过 · 待发布</h2>
+          <p className="text-sm text-[var(--ink-3)]">
             通过 ≠ 已发布。这里列出所有已通过审核、还没发布的作品；刷新或换人发布都还在。
           </p>
         </div>
         {publishQueue.isPending ? <Skeleton lines={1} /> : null}
         {publishQueue.isError ? (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className={styles.fieldError}>
             待发布列表加载失败，请刷新重试。
           </p>
         ) : null}
@@ -188,33 +187,40 @@ export function AdminReviewPage() {
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-neutral-500">
+              <p className="text-sm text-[var(--ink-3)]">
                 已经通过审核，但当前账号没有发布权限；由有发布权限的审核员或管理员发布。
               </p>
             )
           ) : (
-            <p className="text-sm text-neutral-500">没有待发布的作品。</p>
+            <p className="text-sm text-[var(--ink-3)]">没有待发布的作品。</p>
           )
         ) : null}
       </section>
 
-      {queue.data?.status === 200 && queue.data.data.items.length === 0 ? (
-        <EmptyState title="没有待审作品" description="有新投稿时会出现在这里。" />
-      ) : null}
-
-      {queue.data?.status === 200 && queue.data.data.items.length > 0 ? (
-        <ul className="list-none space-y-4 p-0">
-          {queue.data.data.items.map((item) => (
-            <ReviewCard
-              key={item.slug}
-              item={item}
-              reason={reasons[item.slug] ?? ''}
-              onReasonChange={(value) => setReasons((prev) => ({ ...prev, [item.slug]: value }))}
-              onDecide={(decision) => decide.mutate({ item, decision })}
-              busy={decide.isPending && decide.variables?.item.slug === item.slug}
-            />
-          ))}
-        </ul>
+      {queue.data?.status === 200 ? (
+        <section className="mt-8 space-y-3">
+          <h2 className="text-lg font-semibold text-[var(--ink-1)]">
+            待审核队列（{queue.data.data.items.length}）
+          </h2>
+          {queue.data.data.items.length === 0 ? (
+            <EmptyState title="没有待审作品" description="有新投稿时会出现在这里。" />
+          ) : (
+            <ul className="list-none space-y-4 p-0">
+              {queue.data.data.items.map((item) => (
+                <ReviewCard
+                  key={item.slug}
+                  item={item}
+                  reason={reasons[item.slug] ?? ''}
+                  onReasonChange={(value) =>
+                    setReasons((prev) => ({ ...prev, [item.slug]: value }))
+                  }
+                  onDecide={(decision) => decide.mutate({ item, decision })}
+                  busy={decide.isPending && decide.variables?.item.slug === item.slug}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
       ) : null}
     </Page>
   );
@@ -234,46 +240,49 @@ function ReviewCard({
   busy: boolean;
 }) {
   return (
-    <li className="rounded-lg border border-neutral-200 p-4">
+    <li className={admin.reviewCard}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h2 className="truncate font-medium">{item.title ?? '（无标题）'}</h2>
-          <p className="truncate text-sm text-neutral-500">
+        <div className="min-w-0 flex-1 space-y-1">
+          {/* 题名独占一个元素、文本恰为题名（e2e 用整元素精确匹配）；徽章与元信息不并入。 */}
+          <h2 className={`${styles.rowTitle} truncate`}>{item.title ?? '（无标题）'}</h2>
+          <p className={`${styles.mono} ${styles.muted} truncate`}>
             {item.authorName ?? '（未知作者）'} ·{' '}
             {new Date(item.submittedAt).toLocaleString('zh-CN')}
           </p>
           {item.description ? (
-            <p className="line-clamp-2 text-sm text-neutral-600">{item.description}</p>
+            <p className={`${styles.rowNote} line-clamp-2`}>{item.description}</p>
           ) : null}
         </div>
         <Link
           to={item.previewPath}
           target="_blank"
           rel="noreferrer"
-          className="shrink-0 text-sm underline"
+          className={`${styles.textLink} shrink-0`}
         >
           预览
         </Link>
       </div>
 
-      <label className="mt-3 block text-sm">
-        <span className="text-neutral-500">说明（可选，驳回时建议写）</span>
-        <Textarea
-          className="mt-1"
-          rows={2}
-          maxLength={REASON_MAX}
-          value={reason}
-          onChange={(event) => onReasonChange(event.target.value)}
-        />
-      </label>
+      <div className={`${admin.decisionBox} mt-3`}>
+        <label className="block text-sm">
+          <span className="text-[var(--ink-3)]">说明（可选，驳回时建议写）</span>
+          <Textarea
+            className="mt-1"
+            rows={2}
+            maxLength={REASON_MAX}
+            value={reason}
+            onChange={(event) => onReasonChange(event.target.value)}
+          />
+        </label>
 
-      <div className="mt-3 flex gap-2">
-        <Button primary disabled={busy} onClick={() => onDecide('approve')}>
-          通过
-        </Button>
-        <Button disabled={busy} onClick={() => onDecide('reject')}>
-          驳回
-        </Button>
+        <div className="mt-3 flex gap-2">
+          <Button primary disabled={busy} onClick={() => onDecide('approve')}>
+            通过
+          </Button>
+          <Button disabled={busy} onClick={() => onDecide('reject')}>
+            驳回
+          </Button>
+        </div>
       </div>
     </li>
   );
