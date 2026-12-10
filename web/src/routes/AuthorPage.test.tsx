@@ -107,6 +107,20 @@ describe('AuthorPage', () => {
     expect(img).not.toBeNull();
   });
 
+  test('无头像时在釉面徽章里展示作者首字母，不留空白圆圈', async () => {
+    vi.mocked(getUserProfile).mockResolvedValue(
+      profile({ avatarUrl: null, displayName: 'Alice' }) as never,
+    );
+    vi.mocked(listUserDemos).mockResolvedValue(demoList([]) as never);
+
+    const { container } = renderPage();
+
+    await screen.findByRole('heading', { name: 'Alice' });
+    const badge = container.querySelector('[class*="authorBadgeEmpty"]');
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent).toBe('A');
+  });
+
   test('翻页后带 page 参数重新请求', async () => {
     vi.mocked(getUserProfile).mockResolvedValue(profile({ demoCount: 13 }) as never);
     vi.mocked(listUserDemos).mockImplementation((_username, params) =>

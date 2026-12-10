@@ -79,8 +79,21 @@ export const categoryLabel: Record<string, string> = {
   agent: '工具与 agent',
   general: '通用与综合',
   math: '数学与推理',
+  multimodal: '多模态',
+  safety: '安全',
   other: '其他',
 };
+
+/** 分类的对外名称。没登记的键原样显示：分类目录之外的新值不替它编一个名字。空值按 general。 */
+export function categoryName(category: string | null | undefined): string {
+  const key = category || 'general';
+  return categoryLabel[key] ?? key;
+}
+
+/** 一张榜的几个分类并列写出；页面上不再直接列站内分类键。 */
+export function categoryNames(categories: readonly string[]): string {
+  return categories.map((category) => categoryLabel[category] ?? category).join(' · ');
+}
 
 export interface SourceGroup {
   category: BenchmarkCategory;
