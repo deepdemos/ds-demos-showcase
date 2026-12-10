@@ -13,7 +13,9 @@
 -- 所以这里查询条件与 GetDemoBySlug 故意不同——这不是漏写。
 
 -- name: ListPublishedDemos :many
--- `q` 是关键词：空串表示不过滤。匹配标题或简介（契约写的就是这两处）。
+-- `q` 是关键词：空串表示不过滤。匹配标题、简介与分类文本（label / slug）。
+-- 分类文本的命中放在最后：只有标题与简介都不命中时才归因到分类，
+-- 与 `matched_in` 的优先级（title → description → classification）同一顺序。
 --
 -- 用 ILIKE 而不是全文检索，是刻意的：中文没有空格，pg_trgm 把两字的词
 -- （「探针」「回滚」）切不出完整三元组，索引用不上，最后还是回退成扫描。
@@ -22,10 +24,10 @@
 -- `q` 在进 SQL 之前已经由 handler 转义过 `\` `%` `_`，所以 `ESCAPE '\'`
 -- 之下它就是**字面**子串：搜 `%` 只找含 `%` 的作品，不再等于「全部作品」。
 --
--- `matched_in` 告诉前端这条是因为标题命中还是简介命中：只匹配简介时，
+-- `matched_in` 告诉前端这条是因为标题、简介还是分类命中：只匹配简介或分类时，
 -- 结果列表上看到的标题里没有关键词，不标出来就像「搜了但不相关」。
 --
--- # 四个筛选参数
+-- # 五个筛选参数
 --
 -- 语义是**维度内 OR、维度间 AND**（`docs/标签域数据结构设计.md` §5.5）。
 -- 用 `EXISTS` 而不是 join：一件作品在同维度挂两项时，join 会把列表撑成重复行，
@@ -33,6 +35,10 @@
 --
 -- 空数组表示不筛：`cardinality(@genre::text[]) = 0` 时整个 EXISTS 短路。
 -- 未收录的 slug 命中 0 行，**不报错**——筛选是查询不是写入。
+--
+-- `author` 比对公开用户名（profiles.username），大小写由 handler 统一转小写；
+-- 不用 users.id：那是内部主键，不该出现在 URL 里。作者注销后 author_id 被 SET NULL，
+-- 这条筛选自然不命中。
 --
 -- 公开作品筛选读 published_revision_id，与匿名详情及公开模型页同源。
 -- 作者编辑中的新声明不会提前替换公开归属；复审发布后才切换。
@@ -55,7 +61,9 @@ SELECT d.id, d.slug, d.title, d.cover_url, d.created_at,
        CASE
            WHEN @q::text = '' THEN 'title'
            WHEN d.title ILIKE '%' || @q::text || '%' ESCAPE '\' THEN 'title'
-           ELSE 'description'
+           WHEN COALESCE(d.description, '') ILIKE '%' || @q::text || '%' ESCAPE '\'
+               THEN 'description'
+           ELSE 'classification'
        END::text AS matched_in
 FROM demos d
 LEFT JOIN demo_stats st ON st.demo_id = d.id
@@ -73,6 +81,13 @@ WHERE d.published_revision_id IS NOT NULL
       @q::text = ''
       OR d.title ILIKE '%' || @q::text || '%' ESCAPE '\'
       OR COALESCE(d.description, '') ILIKE '%' || @q::text || '%' ESCAPE '\'
+      OR EXISTS (
+          SELECT 1 FROM demo_classifications dc
+          JOIN classifications cl ON cl.id = dc.classification_id
+          WHERE dc.demo_id = d.id
+            AND (cl.label ILIKE '%' || @q::text || '%' ESCAPE '\'
+                 OR cl.slug ILIKE '%' || @q::text || '%' ESCAPE '\')
+      )
   )
   AND (
       cardinality(@genre::text[]) = 0
@@ -110,6 +125,16 @@ WHERE d.published_revision_id IS NOT NULL
             AND m.slug = ANY(@model::text[])
       )
   )
+  AND (
+      cardinality(@author::text[]) = 0
+      OR EXISTS (
+          SELECT 1 FROM users u
+          JOIN accounts ac ON ac.sub = u.sub
+          JOIN profiles pf ON pf.account_id = ac.id
+          WHERE u.id = d.author_id
+            AND lower(pf.username) = ANY(@author::text[])
+      )
+  )
 ORDER BY
     CASE WHEN @sort::text = 'random' THEN md5(d.slug || ':' || @seed::text) END,
     CASE WHEN @sort::text = 'hot'
@@ -120,7 +145,7 @@ ORDER BY
 LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 
 -- name: CountPublishedDemos :one
--- 与 ListPublishedDemos 的 WHERE 必须逐字一致（含 q 与四个筛选的全部条件），
+-- 与 ListPublishedDemos 的 WHERE 必须逐字一致（含 q 与五个筛选的全部条件），
 -- 否则「共 N 个作品」与列表条数会对不上，分页也会算错页数。
 SELECT count(*)
 FROM demos d
@@ -138,6 +163,13 @@ WHERE d.published_revision_id IS NOT NULL
       @q::text = ''
       OR d.title ILIKE '%' || @q::text || '%' ESCAPE '\'
       OR COALESCE(d.description, '') ILIKE '%' || @q::text || '%' ESCAPE '\'
+      OR EXISTS (
+          SELECT 1 FROM demo_classifications dc
+          JOIN classifications cl ON cl.id = dc.classification_id
+          WHERE dc.demo_id = d.id
+            AND (cl.label ILIKE '%' || @q::text || '%' ESCAPE '\'
+                 OR cl.slug ILIKE '%' || @q::text || '%' ESCAPE '\')
+      )
   )
   AND (
       cardinality(@genre::text[]) = 0
@@ -173,6 +205,16 @@ WHERE d.published_revision_id IS NOT NULL
           JOIN models m ON m.id = rm.model_id
           WHERE rm.revision_id = d.published_revision_id
             AND m.slug = ANY(@model::text[])
+      )
+  )
+  AND (
+      cardinality(@author::text[]) = 0
+      OR EXISTS (
+          SELECT 1 FROM users u
+          JOIN accounts ac ON ac.sub = u.sub
+          JOIN profiles pf ON pf.account_id = ac.id
+          WHERE u.id = d.author_id
+            AND lower(pf.username) = ANY(@author::text[])
       )
   );
 
