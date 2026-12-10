@@ -308,6 +308,12 @@ type ServerInterface interface {
 	// 为你推荐（登录后现算）
 	// (GET /api/v1/recommendations)
 	ListRecommendations(w http.ResponseWriter, r *http.Request, params ListRecommendationsParams)
+	// 公开站点概况
+	// (GET /api/v1/stats/public)
+	GetPublicStats(w http.ResponseWriter, r *http.Request)
+	// 站点访问计数
+	// (GET /api/v1/stats/visits)
+	GetVisitStats(w http.ResponseWriter, r *http.Request)
 	// 作者公开资料
 	// (GET /api/v1/users/{username})
 	GetUserProfile(w http.ResponseWriter, r *http.Request, username string)
@@ -911,6 +917,18 @@ func (_ Unimplemented) ListRankings(w http.ResponseWriter, r *http.Request, para
 // 为你推荐（登录后现算）
 // (GET /api/v1/recommendations)
 func (_ Unimplemented) ListRecommendations(w http.ResponseWriter, r *http.Request, params ListRecommendationsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 公开站点概况
+// (GET /api/v1/stats/public)
+func (_ Unimplemented) GetPublicStats(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 站点访问计数
+// (GET /api/v1/stats/visits)
+func (_ Unimplemented) GetVisitStats(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3834,6 +3852,34 @@ func (siw *ServerInterfaceWrapper) ListRecommendations(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// GetPublicStats operation middleware
+func (siw *ServerInterfaceWrapper) GetPublicStats(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublicStats(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetVisitStats operation middleware
+func (siw *ServerInterfaceWrapper) GetVisitStats(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetVisitStats(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetUserProfile operation middleware
 func (siw *ServerInterfaceWrapper) GetUserProfile(w http.ResponseWriter, r *http.Request) {
 
@@ -4367,6 +4413,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/recommendations", wrapper.ListRecommendations)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/stats/public", wrapper.GetPublicStats)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/stats/visits", wrapper.GetVisitStats)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/users/{username}", wrapper.GetUserProfile)
