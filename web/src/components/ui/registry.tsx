@@ -1,11 +1,4 @@
 import type { ReactNode } from 'react';
-import { ArchiveShowcaseDefaultDemo } from './archive-showcase.demo';
-import {
-  ArchiveBrowserDefaultDemo,
-  ArchiveBrowserEmptyDemo,
-  ArchiveBrowserFailureDemo,
-  ArchiveBrowserInvalidDemo,
-} from './archive-browser.demo';
 import {
   ButtonDangerDemo,
   ButtonDefaultDemo,
@@ -74,46 +67,6 @@ export interface ControlSpec {
 }
 
 export const controls: ControlSpec[] = [
-  {
-    id: 'archive-browser/default',
-    component: 'ArchiveBrowser',
-    name: '多档案浏览',
-    category: 'display',
-    description: '多卡选择、键盘切换、分页、排序和数据更新。',
-    Demo: ArchiveBrowserDefaultDemo,
-  },
-  {
-    id: 'archive-browser/empty',
-    component: 'ArchiveBrowser',
-    name: '空档案列表',
-    category: 'display',
-    description: '无档案时的展示。',
-    Demo: ArchiveBrowserEmptyDemo,
-  },
-  {
-    id: 'archive-browser/model-error',
-    component: 'ArchiveBrowser',
-    name: '多档案模型失败',
-    category: 'display',
-    description: '模型不可用时保留档案文字与选择。',
-    Demo: ArchiveBrowserFailureDemo,
-  },
-  {
-    id: 'archive-browser/invalid',
-    component: 'ArchiveBrowser',
-    name: '无效档案输入',
-    category: 'display',
-    description: '重复或缺失 ID 的错误提示。',
-    Demo: ArchiveBrowserInvalidDemo,
-  },
-  {
-    id: 'archive-showcase/default',
-    component: 'ArchiveShowcase',
-    name: '档案展示',
-    category: 'display',
-    description: '验证档案纸卡投影和静止帧复用。',
-    Demo: ArchiveShowcaseDefaultDemo,
-  },
   {
     id: 'button/default',
     component: 'Button',
