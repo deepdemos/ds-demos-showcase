@@ -382,11 +382,11 @@ func (h *Handler) SuggestModelSlug(w http.ResponseWriter, r *http.Request, param
 
 const (
 	// permModelImport 管「把上游目录里的条目搬进来」（导入 / 预览 diff / 同步镜像）。
-	permModelImport = "model.import"
+	permModelImport = model.PermImport
 	// permModelCreate 管「认定这条模型存在」（手动新建，依据是管理员的判断）。
-	permModelCreate = "model.create"
+	permModelCreate = model.PermCreate
 	// permModelGovern 管「本站为这条模型背书」（确认 / 下架 / 上架 / 合并 / 撤销合并 / 驳回候选）。
-	permModelGovern = "model.govern"
+	permModelGovern = model.PermGovern
 )
 
 // permissionAction 是权限键在 403 文案里的说法（「没有{它}权限」）。
@@ -400,32 +400,16 @@ var permissionAction = map[string]string{
 	permClassificationEdit: "分类词表管理",
 }
 
-// requirePermission 是模型域写路径唯一的鉴权点：认人 → 查键 → 摊成 actor。
-//
-// 键的字面量与 db/schema 的 permissions 种子行逐字一致（迁移 0043 / 0044 加的键也在这里）。
+// requirePermission 是模型域写路径唯一的鉴权点：委托 Authorizer.RequirePermission。
 func (h *Handler) requirePermission(ctx context.Context, r *http.Request, key string) (demo.Actor, error) {
-	if h.identity == nil || h.queries == nil {
+	if h.authz == nil {
 		return demo.Actor{}, errNotWired
 	}
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
+	actor, err := h.authz.RequirePermission(ctx, readSessionCookie(r), key)
 	if err != nil {
 		return demo.Actor{}, err
 	}
-	ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{
-		Sub:           account.Sub,
-		PermissionKey: key,
-	})
-	if err != nil {
-		return demo.Actor{}, err
-	}
-	if !ok {
-		return demo.Actor{}, errForbidden
-	}
-	return demo.Actor{
-		AccountID: account.ID,
-		UserID:    account.UserID,
-		Role:      account.Role,
-	}, nil
+	return demoActorOf(actor), nil
 }
 
 // writePermissionError 把 requirePermission 的错误摊成响应。
@@ -437,7 +421,9 @@ func (h *Handler) writePermissionError(w http.ResponseWriter, err error, key str
 	switch {
 	case errors.Is(err, identity.ErrUnauthorized):
 		writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
-	case errors.Is(err, errForbidden):
+	case errors.Is(err, identity.ErrAccountBanned):
+		writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
+	case errors.Is(err, identity.ErrForbidden):
 		writeError(w, http.StatusForbidden, api.Forbidden, forbiddenMessage(key))
 	case errors.Is(err, errNotWired):
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")

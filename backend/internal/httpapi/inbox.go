@@ -8,7 +8,6 @@ import (
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
-	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
 // 聚合收件箱（#433 / 治理域 D4）。
@@ -55,7 +54,7 @@ func proposalSummaryTitle(payload []byte) string {
 
 // GetAdminInbox 对应 GET /api/v1/admin/inbox。
 func (h *Handler) GetAdminInbox(w http.ResponseWriter, r *http.Request, params api.GetAdminInboxParams) {
-	if h.demos == nil || h.queries == nil || h.identity == nil {
+	if h.demos == nil || h.queries == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 		return
 	}
@@ -63,8 +62,8 @@ func (h *Handler) GetAdminInbox(w http.ResponseWriter, r *http.Request, params a
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	if _, err := h.reviewer(ctx, r); err != nil {
-		h.writeReviewError(w, err)
+	actor, ok := h.requireActorPermission(ctx, w, r, demo.PermReview, "没有审核权限")
+	if !ok {
 		return
 	}
 
@@ -109,35 +108,29 @@ func (h *Handler) GetAdminInbox(w http.ResponseWriter, r *http.Request, params a
 	}
 
 	// 提案摘要只在有 proposal.review 时出现。
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
-	if err == nil {
-		allowed, permErr := h.queries.HasPermission(ctx, store.HasPermissionParams{
-			Sub:           account.Sub,
-			PermissionKey: "proposal.review",
-		})
-		if permErr != nil {
-			slog.Warn("查提案审核权限失败", "err", permErr)
-		} else if allowed {
-			countProposals, countErr := h.queries.CountInboxPendingProposals(ctx)
-			if countErr != nil {
-				unavailable(w, countErr)
-				return
-			}
-			rows, listErr := h.queries.ListInboxPendingProposals(ctx, limit)
-			if listErr != nil {
-				unavailable(w, listErr)
-				return
-			}
-			out.ProposalPendingCount = int(countProposals)
-			for _, row := range rows {
-				out.Proposals = append(out.Proposals, api.InboxProposal{
-					Id:        int(row.ID),
-					Kind:      row.Kind,
-					Title:     proposalSummaryTitle(row.Payload),
-					Source:    row.Source,
-					CreatedAt: row.CreatedAt.Time,
-				})
-			}
+	allowed, permErr := h.authz.Check(ctx, actor.Sub, demo.PermProposalReview)
+	if permErr != nil {
+		slog.Warn("查提案审核权限失败", "err", permErr)
+	} else if allowed {
+		countProposals, countErr := h.queries.CountInboxPendingProposals(ctx)
+		if countErr != nil {
+			unavailable(w, countErr)
+			return
+		}
+		rows, listErr := h.queries.ListInboxPendingProposals(ctx, limit)
+		if listErr != nil {
+			unavailable(w, listErr)
+			return
+		}
+		out.ProposalPendingCount = int(countProposals)
+		for _, row := range rows {
+			out.Proposals = append(out.Proposals, api.InboxProposal{
+				Id:        int(row.ID),
+				Kind:      row.Kind,
+				Title:     proposalSummaryTitle(row.Payload),
+				Source:    row.Source,
+				CreatedAt: row.CreatedAt.Time,
+			})
 		}
 	}
 
