@@ -177,8 +177,9 @@ export function DemoPreview({ slug, coverUrl, wide = false, onToggleWide }: Demo
 
   return (
     <section className={styles.stageSection + (wide ? ' ' + styles.stageWide : '')}>
-      {/* 分区的标题由外框上的耳签「运行台 · slug」承担；这里留一条读屏用的标题 */}
-      <h2 className="sr-only">运行台</h2>
+      {/* 分区的标题由外框上的耳签「运行台 · slug」承担；这里留一条读屏用的标题，
+          文案仍叫「预览」——它就是包着预览 iframe 的那个区。 */}
+      <h2 className="sr-only">预览</h2>
       <div ref={frameRef} className="pp-stage-frame">
         <div className="pp-stage-frame__shape-wrap" aria-hidden="true">
           <FolderShell
