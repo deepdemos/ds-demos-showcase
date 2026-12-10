@@ -169,3 +169,31 @@ test('厂商为空时显示「厂商未标注」，不是「厂商未知」', as
   expect(await screen.findByText(/厂商未标注/)).toBeInTheDocument();
   expect(screen.queryByText(/厂商未知/)).toBeNull();
 });
+
+test('目录是一张附页：耳签写「模型目录」与个数，搜索后改写「搜索结果」', async () => {
+  vi.mocked(listModels).mockResolvedValue({
+    status: 200,
+    data: {
+      items: [model('DeepSeek Chat', 'deepseek-chat', 'DeepSeek'), model('Claude', 'claude', 'P')],
+    },
+  } as never);
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/models']}>
+        <ModelsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  const sheet = await screen.findByRole('region', { name: /模型目录/ });
+  await waitFor(() => expect(sheet).toHaveTextContent('2 个模型'));
+
+  fireEvent.change(screen.getByLabelText('搜索模型'), { target: { value: 'claude' } });
+  fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+
+  const results = await screen.findByRole('region', { name: /搜索结果/ });
+  await waitFor(() => expect(results).toHaveTextContent('1 个模型'));
+  expect(screen.queryByRole('region', { name: /模型目录/ })).toBeNull();
+});
