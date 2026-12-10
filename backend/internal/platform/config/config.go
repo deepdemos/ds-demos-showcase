@@ -27,7 +27,15 @@ type Config struct {
 	//
 	// **不要与 IPHashSecret 混用**：两处用途不同，一把泄露不该连累另一处。
 	// 未配置时同样进程内随机生成 + WARN，重启后已发的码全部作废。
-	VerificationSecret    string
+	VerificationSecret string
+
+	// DemoRuntimeSigningKey 给作品运行令牌（HS256）签名：标准 Base64，解码后至少 32 字节。
+	//
+	// **必须与上面两把分开**：那两把泄露只影响验证码和 IP 哈希；这一把泄露等于任何人
+	// 都能给任意作品签发身份令牌。**不配置不报错**：只打 WARN 并关闭签发与 Bearer 校验
+	// （游客照常拿到空令牌，登录后的签发返回 503），所以生产必须显式配置；多实例要配
+	// 同一把，换钥则已签发的令牌全部失效。Base64 非法或解码后不足 32 字节时进程直接退出。
+	// 见 docs/Demo运行能力契约.md §4。
 	DemoRuntimeSigningKey string
 
 	// 发信配置。它们是**部署拓扑**（用哪家邮件服务商、什么凭据），不是运营参数，

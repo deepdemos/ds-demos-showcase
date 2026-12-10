@@ -114,7 +114,7 @@ sequenceDiagram
 
 ### 3.2 DDL
 
-> **DDL 见 [30-demo.sql](../db/schema/30-demo.sql)**（`demo_capabilities` / `demo_grants`）和 [0049_demo_runtime_usage.sql](../db/migrations/0049_demo_runtime_usage.sql)（`demo_usage`）。
+> **DDL 见 [30-demo.sql](../db/schema/30-demo.sql)**（`demo_capabilities` / `demo_grants`）和 [0049_demo_runtime_usage.sql](../db/migrations/0049_demo_runtime_usage.sql)（`demo_usage` 表，以及对 `storage.write` 补 `max_bytes` 的配额更新）。
 
 `identity.read` 免审。按 #528，声明记录在 `demo_grants`，`granted_by` 为 NULL 代表作者自声明。有审核要求的能力需要审核人授予。
 
@@ -133,7 +133,7 @@ INSERT INTO demo_capabilities (key, summary, kind, needs_review, quota_default, 
 
 注意 `net.proxy` 与 `realtime` 的 `needs_review = true`：**能给平台打开外网出口、能占用长连接的，必须人审**。`net.proxy` 否则就是一台免费代理 / SSRF 跳板；`realtime` 否则是一条免费的长连接矿。
 
-> **`storage.write` 的总量上限（#506 补）**：种子里的 `{"per_minute": 60}` 只管速率，管不住总量 —— 每分钟写 60 次连写一个月就能把盘写满。配额族因此定为**四键**（见 §7），`storage.write` 要补 `max_bytes`。注意 `db/schema/30-demo.sql` 是**冻结基线**，种子行不改；`max_bytes` 由一条迁移 `UPDATE demo_capabilities SET quota_default = ...` 补上，随 Step 1 的规格票一起落。
+> **`storage.write` 的总量上限（#506 补）**：种子里的 `{"per_minute": 60}` 只管速率，管不住总量 —— 每分钟写 60 次连写一个月就能把盘写满。配额族因此定为**四键**（见 §7），`storage.write` 要补 `max_bytes`。注意 `db/schema/30-demo.sql` 是**冻结基线**，种子行不改；`max_bytes` 由迁移 [0049_demo_runtime_usage.sql](../db/migrations/0049_demo_runtime_usage.sql) 里的 `UPDATE demo_capabilities SET quota_default = ...` 补上，已随 Step 1 前半切片落地（当前为 1 MiB）。
 
 ---
 
