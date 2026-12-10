@@ -3,8 +3,7 @@
     "backend/db/queries/demos.sql": 2
   },
   "visibility-go": {
-    "backend/internal/httpapi/download.go": 1,
-    "backend/internal/httpapi/preview.go": 1
+    "backend/internal/httpapi/download.go": 1
   },
   "visibility-web": {
     "web/src/routes/DemoDetailPage.tsx": 1

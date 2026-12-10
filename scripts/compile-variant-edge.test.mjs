@@ -155,3 +155,20 @@ test('enabled=false 的变种：资源 404、文档回退默认、提示 cookie�
   }
   assert.equal(JSON.parse(disabled.meta).variants.ghost, undefined);
 });
+
+test('e2e 目标覆盖：listen 与 API 上游只接受合法格式', () => {
+  const compile = (docker) =>
+    compileVariantEdge({
+      manifestText,
+      frontendsText,
+      targets: { ...EDGE_TARGETS, docker: { ...EDGE_TARGETS.docker, ...docker } },
+    });
+
+  assert.doesNotThrow(() => compile({ listen: '127.0.0.1:18081', apiUpstream: '127.0.0.1:8080' }));
+  for (const listen of ['', '80x', '127.0.0.1:', '127.0.0.1:99999', 'http://127.0.0.1:8081']) {
+    assert.throws(() => compile({ listen }), /listen/, `listen=${listen}`);
+  }
+  for (const apiUpstream of ['', '8080', 'http://127.0.0.1:8080', '127.0.0.1', '127.0.0.1:0', '127.0.0.1:8080/x']) {
+    assert.throws(() => compile({ apiUpstream }), /API 上游/, `api=${apiUpstream}`);
+  }
+});

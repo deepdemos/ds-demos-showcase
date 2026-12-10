@@ -477,7 +477,6 @@ SELECT d.id,
        r.erased_at  AS revision_erased_at,
        -- 对外版本：公开访客读这一版，作者与审核员读 current 那版（迁移 0014）。
        -- 两列都给出来，由调用方按「谁在看」选，而不是让 SQL 猜。
-       (d.published_revision_id IS NOT NULL)::bool AS has_published_revision,
        COALESCE(pr.rev_no, 0)::int AS published_rev_no,
        pr.deleted_at AS published_deleted_at,
        pr.erased_at  AS published_erased_at,
@@ -490,15 +489,13 @@ SELECT d.id,
        COALESCE(r.external_url, '')::text AS current_external_url,
        COALESCE(pr.external_url, '')::text AS published_external_url,
        COALESCE(u.sub, '')::text AS author_sub,
-       -- 渠道可见性：与 /download 同一口径（listed 或 unlisted 才算对外可见）。
-       -- 之前预览完全不判这一列，导致 hidden 的作品「从列表里藏起来了，但知道直链的人
-       -- 仍然能看完整内容」。下载那一轮把这个口子堵了一半（下载判了），预览没动。
-       --
-       -- 注意：对外可见的**内容来源**是 published 那个版本，不是这一列。
-       EXISTS (
-           SELECT 1 FROM demo_visible_channels c
-           WHERE c.demo_id = d.id
-       )::bool AS has_visible_channel
+       -- 复审期间继续按对外版本与渠道判断公开预览。
+       (d.lifecycle_state = 'published'
+           AND d.published_revision_id IS NOT NULL
+           AND EXISTS (
+               SELECT 1 FROM demo_visible_channels c WHERE c.demo_id = d.id
+           )
+       )::bool AS has_public_preview
 FROM demos d
 LEFT JOIN users u ON u.id = d.author_id
 LEFT JOIN demo_revisions r ON r.id = d.current_revision_id

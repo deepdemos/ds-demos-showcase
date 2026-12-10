@@ -1,11 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { listDemos, listFeaturedDemos } from '@/api';
+import { listClassifications, listDemos, listFeaturedDemos } from '@/api';
 import { HomePage } from './HomePage';
 
-vi.mock('@/api', () => ({ listDemos: vi.fn(), listFeaturedDemos: vi.fn() }));
+vi.mock('@/api', () => ({
+  listDemos: vi.fn(),
+  listClassifications: vi.fn(),
+  listFeaturedDemos: vi.fn(),
+}));
 
 const auth = vi.hoisted(() => ({
   me: null as null | { sub: string; username: string; displayName: string },
@@ -36,6 +40,11 @@ beforeEach(() => {
   vi.mocked(listDemos).mockResolvedValue({
     status: 200,
     data: { items: [], page: 1, pageSize: 3, total: 0 },
+  } as never);
+  // 默认给一份空目录：绝大多数用例关心的是入口与最新上架，不是索引。
+  vi.mocked(listClassifications).mockResolvedValue({
+    status: 200,
+    data: { dimensions: [], items: [] },
   } as never);
   vi.mocked(listFeaturedDemos).mockResolvedValue({
     status: 200,
@@ -95,6 +104,151 @@ describe('HomePage', () => {
     const { container } = renderHome();
 
     expect(container.textContent).not.toContain('只读');
+  });
+
+  test('分类索引把有作品的取值渲染成带编码 slug 的链接', async () => {
+    auth.me = null;
+    vi.mocked(listClassifications).mockResolvedValue({
+      status: 200,
+      data: {
+        dimensions: [{ dimension: 'genre', label: '形态', mode: 'fixed' }],
+        items: [
+          { dimension: 'genre', slug: 'game', label: '游戏', demoCount: 13 },
+          { dimension: 'genre', slug: '3D建模', label: '3D建模', demoCount: 5 },
+          { dimension: 'genre', slug: 'empty', label: '没有作品的取值', demoCount: 0 },
+        ],
+      },
+    } as never);
+    renderHome();
+
+    const link = await screen.findByRole('link', { name: /3D建模/ });
+    // 中文 slug 必须编码后再进 URL（「3D建模」不是合法的裸 URL 片段）。
+    expect(link).toHaveAttribute('href', '/demos?genre=' + encodeURIComponent('3D建模'));
+    // demoCount 为 0 的取值不进索引。
+    expect(screen.queryByText('没有作品的取值')).toBeNull();
+  });
+
+  test('分类目录读失败时索引整块不渲染', async () => {
+    auth.me = null;
+    vi.mocked(listClassifications).mockRejectedValue(new Error('目录加载失败'));
+    renderHome();
+
+    // 加载中的骨架附页也带着「分类索引」题签；失败后连题签一起消失。
+    await waitFor(() => expect(screen.queryByText('分类索引')).toBeNull());
+  });
+
+  const summary = (over: Record<string, unknown> = {}) => ({
+    slug: 'orbital-study',
+    title: '轨道习作',
+    coverUrl: null,
+    createdAt: '2026-06-01T00:00:00Z',
+    matchedIn: 'title',
+    ...over,
+  });
+
+  const latestWith = (item: Record<string, unknown>) => ({
+    status: 200,
+    data: { items: [item], page: 1, pageSize: 3, total: 1 },
+  });
+
+  const frontFlap = () => document.querySelector('.stack-folder[data-rel="active"]');
+
+  test('前盖四行：分类与件数、题名、作者与评分、可运行与技术胶囊', async () => {
+    auth.me = null;
+    vi.mocked(listDemos).mockResolvedValue(
+      latestWith(
+        summary({
+          author: { username: 'lin', displayName: '林川' },
+          rating: { average: 4.86, count: 12 },
+          demoType: 'web',
+          classifications: [{ dimension: 'technique', slug: 'webgl', label: 'WebGL' }],
+        }),
+      ) as never,
+    );
+    const { container } = renderHome();
+
+    await waitFor(() => expect(container.textContent).toContain('林川 · 4.9 分'));
+    expect(frontFlap()).toHaveTextContent('全部作品 · 1 件');
+    expect(frontFlap()).toHaveTextContent('轨道习作');
+    expect(frontFlap()).toHaveTextContent('林川 · 4.9 分');
+    expect(frontFlap()).toHaveTextContent('可运行');
+    expect(frontFlap()).toHaveTextContent('WebGL');
+    // 日期不再占第三行
+    expect(frontFlap()).not.toHaveTextContent('2026');
+  });
+
+  test('没有评分写「未评分」，作者注销后写「匿名作者」；外链作品不给「可运行」', async () => {
+    auth.me = null;
+    vi.mocked(listDemos).mockResolvedValue(
+      latestWith(
+        summary({
+          author: { username: '', displayName: '' },
+          demoType: 'link',
+          rating: { average: 0, count: 0 },
+        }),
+      ) as never,
+    );
+    const { container } = renderHome();
+
+    await waitFor(() => expect(container.textContent).toContain('匿名作者 · 未评分'));
+    expect(frontFlap()).not.toHaveTextContent('可运行');
+    // 没有分类可写时，胶囊写作品类型
+    expect(frontFlap()).toHaveTextContent('外部链接');
+  });
+
+  test('老服务端不带作者与评分时，前盖第三行退回「维度 · 日期」', async () => {
+    auth.me = null;
+    vi.mocked(listDemos).mockResolvedValue(latestWith(summary()) as never);
+    const { container } = renderHome();
+
+    await waitFor(() => expect(container.textContent).toContain('全站精选 · 2026/6/1'));
+    expect(frontFlap()).toHaveTextContent('全站精选 · 2026/6/1');
+    expect(frontFlap()).not.toHaveTextContent('未评分');
+  });
+
+  test('桌面物件入口：搜索、收藏夹、我的作品', () => {
+    auth.me = null;
+    renderHome();
+
+    expect(screen.getByRole('link', { name: '搜索' })).toHaveAttribute('href', '/search');
+    expect(screen.getByRole('link', { name: '收藏夹' })).toHaveAttribute('href', '/me/collections');
+    expect(screen.getByRole('link', { name: '我的作品' })).toHaveAttribute('href', '/me/demos');
+  });
+
+  test('当前夹下面有一行看得见的入口，指向当前分类的作品库', async () => {
+    auth.me = null;
+    renderHome();
+
+    const entry = await screen.findByRole('link', { name: /查看「全部作品」/ });
+    expect(entry).toHaveAttribute('href', '/demos');
+  });
+
+  test('叠堆靠手动前后翻件换分类，入口跟着当前分类走', async () => {
+    auth.me = null;
+    vi.mocked(listClassifications).mockResolvedValue({
+      status: 200,
+      data: {
+        dimensions: [{ dimension: 'genre', label: '形态', mode: 'fixed' }],
+        items: [
+          { dimension: 'genre', slug: 'game', label: '游戏', demoCount: 13 },
+          { dimension: 'genre', slug: 'sim', label: '模拟', demoCount: 5 },
+        ],
+      },
+    } as never);
+    renderHome();
+
+    fireEvent.click(await screen.findByRole('button', { name: '下一个分类' }));
+    expect(screen.getByRole('link', { name: /查看「游戏」/ })).toHaveAttribute(
+      'href',
+      '/demos?genre=game',
+    );
+
+    // 切换途中再点一次不会丢：升位结束后落到「全部作品」
+    fireEvent.click(screen.getByRole('button', { name: '上一个分类' }));
+    expect(await screen.findByRole('link', { name: /查看「全部作品」/ })).toHaveAttribute(
+      'href',
+      '/demos',
+    );
   });
 
   test('CUR-007：无精选作品时隐藏精选区块，首页核心入口仍正常', async () => {

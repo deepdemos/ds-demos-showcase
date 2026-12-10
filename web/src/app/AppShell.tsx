@@ -2,8 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, Outlet, matchPath, useLocation, useNavigate } from 'react-router';
 import { getUnreadNotificationCount } from '@/api';
-import { Button, Icon, Input, Menu, NavList, type MenuItem } from '@/components/ui';
 import { DeskBackdrop } from '@/components/desk-backdrop';
+import { SwitchToDefaultLink, VariantFallbackNotice } from '@/components/layout/variant-rescue';
+import { Button, Icon, Input, Menu, NavList, type MenuItem } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
 import { primaryNav, userNav } from './navigation';
 import { RouteTitle } from './RouteTitle';
@@ -107,6 +108,7 @@ export function AppShell({ entries = pages }: { entries?: readonly PageEntry[] }
           : 'pp-shell flex min-h-screen flex-col'
       }
     >
+      <VariantFallbackNotice />
       <RouteTitle />
       <a href="#main" className="pp-skip-link">
         跳到正文
@@ -277,6 +279,7 @@ export function AppShell({ entries = pages }: { entries?: readonly PageEntry[] }
             <Link to="/community-guidelines">社区规范</Link>
             <Link to="/me/history">浏览历史</Link>
             <Link to="/about">关于</Link>
+            <SwitchToDefaultLink />
             {import.meta.env.DEV ? <Link to="/dev-room">开发房间</Link> : null}
           </div>
         </footer>

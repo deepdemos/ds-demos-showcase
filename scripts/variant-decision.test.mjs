@@ -96,3 +96,47 @@ test('判定表 8 行：变种静态资源缺失 → 404，不回退默认同名
     assert.doesNotMatch(assets, /@spa_document|index\.html/);
   }
 });
+
+/**
+ * 判定表的状态码列。
+ *
+ * 最容易写错的改法是把「回退默认文档」写成 `return 302 /classic/...`：状态码对了、
+ * 页面也能打开，但 URL 被改写到 /classic/ 下，两套前端的路由从此分叉，
+ * §9 的「URL 不变」也就没人守了。所以这里逐块钉住：文档位置只能是 `try_files`（命中 200），
+ * 不许出现 3xx，也不许自己写 Location；资源位置只能是 404。
+ */
+test('判定表状态码列：文档回退一律 200 文档，不许 3xx 改写 URL；资源缺失 404', () => {
+  const documentLocations = [
+    { selector: '@spa_document_classic' },
+    { selector: '@spa_document_ghost' },
+    { selector: '@spa_document_fallback' },
+    { selector: '= /' },
+    { selector: '= /index.html' },
+    // host 配置里有两个 `location /`：80 端口的 301 跳转与 SPA 回退。
+    // 判定表的是后者，用判定表变量本身认它。
+    { selector: '/', predicate: (body) => body.includes('$spa_document_fallback') },
+  ];
+  for (const [name, config] of [
+    ['host', both.host],
+    ['docker', both.docker],
+  ]) {
+    for (const { selector, predicate } of documentLocations) {
+      const body = locationBody(config, selector, predicate);
+      assert.ok(body, `${name}: 找不到文档位置 ${selector}`);
+      assert.doesNotMatch(
+        body,
+        /\breturn\s+30[12378]\b/,
+        `${name}: ${selector} 用 3xx 代替了文档回退（URL 会被改写）`,
+      );
+      assert.doesNotMatch(
+        body,
+        /(^|\s)Location\s/i,
+        `${name}: ${selector} 自己写了 Location（回退不许改 URL）`,
+      );
+      assert.match(body, /try_files\s/, `${name}: ${selector} 必须用 try_files 回退文档`);
+    }
+
+    const assets = locationBody(config, '/ghost/assets/');
+    assert.match(assets, /try_files\s+\$uri\s+=404;/, `${name}: 变种资源缺失必须 404`);
+  }
+});
