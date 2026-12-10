@@ -115,7 +115,9 @@ func main() {
 	}
 
 	handler := httpapi.WithVariantCookieSecure(
-		httpapi.WithCSRF(router, csrfMode, logger),
+		httpapi.WithCSRF(
+			httpapi.WithVisitStats(router, queries), csrfMode, logger,
+		),
 		variantCookieSecure,
 	)
 

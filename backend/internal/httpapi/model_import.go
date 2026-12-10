@@ -16,6 +16,7 @@ import (
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/model"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
@@ -36,28 +37,14 @@ import (
 // 权限键 `model.import` 与 `entity.edit` 分开：前者管「把上游数据搬进来」，
 // 后者管「改一条已有实体」。合成一个键的后果是「只想让人补档案」办不到。
 func (h *Handler) modelImporter(ctx context.Context, r *http.Request) (demo.Actor, error) {
-	if h.identity == nil || h.queries == nil {
+	if h.authz == nil {
 		return demo.Actor{}, errNotWired
 	}
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
+	actor, err := h.authz.RequirePermission(ctx, readSessionCookie(r), model.PermImport)
 	if err != nil {
 		return demo.Actor{}, err
 	}
-	ok, err := h.queries.HasPermission(ctx, store.HasPermissionParams{
-		Sub:           account.Sub,
-		PermissionKey: "model.import",
-	})
-	if err != nil {
-		return demo.Actor{}, err
-	}
-	if !ok {
-		return demo.Actor{}, errForbidden
-	}
-	return demo.Actor{
-		AccountID: account.ID,
-		UserID:    account.UserID,
-		Role:      account.Role,
-	}, nil
+	return demoActorOf(actor), nil
 }
 
 // writeModelError 把模型导入链路的错误映射成状态码。
@@ -74,7 +61,9 @@ func modelErrorParts(err error) (int, api.ErrorCode, string) {
 	switch {
 	case errors.Is(err, identity.ErrUnauthorized):
 		return http.StatusUnauthorized, api.Unauthorized, "请先登录"
-	case errors.Is(err, errForbidden):
+	case errors.Is(err, identity.ErrAccountBanned):
+		return http.StatusForbidden, api.Forbidden, messageOf(err)
+	case errors.Is(err, identity.ErrForbidden):
 		return http.StatusForbidden, api.Forbidden, "没有模型导入权限"
 	case errors.Is(err, errCatalogItemMissing):
 		return http.StatusNotFound, api.NotFound, "目录里没有这条上游条目，先刷新目录"

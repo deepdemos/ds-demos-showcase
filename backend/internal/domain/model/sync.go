@@ -33,6 +33,14 @@ const (
 	StatusFailed = "failed"
 )
 
+// 模型与基准域权限键（与 db/migrations 种子行逐字一致）。
+const (
+	PermImport          = "model.import"
+	PermCreate          = "model.create"
+	PermGovern          = "model.govern"
+	PermBenchmarkImport = "benchmark.import"
+)
+
 // 设置键（设置域 `setting_keys`，默认值也在那里）。
 const (
 	settingSyncEnabled  = "modelsdev.sync_enabled"
