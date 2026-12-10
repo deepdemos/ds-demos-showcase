@@ -1,0 +1,437 @@
+/* ==========================================================================
+   首页 · 台灯 + 编辑式分类索引 + 桌面物件入口 + 磨砂档案抽屉。
+   叠堆舞台自己的样式（机位、胶囊、翻件、后层封面）在 home-stage.module.css。
+   ========================================================================== */
+
+/* ---------- 台灯（全宽背景层，位于舞台与索引之下） ----------
+   桌面保持近白：光感来自偏右上方的一盏灯，中心暖、边缘回到画布色；左下角是灯照不到的一侧，略沉。 */
+.heroLamp {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 90% at 68% 22%, rgba(255, 244, 224, 0.9) 0%, rgba(255, 244, 224, 0) 62%),
+    radial-gradient(80% 60% at 12% 88%, rgba(232, 226, 214, 0.55) 0%, rgba(232, 226, 214, 0) 58%);
+}
+
+/* 桌面的浅网格。上方多铺一段（40%）：M-12「归位」时它相对首屏往下挪，顶端不能露底 */
+.heroDeskGrid {
+  position: absolute;
+  inset: -40% 0 0;
+  background-image:
+    linear-gradient(to right, rgba(128, 112, 86, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(128, 112, 86, 0.045) 1px, transparent 1px);
+  background-size: 320px 320px;
+  background-position: center top;
+}
+
+/* M-12「归位」：首屏滚出去的过程中，台面网格只跟着走约六成——纸在动、台面像远一层。
+   纯 CSS 滚动驱动动画，不监听 scroll、不量位置；不支持的浏览器与减少动态效果时网格照旧随纸走 */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .heroDeskGrid {
+      animation: desk-parallax linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 100%;
+    }
+  }
+}
+
+@keyframes desk-parallax {
+  to {
+    transform: translate3d(0, 28%, 0);
+  }
+}
+
+.homeHero {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  align-items: center;
+  gap: clamp(24px, 3.4vw, 56px);
+  width: min(var(--w-hero), 100%);
+  min-height: min(820px, calc(100dvh - var(--topbar-h) - 24px));
+  margin: 0 auto;
+  padding: clamp(20px, 2.8vh, 36px) clamp(24px, 5vw, 72px) clamp(28px, 4vh, 48px);
+  overflow-anchor: none;
+}
+
+/* ---------- 桌面物件入口：放大镜找、印章投、回形针收、铅笔改 ---------- */
+.deskEntries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: clamp(22px, 3vh, 32px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deskEntry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: rgba(255, 253, 248, 0.8);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.deskEntry > svg {
+  color: var(--ink-3);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.deskEntry:hover {
+  border-color: var(--line-3);
+  background: #fffdf8;
+  color: var(--ink-1);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* 物件被拿起：图标轻轻抬一下，告诉读者这个能点 */
+  .deskEntry:hover > svg {
+    transform: translateY(-1.5px);
+  }
+}
+
+.deskEntryAccent,
+.deskEntryAccent:hover {
+  border-color: transparent;
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 8px 18px -10px rgba(209, 64, 42, 0.56);
+}
+
+.deskEntryAccent:hover {
+  background: var(--accent-hover);
+}
+
+.deskEntryAccent > svg {
+  color: inherit;
+}
+
+/* ---------- 右：无框编辑式索引 ---------- */
+.homeIndex {
+  position: relative;
+  min-width: 0;
+  max-width: 540px;
+  padding-bottom: 8px;
+}
+
+.homeTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 16px;
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-hero);
+  font-weight: 300;
+  line-height: 1.05;
+  letter-spacing: 0.035em;
+  color: var(--ink-1);
+  text-wrap: balance;
+}
+
+.homeTitle > span,
+.homeTitle em {
+  white-space: nowrap;
+}
+
+.homeTitle em {
+  font-family: var(--font-display);
+  font-style: normal;
+  font-weight: 400;
+  font-size: var(--fs-hero-en);
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+}
+
+.indexCols {
+  display: grid;
+  grid-template-columns: repeat(var(--index-cols, 3), minmax(0, 1fr));
+  gap: 28px clamp(18px, 2vw, 34px);
+  margin-top: clamp(24px, 3.6vh, 40px);
+}
+
+.indexItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding-left: 18px;
+  border-bottom: 1.5px solid transparent;
+  font-size: clamp(16px, 1.22vw, 18.5px);
+  color: var(--ink-2);
+  text-decoration: none;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+
+.indexDot {
+  position: absolute;
+  left: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--signal);
+  opacity: 0;
+  transform: scale(0.2);
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-spring);
+}
+
+.indexItem:hover {
+  color: var(--ink-1);
+  border-bottom-color: var(--line-1);
+}
+
+.indexItem[aria-current='true'] {
+  color: var(--ink-1);
+  font-weight: 500;
+  border-bottom-color: rgba(31, 138, 131, 0.6);
+  transform: translateX(2px);
+}
+
+.indexItem[aria-current='true'] .indexDot {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.indexItem:focus-visible {
+  outline-offset: -1px;
+  border-radius: 6px;
+}
+
+.indexTabs {
+  display: none;
+}
+
+/* ---------- 磨砂 PP 档案抽屉（耳签切换 + 一体式抽屉面板） ---------- */
+.archiveSection {
+  position: relative;
+  z-index: 2;
+  padding: 4px 0 clamp(48px, 6vw, 76px);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--canvas-paper) 76px,
+    var(--canvas-paper) 100%
+  );
+}
+
+.drawerTabs {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: -1px;
+  padding: 2px 12px 0 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.drawerTabs::-webkit-scrollbar {
+  display: none;
+}
+
+.drawerTabs .drawerTab {
+  --ear-fill: #f0e9da;
+  --ear-base: transparent;
+  --ear-flare: 8px;
+  --ear-r: 12px;
+  flex: 0 0 auto;
+  height: 38px;
+  margin-bottom: 1px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--ear-r) var(--ear-r) 0 0;
+  background: linear-gradient(180deg, #faf6ec 0%, #f0e9da 100%);
+  box-shadow: none;
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--ink-3);
+  text-decoration: none;
+  transform: none;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background var(--dur-base) var(--ease-out),
+    height var(--dur-fast) var(--ease-out);
+}
+
+.drawerTabs .drawerTab:hover {
+  --ear-fill: #f7f2e6;
+  background: linear-gradient(180deg, #fffefb 0%, #f7f2e6 100%);
+  color: var(--ink-1);
+  text-decoration: none;
+}
+
+.drawerTabs .drawerTabActive,
+.drawerTabs .drawerTabActive:hover {
+  --ear-fill: #fffefb;
+  z-index: 3;
+  height: 41px;
+  margin-bottom: 0;
+  background: linear-gradient(180deg, #ffffff 0%, #fffefb 100%);
+  color: var(--ink-1);
+  font-weight: 500;
+}
+
+.drawerBody {
+  position: relative;
+  z-index: 1;
+  padding: clamp(22px, 3vw, 32px) clamp(18px, 3vw, 32px) clamp(26px, 3.4vw, 38px);
+  border: 1px solid var(--paper-line-strong);
+  border-radius: 0 var(--r-xl) var(--r-xl) var(--r-xl);
+  background: linear-gradient(
+    180deg,
+    #fffefb 0%,
+    rgba(252, 250, 245, 0.96) 56%,
+    rgba(248, 244, 236, 0.92) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 1px 3px rgba(62, 52, 36, 0.06),
+    0 24px 52px -28px rgba(62, 50, 34, 0.22);
+}
+
+/* ---------- 响应式：1080 → 720 ---------- */
+@media (max-width: 1080px) {
+  .homeHero {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+    gap: 0;
+    padding-top: 18px;
+    padding-bottom: 32px;
+  }
+
+  .homeIndex {
+    order: 2;
+    max-width: 700px;
+    width: 100%;
+    margin: 0 auto;
+    padding-top: 8px;
+  }
+
+  .homeTitle {
+    justify-content: center;
+    text-align: center;
+  }
+
+  .indexCols {
+    text-align: left;
+  }
+}
+
+@media (max-width: 720px) {
+  .homeHero {
+    padding: 14px 16px 28px;
+  }
+
+  .homeTitle {
+    display: block;
+    font-size: 40px;
+    line-height: 1.12;
+  }
+
+  .homeTitle em {
+    display: block;
+    margin-top: 2px;
+    font-size: 27px;
+  }
+
+  .indexCols {
+    display: none;
+  }
+
+  .indexTabs {
+    display: flex;
+    align-items: flex-end;
+    gap: clamp(16px, 4vw, 20px);
+    margin-top: 20px;
+    padding: 0 12px 0 2px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 12px;
+    scrollbar-width: none;
+    background: linear-gradient(var(--paper-line-strong), var(--paper-line-strong)) left bottom /
+      100% 1px no-repeat;
+  }
+
+  .indexTabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .indexTabs .indexTab {
+    --ear-base: var(--canvas);
+    flex: 0 0 auto;
+    height: 34px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--ear-r, 10px) var(--ear-r, 10px) 0 0;
+    scroll-snap-align: start;
+    font-size: var(--fs-small);
+    font-weight: 400;
+    color: var(--ink-3);
+    text-decoration: none;
+    background: linear-gradient(180deg, #ffffff 0%, #f6f1e6 100%);
+  }
+
+  .indexTabs .indexTab[aria-pressed='true'] {
+    --ear-fill: #f7f0e1;
+    background: linear-gradient(180deg, #fffdf7 0%, #f7f0e1 100%);
+    box-shadow: inset 0 -3px 0 var(--signal);
+    color: var(--ink-1);
+    font-weight: 500;
+  }
+
+  .deskEntries {
+    gap: 6px;
+  }
+
+  /* 四件物件在一行里放得下：窄屏不放不下时「我的作品」会孤零零掉到第二行 */
+  .deskEntry {
+    height: 36px;
+    padding: 0 11px;
+  }
+}
+
+/* ---------- ≤400px：四件物件排成两列，不让最后一件孤零零掉到第二行 ---------- */
+@media (max-width: 400px) {
+  .deskEntries {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .deskEntry {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* ---------- ≤390px：标题跟着视口收，不顶到右边缘 ---------- */
+@media (max-width: 390px) {
+  .homeTitle {
+    font-size: clamp(32px, 9.6vw, 40px);
+  }
+
+  .homeTitle em {
+    font-size: clamp(24px, 7.2vw, 27px);
+  }
+}
