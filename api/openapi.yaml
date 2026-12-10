@@ -13,7 +13,7 @@ info:
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
     精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
-    共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    共 97 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -2268,8 +2268,8 @@ paths:
         未验证 / 受限 / 已注销一律 404——「这个作者不存在」与「作者已不可见」
         对外是同一句话，不泄露账号状态。
 
-        社区贡献与公开收藏夹还没有数据源（依赖收藏域与关注/获赞），这个响应
-        不带这两块，作者页也不拿空区块占位。
+        社区贡献还没有数据源（依赖关注/获赞），这个响应不带；公开收藏夹走
+        `GET /api/v1/users/{username}/collections`。
       parameters:
         - name: username
           in: path
@@ -2403,6 +2403,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProfileDemoList'
+        '404':
+          description: 用户名不存在，或账号不是 active
+
+  /api/v1/users/{username}/collections:
+    get:
+      operationId: listUserCollections
+      tags: [身份]
+      summary: 作者的公开收藏夹
+      description: |
+        只列**公开**的自定义夹。默认夹永远私有（COL-002），私有夹一律不出现，
+        即使请求者是本人也一样——这个端点不读会话，登录与否结果相同。
+
+        不存在的用户名 / 非 active 账号回 404；存在的作者没有公开收藏夹回
+        200 + `items: []`——「没有公开夹」是答案，不是错误。
+
+        分页与作者公开作品一致：默认每页 12 条，最大 50。
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{3,20}$'
+            minLength: 3
+            maxLength: 20
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 12 }
+      responses:
+        '200':
+          description: 公开收藏夹列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileCollectionList'
         '404':
           description: 用户名不存在，或账号不是 active
   /api/v1/collections/{id}:
@@ -7855,6 +7893,28 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProfileDemo'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+
+    ProfileCollectionList:
+      type: object
+      additionalProperties: false
+      description: |
+        作者页的公开收藏夹。`items` 只含非默认、`visibility = public` 的夹；
+        复用 `Collection`，其中 `isDefault` 在这个端点恒为 false。
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Collection'
         total:
           type: integer
           minimum: 0

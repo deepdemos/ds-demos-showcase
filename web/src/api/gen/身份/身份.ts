@@ -11,7 +11,7 @@
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、提交人读自己的提案、账号偏好，
- * 共 96 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 97 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -46,11 +46,13 @@ import type {
   GetCollectionStatusParams,
   GetMyHistoryParams,
   ListNotificationsParams,
+  ListUserCollectionsParams,
   LoginRequest,
   Me,
   NotificationList,
   PasswordResetCodeRequest,
   PasswordResetRequest,
+  ProfileCollectionList,
   PublicProfile,
   RegisterAccepted,
   RegisterRequest,
@@ -766,8 +768,8 @@ export const getGetUserProfileUrl = (username: string,) => {
  * 未验证 / 受限 / 已注销一律 404——「这个作者不存在」与「作者已不可见」
  * 对外是同一句话，不泄露账号状态。
  *
- * 社区贡献与公开收藏夹还没有数据源（依赖收藏域与关注/获赞），这个响应
- * 不带这两块，作者页也不拿空区块占位。
+ * 社区贡献还没有数据源（依赖关注/获赞），这个响应不带；公开收藏夹走
+ * `GET /api/v1/users/{username}/collections`。
  * @summary 作者公开资料
  */
 export const getUserProfile = async (username: string, options?: RequestInit): Promise<getUserProfileResponse> => {
@@ -927,6 +929,71 @@ const res = await fetch(getCreateCollectionUrl(),
 
   const data: createCollectionResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as createCollectionResponse
+}
+
+
+export type listUserCollectionsResponse200 = {
+  data: ProfileCollectionList
+  status: 200
+}
+
+export type listUserCollectionsResponse404 = {
+  data: void
+  status: 404
+}
+
+export type listUserCollectionsResponseSuccess = (listUserCollectionsResponse200) & {
+  headers: Headers;
+};
+export type listUserCollectionsResponseError = (listUserCollectionsResponse404) & {
+  headers: Headers;
+};
+
+export type listUserCollectionsResponse = (listUserCollectionsResponseSuccess | listUserCollectionsResponseError)
+
+export const getListUserCollectionsUrl = (username: string,
+    params?: ListUserCollectionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/users/${username}/collections?${stringifiedParams}` : `/api/v1/users/${username}/collections`
+}
+
+/**
+ * 只列**公开**的自定义夹。默认夹永远私有（COL-002），私有夹一律不出现，
+ * 即使请求者是本人也一样——这个端点不读会话，登录与否结果相同。
+ *
+ * 不存在的用户名 / 非 active 账号回 404；存在的作者没有公开收藏夹回
+ * 200 + `items: []`——「没有公开夹」是答案，不是错误。
+ *
+ * 分页与作者公开作品一致：默认每页 12 条，最大 50。
+ * @summary 作者的公开收藏夹
+ */
+export const listUserCollections = async (username: string,
+    params?: ListUserCollectionsParams, options?: RequestInit): Promise<listUserCollectionsResponse> => {
+
+  const res = await fetch(getListUserCollectionsUrl(username,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listUserCollectionsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listUserCollectionsResponse
 }
 
 

@@ -2196,6 +2196,24 @@
         "optional": false
       }
     },
+    "ProfileCollectionList": {
+      "items": {
+        "type": "[]Collection",
+        "optional": false
+      },
+      "page": {
+        "type": "int",
+        "optional": false
+      },
+      "pageSize": {
+        "type": "int",
+        "optional": false
+      },
+      "total": {
+        "type": "int",
+        "optional": false
+      }
+    },
     "ProfileDemo": {
       "coverUrl": {
         "type": "string",
@@ -3705,6 +3723,11 @@
       "method": "GetUserProfile",
       "pathParams": 1,
       "params": null
+    },
+    "GET /api/v1/users/{username}/collections": {
+      "method": "ListUserCollections",
+      "pathParams": 1,
+      "params": "ListUserCollectionsParams"
     },
     "GET /api/v1/users/{username}/demos": {
       "method": "ListUserDemos",
