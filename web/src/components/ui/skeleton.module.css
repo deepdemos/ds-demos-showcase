@@ -1,0 +1,85 @@
+/* M-10「取档」与细条骨架。颜色/圆角走令牌，兜底值只在本文件内。 */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.line {
+  width: 100%;
+  border-radius: var(--r-sm, 8px);
+  background: var(--canvas-sunken, #e8e2d6);
+}
+
+.archive {
+  position: relative;
+  width: 100%;
+  height: var(--archive-h, 132px);
+  min-height: 96px;
+}
+
+.folder {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.outline {
+  fill: none;
+  stroke: var(--ink-3, #8a8175);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 5;
+  vector-effect: non-scaling-stroke;
+}
+
+.trace {
+  fill: none;
+  stroke: var(--signal, #2f7f74);
+  stroke-width: 2;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  vector-effect: non-scaling-stroke;
+  animation: archive-trace 1.8s var(--ease-out, ease-out) infinite;
+}
+
+.ear {
+  fill: none;
+  stroke: var(--ink-3, #8a8175);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sheet {
+  fill: var(--cream-2, #f3eee5);
+  stroke: var(--cream-edge, #d8cfc0);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes archive-trace {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
