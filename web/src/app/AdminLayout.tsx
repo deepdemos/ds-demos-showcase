@@ -47,16 +47,16 @@ export function AdminLayout() {
   if (items.length === 0) return <ForbiddenPage />;
 
   return (
-    <div className="flex w-full flex-col lg:flex-row">
-      <aside className="hidden w-56 shrink-0 border-r border-gray-200 bg-white lg:block">
+    <div className="flex w-full flex-1 flex-col lg:flex-row">
+      <aside className="hidden w-56 shrink-0 border-r border-[var(--line-1)] bg-[var(--paper)] lg:block">
         <div className="px-3 py-6">
-          <p className="px-2 pb-2 text-xs font-medium text-gray-500">管理</p>
+          <p className="pp-mono-label px-2 pb-3 text-[var(--ink-4)]">管理</p>
           {GROUPS.map((group) => {
             const groupItems = items.filter((item) => item.group === group);
             if (groupItems.length === 0) return null;
             return (
               <div key={group} className="mb-4">
-                <p className="px-2 pb-1 text-xs text-gray-400">{group}</p>
+                <p className="px-2 pb-1 text-xs font-medium text-[var(--ink-4)]">{group}</p>
                 <NavList
                   ariaLabel={'管理导航 - ' + group}
                   orientation="vertical"
@@ -70,7 +70,7 @@ export function AdminLayout() {
       </aside>
 
       <div className="min-w-0 flex-1">
-        <div className="overflow-x-auto border-b border-gray-200 bg-white px-4 sm:px-6 lg:hidden">
+        <div className="overflow-x-auto border-b border-[var(--line-1)] bg-[var(--paper)] px-4 py-1 sm:px-6 lg:hidden">
           <NavList ariaLabel="管理导航（移动端）" items={items} onNavigate={scrollTop} />
         </div>
         <Outlet />
