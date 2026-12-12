@@ -172,6 +172,8 @@ export const ArchiveShowcase = forwardRef<ArchiveShowcaseHandle, ArchiveShowcase
       () => (superPerformance ? superPerformanceQuality : normalizeQuality(qualityProp, true)),
       [qualityProp, superPerformance],
     );
+    const autoQualityRef = useRef(false);
+    autoQualityRef.current = qualityProp == null && !superPerformance;
     const effectiveQualityRef = useRef(effectiveQuality);
     effectiveQualityRef.current = effectiveQuality;
     const superPerformanceRef = useRef(superPerformance);
@@ -357,6 +359,7 @@ export const ArchiveShowcase = forwardRef<ArchiveShowcaseHandle, ArchiveShowcase
       pendingDetailFocusRef,
       suppressDetailCallbackRef,
       fpsRef,
+      autoQualityRef,
       effectiveQualityRef,
       superPerformanceRef,
       motionPrefsRef,
