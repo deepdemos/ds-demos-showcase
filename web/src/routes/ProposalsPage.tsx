@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, Pagination, Select, Skeleton } from '@/components/ui';
 import { Page } from '@/components/layout/page';
 import { listAdminProposals, type ListAdminProposalsStatus, type ProposalList } from '@/api';
+import styles from './workspace-pages.module.css';
 
 const PAGE_SIZE = 20;
 const STATUS_OPTIONS: Array<{ value: ListAdminProposalsStatus | 'all'; label: string }> = [
@@ -20,6 +21,24 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: '已驳回',
   withdrawn: '已撤回',
   superseded: '已被取代',
+};
+
+/** 标签 → 徽章色调，按「下一步谁来动」定色；查表取色，不写字段比较。 */
+type BadgeTone = 'success' | 'warn' | 'danger' | 'neutral';
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  待处理: 'warn',
+  已通过: 'success',
+  已驳回: 'danger',
+  已撤回: 'neutral',
+  已被取代: 'neutral',
+};
+
+const BADGE_CLASS: Record<BadgeTone, string> = {
+  success: `${styles.badge} ${styles.badgeSuccess}`,
+  warn: `${styles.badge} ${styles.badgeWarn}`,
+  danger: `${styles.badge} ${styles.badgeDanger}`,
+  neutral: `${styles.badge} ${styles.badgeNeutral}`,
 };
 
 export function ProposalsPage() {
@@ -52,19 +71,23 @@ export function ProposalsPage() {
       title="提案"
       description="来自用户的实体提案；点标题查看 payload 并裁决。"
       actions={
-        <Link className="text-sm underline" to="/admin/inbox">
+        <Link className={styles.textLink} to="/admin/inbox">
           回收件箱
         </Link>
       }
     >
-      <div className="mt-6 flex items-center gap-2">
-        <label htmlFor="proposal-status" className="text-sm text-gray-600">
+      <div className={`${styles.panel} ${styles.toolbar} mt-6`}>
+        <label
+          htmlFor="proposal-status"
+          className="shrink-0 whitespace-nowrap text-sm text-[var(--ink-2)]"
+        >
           状态
         </label>
         <Select
           id="proposal-status"
           value={status}
           options={STATUS_OPTIONS.map((option) => ({ ...option }))}
+          fullWidth={false}
           onChange={(next) => {
             const params = new URLSearchParams();
             if (next !== 'pending') params.set('status', next);
@@ -98,43 +121,46 @@ export function ProposalsPage() {
 
       {query.data && query.data.items.length > 0 ? (
         <>
-          <ul className="mt-4 list-none divide-y divide-gray-200 border-y border-gray-200 p-0">
-            {query.data.items.map((proposal) => (
-              <li
-                key={proposal.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-3"
-              >
-                <div className="min-w-0">
-                  <Link
-                    className="font-medium underline-offset-2 hover:underline"
-                    to={'/admin/proposals/' + proposal.id}
-                  >
-                    {proposal.title || '提案 #' + proposal.id}
-                  </Link>
-                  <p className="m-0 mt-1 text-xs text-gray-500">
-                    #{proposal.id} · {proposal.kind} · {proposal.source} ·{' '}
-                    {STATUS_LABEL[proposal.status] ?? proposal.status}
-                  </p>
-                  {proposal.sourceDemo ? (
-                    <p className="m-0 mt-1 text-xs text-gray-600">
-                      来源作品：
-                      <Link
-                        className="underline underline-offset-2"
-                        to={`/demos/${encodeURIComponent(proposal.sourceDemo.slug)}`}
-                      >
-                        {proposal.sourceDemo.title || proposal.sourceDemo.slug}
-                      </Link>
+          <ul className={`${styles.rowList} mt-4`}>
+            {query.data.items.map((proposal) => {
+              const label = STATUS_LABEL[proposal.status] ?? proposal.status;
+              const tone = STATUS_TONE[label] ?? 'neutral';
+              return (
+                <li key={proposal.id} className={styles.row}>
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      className={`${styles.rowTitle} hover:underline`}
+                      to={'/admin/proposals/' + proposal.id}
+                    >
+                      {proposal.title || '提案 #' + proposal.id}
+                    </Link>
+                    <p className={`${styles.mono} ${styles.muted} mt-1`}>
+                      #{proposal.id} · {proposal.kind} · {proposal.source}
                     </p>
-                  ) : null}
-                </div>
-                <span className="text-xs text-gray-500">
-                  {new Date(proposal.createdAt).toLocaleDateString('zh-CN')}
-                </span>
-              </li>
-            ))}
+                    {proposal.sourceDemo ? (
+                      <p className="m-0 mt-1 text-xs text-[var(--ink-3)]">
+                        来源作品：
+                        <Link
+                          className={styles.textLink}
+                          to={`/demos/${encodeURIComponent(proposal.sourceDemo.slug)}`}
+                        >
+                          {proposal.sourceDemo.title || proposal.sourceDemo.slug}
+                        </Link>
+                      </p>
+                    ) : null}
+                  </div>
+                  <span data-tone={tone} className={BADGE_CLASS[tone]}>
+                    {label}
+                  </span>
+                  <span className={`${styles.mono} ${styles.muted}`}>
+                    {new Date(proposal.createdAt).toLocaleDateString('zh-CN')}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-sm text-gray-500">共 {query.data.total} 条提案</span>
+            <span className={`${styles.mono} ${styles.muted}`}>共 {query.data.total} 条提案</span>
             <Pagination
               page={query.data.page}
               pageCount={Math.max(1, Math.ceil(query.data.total / query.data.pageSize))}

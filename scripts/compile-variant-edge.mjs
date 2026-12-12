@@ -39,6 +39,45 @@ function ROOT_DIR() {
 const COMPILER_VERSION = 'edge-compiler/10';
 const LEGACY_ROOT_VARIANT = 'classic';
 
+/** 容器模板里的占位符，由官方镜像 envsubst；只有它允许不是 host:port。 */
+const API_UPSTREAM_PLACEHOLDER = '${API_UPSTREAM}';
+const HOST_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/;
+const PORT_PATTERN = /^\d{1,5}$/;
+
+function assertPort(portText, what) {
+  const port = Number(portText);
+  if (!PORT_PATTERN.test(portText) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`${what} 的端口不合法：${portText}（只接受 1–65535）`);
+  }
+  return port;
+}
+
+/** `--api` / upstream 只接受 host:port：协议、路径、IPv6 一律拒绝，免得 nginx 配置被拼坏。 */
+export function assertApiUpstream(value) {
+  const text = String(value ?? '');
+  const parts = text.split(':');
+  if (parts.length !== 2 || !HOST_PATTERN.test(parts[0])) {
+    throw new Error(`API 上游必须写成 host:port（例如 127.0.0.1:8080），实际：${JSON.stringify(text)}`);
+  }
+  assertPort(parts[1], 'API 上游');
+  return text;
+}
+
+/** nginx `listen` 只接受 port 或 host:port；校验格式与端口范围。 */
+export function assertListen(value) {
+  const text = String(value ?? '');
+  const parts = text.split(':');
+  if (parts.length === 1) {
+    assertPort(parts[0], 'listen');
+    return text;
+  }
+  if (parts.length !== 2 || !HOST_PATTERN.test(parts[0])) {
+    throw new Error(`listen 必须是 port 或 host:port（例如 127.0.0.1:8081），实际：${JSON.stringify(text)}`);
+  }
+  assertPort(parts[1], 'listen');
+  return text;
+}
+
 export const EDGE_TARGETS = Object.freeze({
   host: Object.freeze({
     name: 'host',
@@ -53,6 +92,7 @@ export const EDGE_TARGETS = Object.freeze({
     apiUpstream: '${API_UPSTREAM}',
     siteRoot: '/usr/share/nginx/html',
     securityInclude: '/etc/nginx/snippets/security-headers.conf',
+    listen: '80',
     tls: false,
     output: join(ROOT_DIR(), 'deploy', 'docker', 'nginx.conf.template'),
   }),
@@ -447,6 +487,9 @@ ${frontend}
 }
 
 function renderDockerConfig(target, frontend, variantMaps) {
+  const listen = String(target.listen ?? 80);
+  assertListen(listen);
+  if (target.apiUpstream !== API_UPSTREAM_PLACEHOLDER) assertApiUpstream(target.apiUpstream);
   return `# 容器版 nginx（由 scripts/compile-variant-edge.mjs 生成）
 #
 # 与 deploy/nginx/deepdemos.conf 共用前端 location 生成器；差异只有上游、站点根、
@@ -461,7 +504,7 @@ upstream deepdemos_api {
 }
 
 server {
-    listen 80;
+    listen ${listen};
     server_name _;
 
     # 308/302 的 Location 保持相对，避免泄露内部端口。
@@ -541,7 +584,13 @@ ${frontend}
 `;
 }
 
-export function compileVariantEdge({ manifestText, frontendsText, layout } = {}) {
+/**
+ * 渲染两份边缘配置。
+ *
+ * `targets` 只给 e2e 用：两产物站点要把同一份判定表装进临时目录、用非 80 端口起真 nginx，
+ * 又不能在仓库里维护第二份配置（第二份必然漂移）。默认仍是 EDGE_TARGETS，生成物逐字不变。
+ */
+export function compileVariantEdge({ manifestText, frontendsText, layout, targets = EDGE_TARGETS } = {}) {
   const variants = parseManifest(manifestText);
   const frontends = parseFrontendsConfig(frontendsText);
   const actualLayout = layout ?? buildVariantLayout(variants.map((variant) => variant.variantId));
@@ -550,13 +599,13 @@ export function compileVariantEdge({ manifestText, frontendsText, layout } = {})
 
   for (const variant of enabledVariants) compiledRouteRegexes(variant);
 
-  const hostFrontend = renderFrontend(EDGE_TARGETS.host, variants, frontends, actualLayout);
-  const dockerFrontend = renderFrontend(EDGE_TARGETS.docker, variants, frontends, actualLayout);
+  const hostFrontend = renderFrontend(targets.host, variants, frontends, actualLayout);
+  const dockerFrontend = renderFrontend(targets.docker, variants, frontends, actualLayout);
   const variantMaps = renderVariantMaps(variants, frontends);
   const meta = buildEdgeMeta({ manifestText, frontendsText, variants, frontends, layout: actualLayout });
   return {
-    host: renderHostConfig(EDGE_TARGETS.host, hostFrontend, variantMaps),
-    docker: renderDockerConfig(EDGE_TARGETS.docker, dockerFrontend, variantMaps),
+    host: renderHostConfig(targets.host, hostFrontend, variantMaps),
+    docker: renderDockerConfig(targets.docker, dockerFrontend, variantMaps),
     meta: JSON.stringify(meta, null, 2) + '\n',
   };
 }

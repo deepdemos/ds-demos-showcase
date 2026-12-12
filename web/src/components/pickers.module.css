@@ -1,0 +1,251 @@
+/* ==========================================================================
+   投稿 / 编辑表单 · 分类选择器与模型选择器
+   统一走磨砂 PP 档案室的纸白卡片、暖灰细线与青绿选中提示，避免几十条复选框平铺挤成一团。
+   ========================================================================== */
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0;
+  margin-bottom: var(--sp-1);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--ink-1);
+}
+
+.legendHint {
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  color: var(--ink-4);
+}
+
+.countBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in oklab, var(--signal) 30%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--signal-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--signal-ink);
+  white-space: nowrap;
+}
+
+.clearAction {
+  margin-left: auto;
+  font-size: var(--fs-caption);
+}
+
+/* 已选摘要栏：不用在几十个勾选框里翻找已选中的条目 */
+.selectedBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--paper-line);
+  border-radius: var(--r-md);
+  background: var(--cream-1);
+}
+
+.selectedChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  border: 1px solid color-mix(in oklab, var(--signal) 32%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  font-size: var(--fs-caption);
+  color: var(--ink-1);
+  white-space: nowrap;
+}
+
+.selectedRemove {
+  height: 20px;
+  padding: 0 5px;
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+  text-decoration: none;
+}
+
+.selectedRemove:hover {
+  color: var(--ink-1);
+}
+
+.searchRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.searchInputWrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 维度分组卡片（形态 / 技术 / 题材） */
+.dimList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.dimCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--canvas-paper);
+}
+
+.dimHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.dimTitleGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.dimTitle {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--ink-1);
+}
+
+.dimDesc {
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+}
+
+.dimPicked {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--signal-ink);
+}
+
+.chipGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.optionChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px 5px 8px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.optionChip:hover {
+  border-color: var(--line-2);
+  background: var(--cream-0);
+}
+
+.optionChip[data-checked='true'] {
+  border-color: color-mix(in oklab, var(--signal) 42%, transparent);
+  background: var(--signal-soft);
+}
+
+.dimFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.note {
+  margin: 0;
+  font-size: var(--fs-caption);
+  line-height: 1.5;
+  color: var(--ink-4);
+}
+
+/* 模型声明：双列响应卡片网格，不再单列贴着分类竖排 */
+.modelBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--canvas-paper);
+}
+
+.modelGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .modelGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.modelTile {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.modelTile:hover {
+  border-color: var(--line-2);
+  background: var(--cream-0);
+}
+
+.modelTile[data-checked='true'] {
+  border-color: color-mix(in oklab, var(--signal) 42%, transparent);
+  background: var(--signal-soft);
+}
+
+.orphanBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--cream-1);
+}

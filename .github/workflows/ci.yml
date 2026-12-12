@@ -208,6 +208,9 @@ jobs:
           # 邮件正文写进日志：闭环用例要从里面取验证码。CI 没有 SMTP，
           # 而库里只有 HMAC 哈希——不打开这个开关，注册那条路在 CI 里走不完。
           export MAIL_LOG_CODES=1
+          # 变种切换端点在 http 下必须用无前缀的 dd_variant；生产名 __Host-dd_variant
+          # 带 Secure，http 的浏览器不一定收，两产物 e2e 就不能靠手工塞 cookie 绕过。
+          export VARIANT_COOKIE_SECURE=0
           nohup "$RUNNER_TEMP/api" > "$RUNNER_TEMP/api.log" 2>&1 &
           for _ in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8080/healthz > /dev/null; then echo "API 起来了"; exit 0; fi
@@ -236,6 +239,30 @@ jobs:
           E2E_ADMIN_EMAIL: admin@e2e.local
           E2E_ADMIN_PASSWORD: e2e-admin-password
         run: pnpm test:e2e
+      # ---- 两产物站点（#674）----
+      # 上面那组跑在 vite dev server 上，只有一套产物，验不到 cookie 判定表与回退。
+      # 这里用仓库自己的边缘编译器生成配置，再让真 nginx 加载它——不另写第二份 nginx.conf。
+      # 站点目录放 $RUNNER_TEMP：fixture ghost 不是产品前端，不落仓库。
+      - name: 构建前端产物（两产物站点要用真 dist，不是 dev server）
+        working-directory: web
+        run: pnpm build
+      - name: 安装 nginx（真边缘）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nginx
+          nginx -v
+      - name: 起两产物站点（classic dist + fixture ghost + 生成配置）
+        run: node scripts/variants-e2e-site.mjs --serve --site "$RUNNER_TEMP/variants-site" --port 8081 --api 127.0.0.1:8080
+      - name: 跑两产物用例（切换 / 首屏 / 回退 / 切回默认，不手工塞 cookie）
+        working-directory: web
+        env:
+          E2E_SITE: variants
+          APP_URL: http://127.0.0.1:8081
+          E2E_TELEMETRY_DISABLED: '1'
+        run: pnpm test:e2e
+      - name: 停两产物站点
+        if: always()
+        run: node scripts/variants-e2e-site.mjs --stop --site "$RUNNER_TEMP/variants-site"
       - name: 留下失败现场（截图 / trace / 报告）
         if: failure()
         uses: actions/upload-artifact@v7
@@ -246,7 +273,7 @@ jobs:
           retention-days: 7
       - name: 失败处理指引
         if: failure()
-        run: echo "::error title=CI 门禁::e2e 冒烟失败（required check，红了挡合并）。先下载 e2e-report 里的 trace.md 看是哪一步断的；常见三类：① 代理没配，请求落回前端 SPA；② 跳转目标不存在；③ 服务没起来（看步骤日志里的 api.log / vite.log）。按 docs/development-workflow.md 先建 issue 再修。"
+        run: echo "::error title=CI 门禁::e2e 冒烟失败（required check，红了挡合并）。先下载 e2e-report 里的 trace.md 看是哪一步断的；常见四类：① 代理没配，请求落回前端 SPA；② 跳转目标不存在；③ 服务没起来（看步骤日志里的 api.log / vite.log）；④ 两产物站点失败——看 variants-e2e-site 步骤输出的 nginx -t / error.log 末尾（站点目录在 \$RUNNER_TEMP/variants-site）。按 docs/development-workflow.md 先建 issue 再修。"
 
   file-size:
     runs-on: ubuntu-latest

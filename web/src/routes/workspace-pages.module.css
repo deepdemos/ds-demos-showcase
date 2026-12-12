@@ -1,0 +1,382 @@
+/* ==========================================================================
+   个人区与管理区页面配方（me-admin 批次）
+   共享配方与其它批次逐字同值、同名同值，不使用 composes；类名 camelCase。
+   颜色/底/边/字体只在这里取令牌；间距/布局/定位用 Tailwind 工具类，
+   module 不写 margin（间距交给 Tailwind 工具类）。
+   ========================================================================== */
+
+/* ---------- 轻面板与工具条：工具条、筛选、表单分组、设置区 ---------- */
+
+.panel {
+  padding: var(--sp-4);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+/* ---------- 附页：无题签的纸白卡片 ---------- */
+
+/* ---------- 链接 ---------- */
+
+.textLink {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+.textLink:hover {
+  color: var(--ink-1);
+  text-decoration-color: currentColor;
+}
+
+/* 按钮外观的站内跳转：取值逐项对齐控件库默认 Button（含同款阴影与悬停色） */
+
+/* 类名沿用 pillLink，圆角按语义走：普通操作是圆角矩形 */
+.pillLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  color: var(--ink-1);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 2px rgba(62, 50, 34, 0.05),
+    0 6px 16px -10px rgba(62, 50, 34, 0.14);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.pillLink:hover {
+  background: var(--cream-1);
+  border-color: var(--line-3);
+  color: var(--ink-1);
+}
+
+.pillLinkPrimary {
+  border-color: var(--pill-ink);
+  background: var(--pill-ink);
+  color: var(--ink-inverse);
+}
+
+.pillLinkPrimary:hover {
+  border-color: #2f2c28;
+  background: #2f2c28;
+  color: var(--ink-inverse);
+}
+
+/* ---------- 徽章：统一胶囊 ---------- */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--cream-edge);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.badgeSuccess {
+  border-color: color-mix(in oklab, var(--success) 26%, transparent);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.badgeWarn {
+  border-color: color-mix(in oklab, var(--warn) 26%, transparent);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.badgeDanger {
+  border-color: color-mix(in oklab, var(--danger) 26%, transparent);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.badgeInfo {
+  border-color: color-mix(in oklab, var(--info) 26%, transparent);
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.badgeNeutral {
+  border-color: var(--cream-edge);
+  background: var(--cream-2);
+  color: var(--ink-3);
+}
+
+/* ---------- 圆点 ---------- */
+
+.dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-5);
+}
+
+.dotSuccess {
+  background: var(--success);
+}
+
+.dotWarn {
+  background: var(--warn);
+}
+
+.dotDanger {
+  background: var(--danger);
+}
+
+.dotInfo {
+  background: var(--signal);
+}
+
+/* ---------- 提示条 ---------- */
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.bannerInfo {
+  border-color: color-mix(in oklab, var(--info) 28%, transparent);
+  background: var(--info-soft);
+}
+
+.bannerWarn {
+  border-color: color-mix(in oklab, var(--warn) 28%, transparent);
+  background: var(--warn-soft);
+}
+
+.bannerDanger {
+  border-color: color-mix(in oklab, var(--danger) 28%, transparent);
+  background: var(--danger-soft);
+}
+
+.bannerSuccess {
+  border-color: color-mix(in oklab, var(--success) 28%, transparent);
+  background: var(--success-soft);
+}
+
+/* ---------- 字：等宽、次要、字段错误、行说明 ---------- */
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--ink-4);
+}
+
+.rowNote {
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+
+.fieldError {
+  font-size: var(--fs-small);
+  color: var(--danger);
+}
+
+/* ---------- 纸片缩略图（me-admin 行列表，与作品封面 16:9 横版一致） ---------- */
+
+.thumbTall {
+  width: 88px;
+  height: 50px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: 6px;
+  background: var(--cream-1);
+  object-fit: cover;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    var(--shadow-paper);
+}
+
+.thumbTall img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbTallEmpty {
+  width: 88px;
+  height: 50px;
+  flex-shrink: 0;
+  border: 1px solid var(--paper-line);
+  border-radius: 6px;
+  background: var(--cream-1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    var(--shadow-paper);
+}
+
+/* ---------- 行列表 ---------- */
+
+.rowList {
+  /* 仓库没有 preflight：清掉 UA 的列表样式与 margin-block，上边距由各页 mt-* 负责 */
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--line-1);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.row:hover {
+  background: rgba(28, 26, 23, 0.025);
+}
+
+/* ---------- 借阅卡：浏览历史像书后的借阅记录，每行一枚盖章日期 + 题名 ---------- */
+
+/* 卡片正文不留内边距：行自己带，分隔线通到卡边 */
+.loanFlush:global(.pp-filed__body) {
+  padding: 0;
+}
+
+.loanFlush .rowList {
+  border-top: 0;
+}
+
+.loanRow {
+  gap: var(--sp-4);
+}
+
+/* 盖章日期：等宽字、细框、轻微倾角，像借阅卡上盖的日期章；奇偶行倒向两边 */
+.loanStamp {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--paper-line-strong);
+  border-radius: 4px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  background: rgba(255, 253, 247, 0.55);
+  transform: rotate(-1.2deg);
+}
+
+.loanRow:nth-child(even) .loanStamp {
+  transform: rotate(0.9deg);
+}
+
+@media (max-width: 639px) {
+  /* 窄屏：日期章独占一行，缩略图、题名与按钮排在它下面 */
+  .loanRow {
+    flex-wrap: wrap;
+    gap: var(--sp-2) var(--sp-3);
+  }
+
+  .loanStamp {
+    width: 100%;
+  }
+}
+
+/* M-04「归档」：一批行自下升起归进清单，前 8 行错峰 30ms，再往后不拖。
+   减少动态效果时由 base.css 的全局降级收成瞬现（延迟一并归零） */
+.rowList > .row {
+  animation: row-file-in var(--dur-enter) var(--ease-enter) both;
+}
+
+.rowList > .row:nth-child(2) {
+  animation-delay: 30ms;
+}
+
+.rowList > .row:nth-child(3) {
+  animation-delay: 60ms;
+}
+
+.rowList > .row:nth-child(4) {
+  animation-delay: 90ms;
+}
+
+.rowList > .row:nth-child(5) {
+  animation-delay: 120ms;
+}
+
+.rowList > .row:nth-child(6) {
+  animation-delay: 150ms;
+}
+
+.rowList > .row:nth-child(7) {
+  animation-delay: 180ms;
+}
+
+.rowList > .row:nth-child(n + 8) {
+  animation-delay: 210ms;
+}
+
+@keyframes row-file-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+}
+
+.rowTitle {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--ink-1);
+}
+
+/* ---------- 二次确认框 ---------- */
+
+.confirmBox {
+  padding: var(--sp-3);
+  border: 1px solid color-mix(in oklab, var(--danger) 28%, transparent);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+/* ---------- 个人区：计数说明小字 ---------- */
+
+.statHint {
+  font-size: var(--fs-micro);
+  color: var(--ink-4);
+}

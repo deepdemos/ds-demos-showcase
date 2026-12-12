@@ -1,0 +1,391 @@
+/* ==========================================================================
+   模型与基准批次 · 共享配方（磨砂 PP 档案室）
+   取值只认 web/src/styles/tokens.css 的 var(--*)；跨批次共享的配方逐字同名同值。
+   同一批的基准页同时 import 本文件与 benchmarks-pages.module.css。
+   ========================================================================== */
+
+/* ---------- 轻面板：工具条、筛选面板、表单分组（原型 .panel） ---------- */
+.panel {
+  padding: var(--sp-4);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+/* ---------- 附页（无题签） ---------- */
+.sheet {
+  padding: var(--sp-4) 20px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+}
+
+/* ---------- 展示题名：只换字体，不改字号字重 ---------- */
+.serifTitle {
+  font-family: var(--font-serif);
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 行内文字链接（base.css 45-54 的链接口径） ---------- */
+.textLink {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.textLink:hover {
+  color: var(--ink-1);
+  text-decoration-color: currentColor;
+}
+
+/* ---------- 徽章（原型 .badge，对齐作品卡右上标注） ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--cream-edge);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.badgeSuccess {
+  border-color: color-mix(in oklab, var(--success) 26%, transparent);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.badgeWarn {
+  border-color: color-mix(in oklab, var(--warn) 26%, transparent);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.badgeDanger {
+  border-color: color-mix(in oklab, var(--danger) 26%, transparent);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.badgeInfo {
+  border-color: color-mix(in oklab, var(--info) 26%, transparent);
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.badgeNeutral {
+  border-color: var(--cream-edge);
+  background: var(--cream-2);
+  color: var(--ink-3);
+}
+
+/* ---------- 提示条（原型 04-feedback.css 的 banner） ---------- */
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.bannerInfo {
+  border-color: color-mix(in oklab, var(--info) 28%, transparent);
+  background: var(--info-soft);
+}
+
+.bannerWarn {
+  border-color: color-mix(in oklab, var(--warn) 28%, transparent);
+  background: var(--warn-soft);
+}
+
+.bannerDanger {
+  border-color: color-mix(in oklab, var(--danger) 28%, transparent);
+  background: var(--danger-soft);
+}
+
+.bannerSuccess {
+  border-color: color-mix(in oklab, var(--success) 28%, transparent);
+  background: var(--success-soft);
+}
+
+/* ---------- 行列表：行间细线 + 悬停微底 ----------
+   ul 的外边距、内边距与项目符号由工具类负责：module 未分层，
+   写在 module 里的 margin 会压过 @layer utilities 的外边距工具类。 */
+.rowList {
+  border-top: 1px solid var(--line-2);
+}
+
+.rowList li {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--line-1);
+  font-size: var(--fs-body);
+  color: var(--ink-2);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.rowList li:hover {
+  background: rgba(28, 26, 23, 0.025);
+}
+
+/* ---------- 等宽与次级墨色 ---------- */
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--ink-4);
+}
+
+/* ---------- 通用数据表 ---------- */
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.table thead th {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line-2);
+  /* 必须不透明：sticky 表头才成立 */
+  background: var(--cream-1);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  color: var(--ink-3);
+  text-align: left;
+  vertical-align: bottom;
+}
+
+/* 分离边框模型下浏览器忽略 tr 的 border（CSS 2.1 §17.6.1），
+   行线必须画在单元格上；sticky 表头需要 separate，不能改 collapse。 */
+.table tbody td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line-1);
+  color: var(--ink-2);
+  vertical-align: top;
+}
+
+/* 行头（总览矩阵的模型列）：不透明纸白，吸左时盖住滚过的单元格 */
+.table tbody th {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line-1);
+  background: var(--paper);
+  color: var(--ink-1);
+  font-weight: 500;
+  text-align: left;
+  vertical-align: top;
+}
+
+.table tbody tr {
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.table tbody tr:hover {
+  background: rgba(28, 26, 23, 0.025);
+}
+
+/* 总览矩阵左上角的「模型」格：与行头同纸色 */
+.table thead th.matrixCorner {
+  background: var(--paper);
+}
+
+/* 表格数值列右对齐；th / td 共用同一个标记类 */
+.table thead th.numCol,
+.table tbody th.numCol,
+.table tbody td.numCol {
+  text-align: right;
+}
+
+.cellLink {
+  font-weight: 500;
+  color: var(--ink-1);
+  text-decoration: none;
+}
+
+.cellLink:hover {
+  color: var(--ink-1);
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+}
+
+.cellNum {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-1);
+}
+
+.cellDash {
+  color: var(--ink-4);
+}
+
+/* ---------- 模型目录页 ---------- */
+/* 目录附页里的行贴着纸沿排，行线通到纸边：纸自己的内边距交给行（ArchiveSheet 的 bodyClassName） */
+.sheetFlush:global(.pp-filed__body) {
+  padding: 0;
+}
+
+.modelRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-3) 20px;
+  border-bottom: 1px solid var(--line-1);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.modelRow:hover {
+  background: rgba(28, 26, 23, 0.025);
+}
+
+.modelName {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink-1);
+  text-decoration: none;
+}
+
+.modelName:hover {
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+}
+
+.modelMeta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-4);
+}
+
+/* ---------- 模型详情页 ---------- */
+.headBio {
+  max-width: 66ch;
+  font-size: 15px;
+  line-height: 1.75;
+  color: var(--ink-2);
+}
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+@media (min-width: 640px) {
+  .statGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* 等宽数据卡（原型 .stat，style-showcase/styles/04-feedback.css:615-640） */
+.stat {
+  padding: 14px 16px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.statLabel {
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+}
+
+.statValue {
+  font-size: var(--fs-h2);
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-1);
+}
+
+.statHint {
+  font-size: var(--fs-caption);
+  color: var(--ink-4);
+}
+
+/* 数值位里的链接：继承数值字号，按 .textLink 的下划线口径提示可点 */
+.valueLink {
+  color: var(--ink-1);
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 50, 36, 0.28);
+  text-underline-offset: 3px;
+}
+
+.valueLink:hover {
+  text-decoration-color: currentColor;
+}
+
+/* 档案：两列属性行，行头是次级标签 */
+.specTable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 数值列用等宽字体：与基准表的数字同一套字形，上下文窗口、价格这些数才对得齐 */
+.specTable td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  color: var(--ink-1);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.specLabel {
+  width: 10rem;
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line-1);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink-3);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* 用了这个模型的作品：紧凑行 */
+.demoList {
+  display: flex;
+  flex-direction: column;
+}
+
+.demoList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 2px;
+  border-bottom: 1px solid var(--line-1);
+  font-size: var(--fs-body);
+}
+
+.demoList li:last-child {
+  border-bottom: 0;
+}

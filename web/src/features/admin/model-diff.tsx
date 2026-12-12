@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { Button, Checkbox, EmptyState, ErrorState, Input, Skeleton } from '@/components/ui';
 import { previewModelImport, type ModelImportField, type UpstreamModel } from '@/api';
+import wsStyles from '@/routes/workspace-pages.module.css';
 
 /**
  * 右侧：差异面板（preview → 勾字段 → 应用）。
@@ -105,7 +106,7 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
 
   if (!target) {
     return (
-      <section className="rounded-xl border border-dashed border-gray-200 p-4">
+      <section className={`${wsStyles.panel} border-dashed`}>
         <EmptyState
           title="选一条上游条目"
           description="左边点一条，这里会列出「上游有、本地没有」以及「两边不一样」的字段。"
@@ -121,26 +122,26 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
     .map(([field]) => field);
 
   return (
-    <section className="flex min-h-0 flex-col gap-3 rounded-xl border border-gray-200 p-4">
+    <section className={`${wsStyles.panel} flex min-h-0 flex-col gap-3`}>
       <header className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-medium text-gray-900">
+        <h2 className="text-sm font-medium text-[var(--ink-1)]">
           {item?.name ?? preview.data?.target?.name ?? target.externalId}
         </h2>
         {mode ? (
           <span
             className={[
-              'rounded px-1.5 py-0.5 text-[11px]',
+              wsStyles.badge,
               mode === 'create'
-                ? 'bg-blue-50 text-blue-700'
+                ? wsStyles.badgeInfo
                 : mode === 'conflict'
-                  ? 'bg-red-50 text-red-700'
-                  : 'bg-amber-50 text-amber-700',
+                  ? wsStyles.badgeDanger
+                  : wsStyles.badgeWarn,
             ].join(' ')}
           >
             {mode === 'create' ? '新建' : mode === 'conflict' ? '已被认领' : '补全'}
           </span>
         ) : null}
-        <span className="text-xs text-gray-500">
+        <span className={`text-xs text-[var(--ink-4)] ${wsStyles.mono}`}>
           {item?.providerName ?? target.providerId} · {target.externalId}
         </span>
       </header>
@@ -157,21 +158,19 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
       ) : (
         <>
           {mode === 'complete' && preview.data?.target ? (
-            <p className="text-xs text-gray-600">
-              补全到已有模型 <code>{preview.data.target.slug}</code>
+            <p className="text-xs text-[var(--ink-3)]">
+              补全到已有模型 <code className={wsStyles.mono}>{preview.data.target.slug}</code>
             </p>
           ) : null}
           {mode === 'conflict' ? (
-            <p
-              role="alert"
-              className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800"
-            >
-              该上游条目已被 <code>{conflict?.slug}</code> 认领。先把两条模型归并，再从这里导入。
+            <p role="alert" className={`${wsStyles.banner} ${wsStyles.bannerDanger} block`}>
+              该上游条目已被 <code className={wsStyles.mono}>{conflict?.slug}</code>{' '}
+              认领。先把两条模型归并，再从这里导入。
             </p>
           ) : null}
           {mode === 'create' ? (
             <div className="flex flex-col gap-2">
-              <label className="text-xs text-gray-600">
+              <label className="text-xs text-[var(--ink-3)]">
                 展示名（默认取上游名，去掉 `:free` 这类渠道标记）
                 <Input
                   aria-label="展示名"
@@ -186,20 +185,20 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
           <div className="min-h-0 flex-1 overflow-y-auto">
             <table className="w-full border-collapse text-sm">
               <thead>
-                <tr className="text-left text-xs text-gray-500">
+                <tr className="text-left text-xs text-[var(--ink-4)]">
                   <th className="w-8 py-1" />
-                  <th className="py-1">字段</th>
-                  <th className="py-1">本地</th>
-                  <th className="py-1">上游</th>
-                  <th className="py-1">来源</th>
+                  <th className="py-1 font-medium">字段</th>
+                  <th className="py-1 font-medium">本地</th>
+                  <th className="py-1 font-medium">上游</th>
+                  <th className="py-1 font-medium">来源</th>
                 </tr>
               </thead>
               <tbody>
                 {preview.data?.fields.map((f) => {
                   const reason = fieldReason(f);
                   return (
-                    <tr key={f.field} className="border-t border-gray-100">
-                      <td className="py-1 align-top">
+                    <tr key={f.field} className="border-t border-[var(--line-1)]">
+                      <td className="py-1.5 align-top">
                         <Checkbox
                           label={`选择 ${f.field}`}
                           aria-label={`选择 ${f.field}`}
@@ -211,14 +210,16 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
                           }
                         />
                       </td>
-                      <td className="py-1 align-top text-gray-900">{f.field}</td>
-                      <td className="max-w-48 truncate py-1 align-top text-gray-600">
+                      <td className={`py-1.5 align-top text-[var(--ink-1)] ${wsStyles.mono}`}>
+                        {f.field}
+                      </td>
+                      <td className="max-w-48 truncate py-1.5 align-top text-[var(--ink-3)]">
                         {f.current || '—'}
                       </td>
-                      <td className="max-w-48 truncate py-1 align-top text-gray-900">
+                      <td className="max-w-48 truncate py-1.5 align-top text-[var(--ink-1)]">
                         {f.upstream || '—'}
                       </td>
-                      <td className="py-1 align-top text-xs text-gray-500">
+                      <td className="py-1.5 align-top text-xs text-[var(--ink-4)]">
                         {reason ?? (f.source === 'none' ? '本地没有' : f.source)}
                       </td>
                     </tr>
@@ -248,7 +249,9 @@ export function ModelDiff({ target, item, onEnqueue, enqueued }: ModelDiffProps)
             >
               {enqueued ? '已在待导入清单' : '加入待导入'}
             </Button>
-            <span className="text-xs text-gray-500">已选 {checkedFields.length} 个字段</span>
+            <span className={`text-xs text-[var(--ink-4)] ${wsStyles.mono}`}>
+              已选 {checkedFields.length} 个字段
+            </span>
           </div>
         </>
       )}

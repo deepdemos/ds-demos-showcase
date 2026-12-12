@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
+import wsStyles from '@/routes/workspace-pages.module.css';
 
 /**
  * 渠道面板：这件作品现在挂在哪些渠道上，还能挂到哪、从哪撤下来。
@@ -127,7 +128,7 @@ export function ChannelPanel({ slug }: { slug: string }) {
 
   return (
     <section className="space-y-3" aria-labelledby={`channels-heading-${slug}`}>
-      <h3 id={`channels-heading-${slug}`} className="text-sm font-medium">
+      <h3 id={`channels-heading-${slug}`} className="text-sm font-medium text-[var(--ink-1)]">
         渠道
       </h3>
 
@@ -137,8 +138,10 @@ export function ChannelPanel({ slug }: { slug: string }) {
         <ul className="list-none space-y-2 p-0">
           {channels.map((item) => (
             <li key={item.channel} className="flex items-center gap-3 text-sm">
-              <span className="font-medium">{CHANNEL_LABELS[item.channel] ?? item.channel}</span>
-              <span className="text-neutral-500">
+              <span className="font-medium text-[var(--ink-1)]">
+                {CHANNEL_LABELS[item.channel] ?? item.channel}
+              </span>
+              <span className="text-[var(--ink-4)]">
                 {VISIBILITY_LABELS[item.visibility] ?? item.visibility} · {item.lang}
               </span>
               <Button
@@ -150,7 +153,7 @@ export function ChannelPanel({ slug }: { slug: string }) {
                 撤下
               </Button>
               {channels.length === 1 ? (
-                <span className="text-xs text-neutral-500">最后一个渠道不能撤</span>
+                <span className="text-xs text-[var(--ink-4)]">最后一个渠道不能撤</span>
               ) : null}
             </li>
           ))}
@@ -173,7 +176,7 @@ export function ChannelPanel({ slug }: { slug: string }) {
       ) : null}
 
       {add.isError || remove.isError ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className={wsStyles.fieldError}>
           {errorText(add.isError ? add.error : remove.error)}
         </p>
       ) : null}

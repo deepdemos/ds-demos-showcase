@@ -3,6 +3,8 @@ import { useState } from 'react';
 
 import { Button, ErrorState, Skeleton } from '@/components/ui';
 import { getModelSyncStatus, syncModelCatalog, type ModelSyncStatus } from '@/api';
+import wsStyles from '@/routes/workspace-pages.module.css';
+import adminStyles from '@/routes/admin-pages.module.css';
 
 /**
  * 顶部同步条：镜像有多旧 + 立即同步。
@@ -19,11 +21,21 @@ import { getModelSyncStatus, syncModelCatalog, type ModelSyncStatus } from '@/ap
  * 以为服务坏了，而不是去点右边那个按钮。
  */
 
-const STATUS_TEXT: Record<string, { label: string; className: string }> = {
-  ok: { label: '已同步', className: 'text-green-700' },
-  stale: { label: '需要同步', className: 'text-amber-700' },
-  failed: { label: '上次同步失败', className: 'text-red-700' },
-  never: { label: '从未同步过', className: 'text-gray-600' },
+/** 状态 → 文案与色调，按「下一步谁来动」定色；查表取色，不写字段比较。 */
+type SyncTone = 'success' | 'warn' | 'danger' | 'neutral';
+
+const STATUS_TEXT: Record<string, { label: string; tone: SyncTone }> = {
+  ok: { label: '已同步', tone: 'success' },
+  stale: { label: '需要同步', tone: 'warn' },
+  failed: { label: '上次同步失败', tone: 'danger' },
+  never: { label: '从未同步过', tone: 'neutral' },
+};
+
+const TONE_CLASS: Record<SyncTone, string> = {
+  success: adminStyles.syncStateSuccess,
+  warn: adminStyles.syncStateWarn,
+  danger: adminStyles.syncStateDanger,
+  neutral: adminStyles.syncStateNeutral,
 };
 
 function when(value: string | null | undefined): string {
@@ -80,14 +92,19 @@ export function ModelSyncBar() {
   const shape = status.data ? STATUS_TEXT[status.data.status] : undefined;
 
   return (
-    <section className="rounded-xl border border-gray-200 p-4">
+    <section className={wsStyles.panel}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 className="text-sm font-medium text-gray-900">上游目录镜像</h2>
+        <h2 className="text-sm font-medium text-[var(--ink-1)]">上游目录镜像</h2>
         {status.isPending ? <Skeleton lines={1} lineHeight="h-4" /> : null}
         {status.data && shape ? (
           <>
-            <span className={`text-sm font-medium ${shape.className}`}>{shape.label}</span>
-            <span className="text-xs text-gray-600">{syncSummary(status.data)}</span>
+            <span
+              data-tone={shape.tone}
+              className={`text-sm font-medium ${TONE_CLASS[shape.tone]}`}
+            >
+              {shape.label}
+            </span>
+            <span className="text-xs text-[var(--ink-4)]">{syncSummary(status.data)}</span>
           </>
         ) : null}
         <span className="ml-auto" />
@@ -104,12 +121,12 @@ export function ModelSyncBar() {
         />
       ) : null}
       {status.data?.status === 'failed' && status.data.error ? (
-        <p role="alert" className="mt-2 text-xs text-red-700">
+        <p role="alert" className={`${wsStyles.fieldError} mt-2`}>
           上次失败原因：{status.data.error}
         </p>
       ) : null}
       {notice ? (
-        <p role="status" className="mt-2 text-xs text-gray-700">
+        <p role="status" className="mt-2 text-xs text-[var(--ink-2)]">
           {notice}
         </p>
       ) : null}
