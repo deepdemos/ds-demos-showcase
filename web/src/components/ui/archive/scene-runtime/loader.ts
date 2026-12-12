@@ -1,3 +1,4 @@
+import { CASSETTE_PATH } from '../cassette-preload';
 import * as THREE from 'three';
 import { ArchiveShadowCoverage } from '../archive-draw-coverage';
 import { ARRAY_ROLES, surfaceName, surfaceRole } from '../archive-surfaces';
@@ -20,10 +21,7 @@ import {
 import type { ArchiveSceneRuntime } from './runtime-types';
 
 export const loaderSceneMethods = {
-  async load(
-    this: ArchiveSceneRuntime,
-    assetUrl = this.resolveAssetUrl('assets/archive-cassette.glb'),
-  ) {
+  async load(this: ArchiveSceneRuntime, assetUrl = this.resolveAssetUrl(CASSETTE_PATH)) {
     // The label mark and the model download share one wait: decoding the tiny
     // SVG before the multi-hundred-KB GLB used to be pure added latency.
     this.labelMark.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(labelMarkSvg)}`;

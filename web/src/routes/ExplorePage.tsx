@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ArchiveShowcase, Button, EmptyState, Pagination } from '@/components/ui';
+import { preloadArchiveShowcase } from '@/components/ui/archive-showcase';
 import { useExploreData } from '@/features/explore/use-explore-data';
 
 function readPage(raw: string | null): number {
@@ -56,6 +57,10 @@ export function ExplorePage() {
   const page = readPage(searchParams.get('page'));
   const { listQuery, detailQuery, dataset, selectedSlug, selectRecord, retryDetail } =
     useExploreData(page);
+  // 与公开列表同一轮启动；翻页不重复调度，详情仍只跟随选中记录。
+  useEffect(() => {
+    void preloadArchiveShowcase('high');
+  }, []);
   const [sceneFailed, setSceneFailed] = useState(false);
   const [sceneAttempt, setSceneAttempt] = useState(0);
 

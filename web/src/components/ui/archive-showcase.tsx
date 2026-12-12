@@ -12,16 +12,32 @@ import {
 import type { ArchiveShowcaseProps as UpstreamArchiveShowcaseProps } from './archive';
 import { MistDissolveSurface, type MistDissolveBlockSpec } from './archive/mist-dissolve-surface';
 import startupStyles from './archive/components/archive-showcase/ArchiveStartupOverlay.module.css';
+import { warmCassette } from './archive/cassette-preload';
 import { Button } from './button';
 import { EmptyState } from './empty-state';
 
 export type { ArchiveDatasetInput, ArchiveRecord, ArchiveRecordInput } from './archive';
 
 const FALLBACK_REVEAL_DURATION_MS = 460;
+const importArchive = () => import('./archive');
+let loadingArchive: ReturnType<typeof importArchive> | undefined;
+
+function loadArchive() {
+  // 共享包含样式加载的完整 Promise，失败后允许场景重试。
+  loadingArchive ??= importArchive().catch((error: unknown) => {
+    loadingArchive = undefined;
+    throw error;
+  });
+  return loadingArchive;
+}
+
+export async function preloadArchiveShowcase(priority: 'low' | 'high' = 'low') {
+  await Promise.allSettled([loadArchive(), warmCassette(priority)]);
+}
 
 function createArchiveShowcaseLazy() {
   return lazy(async () => {
-    const module = await import('./archive');
+    const module = await loadArchive();
     return { default: module.ArchiveShowcase };
   });
 }

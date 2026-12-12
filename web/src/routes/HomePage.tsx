@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Icon, Skeleton, type IconName } from '@/components/ui';
@@ -11,6 +11,7 @@ import {
   type DemoSummary,
   type PublicFeaturedList,
 } from '@/api';
+import { scheduleExplorePreload } from '@/features/explore/preload';
 import { DemoCard, authorLabel, demoTypeLabel, isRunnable } from '@/features/demo/demo-card';
 import { pinPaletteFor } from '@/features/demo/FrostedStackFolder';
 import {
@@ -239,6 +240,11 @@ export function HomePage() {
     },
     staleTime: 5 * 60 * 1000,
   });
+
+  const homeReady = !featured.isPending && !latest.isPending && !catalog.isPending;
+  useEffect(() => {
+    if (homeReady) return scheduleExplorePreload();
+  }, [homeReady]);
 
   const latestItems = useMemo(() => latest.data?.items ?? [], [latest.data?.items]);
   const totalDemos = latest.data?.total;

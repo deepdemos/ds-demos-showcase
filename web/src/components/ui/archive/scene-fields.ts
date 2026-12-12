@@ -1,3 +1,4 @@
+import { takeCassette } from './cassette-preload';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { SurfaceRole } from './archive-surfaces';
@@ -88,7 +89,10 @@ export async function loadGltfWithRetry(url: string, attempts = 3) {
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      return await new GLTFLoader().loadAsync(url);
+      const loader = new GLTFLoader();
+      const bytes = attempt === 0 ? await takeCassette(url) : undefined;
+      if (bytes) return await loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url));
+      return await loader.loadAsync(url);
     } catch (error) {
       lastError = error;
       if (attempt < attempts - 1) {
