@@ -1,3 +1,4 @@
+import { ArchiveSlide } from './archive-slide';
 import * as THREE from 'three';
 import { ArchiveVisibility } from './archive-visibility';
 import { ArchiveDrawCoverage, ArchiveShadowCoverage } from './archive-draw-coverage';
@@ -236,6 +237,7 @@ export class ArchiveScene extends ArchiveSceneState {
   public topRailLightAttribute?: THREE.InstancedBufferAttribute;
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
+  readonly slide = new ArchiveSlide();
   // The reference uses a long lens 72–140 units from the cassette. A 0.1 near
   // plane quantizes adjacent optical layers to the same depth (visible shimmer).
   // All visible foreground geometry is beyond 5; retain the framing and lens.
@@ -624,7 +626,11 @@ export class ArchiveScene extends ArchiveSceneState {
     document.addEventListener(
       'visibilitychange',
       () => {
-        if (document.hidden) this.updateCoverDissolve(0, true);
+        if (document.hidden) {
+          this.updateCoverDissolve(0, true);
+          this.slide.finish();
+          this.renderState.invalidate();
+        }
       },
       { signal: this.inputEvents.signal },
     );
@@ -674,7 +680,7 @@ export class ArchiveScene extends ArchiveSceneState {
     floor.position.y = -4.63;
     floor.receiveShadow = true;
     floor.renderOrder = -1;
-    this.scene.add(floor);
+    this.scene.add(floor, this.slide.group);
     this.camera.position.set(-62.26, 35.98, 43.28);
     this.cameraAim.set(-0.5, 1.1, 0.4);
     this.camera.fov = 6.15;

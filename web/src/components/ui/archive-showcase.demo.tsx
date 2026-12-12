@@ -10,6 +10,7 @@ const EXAMPLE_RECORDS: readonly ArchiveRecordInput[] = [
   {
     id: 'example-test-archive',
     title: '档案展示示例',
+    cover: import.meta.env.BASE_URL + 'archive/slide-example.svg',
     en: '示例模型甲 / 示例模型乙',
     category: '演示分类',
     department: '演示分类',
