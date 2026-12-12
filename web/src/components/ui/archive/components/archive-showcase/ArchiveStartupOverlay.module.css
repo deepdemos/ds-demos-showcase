@@ -51,43 +51,9 @@
   max-width: min(560px, 100%);
 }
 
-.loading[data-dissolving='true'] .loadingMark,
-.loading[data-dissolving='true'] .loadingLabel,
 .loading[data-dissolving='true'] .loadingBar,
 .loading[data-dissolving='true'] .entryControls {
   will-change: transform, opacity, filter;
-}
-
-.loadingMark {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 18px;
-  text-align: left;
-  color: #171410;
-  user-select: none;
-}
-
-.loadingWordmark {
-  font-size: clamp(28px, 2.8vw, 38px);
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  line-height: 1;
-}
-
-.loadingSubtitle {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.32em;
-  line-height: 1;
-  color: #7a7265;
-}
-
-.loadingLabel {
-  font-size: 11px;
-  letter-spacing: 2px;
-  color: #888277;
 }
 
 .loadingBar {
@@ -264,22 +230,6 @@
     padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
       max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   }
-  .loadingMark {
-    gap: 6px;
-    margin-bottom: 14px;
-  }
-  .loadingWordmark {
-    font-size: clamp(22px, 6.5vw, 30px);
-    letter-spacing: 0.16em;
-  }
-  .loadingSubtitle {
-    font-size: 9.5px;
-    letter-spacing: 0.24em;
-  }
-  .loadingLabel {
-    font-size: 9.5px;
-    letter-spacing: 1.3px;
-  }
   .errorState strong {
     font-size: 20px;
   }
@@ -292,13 +242,6 @@
 @media (max-height: 500px) {
   .loading {
     padding-top: max(18px, env(safe-area-inset-top));
-  }
-  .loadingMark {
-    gap: 5px;
-    margin-bottom: 12px;
-  }
-  .loadingWordmark {
-    font-size: clamp(22px, 5vw, 28px);
   }
   .loadingBar {
     margin-top: 10px;
@@ -313,5 +256,45 @@
   .entryStatus {
     margin-top: 8px;
     font-size: 11px;
+  }
+}
+
+.waveBackdrop {
+  background: transparent;
+}
+
+.paperEntry,
+.paperVeil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  pointer-events: none;
+}
+
+.paperVeil > span {
+  background: #f3eee5;
+}
+
+.paperEntry {
+  z-index: 51;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .paperEntry > span {
+    background: #e6dece;
+    animation: archivePaperLift 400ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+}
+
+@keyframes archivePaperLift {
+  from {
+    opacity: 0.84;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-12%);
   }
 }

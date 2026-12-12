@@ -1,3 +1,5 @@
+import { MIST_RETURN_DURATION_MS } from './archive/mist-etch-dissolve';
+import { ArchivePaperColumns } from './archive/components/archive-showcase/ArchivePaperColumns';
 import {
   Component,
   lazy,
@@ -16,8 +18,6 @@ import { Button } from './button';
 import { EmptyState } from './empty-state';
 
 export type { ArchiveDatasetInput, ArchiveRecord, ArchiveRecordInput } from './archive';
-
-const FALLBACK_REVEAL_DURATION_MS = 460;
 
 function createArchiveShowcaseLazy() {
   return lazy(async () => {
@@ -75,8 +75,6 @@ function ArchiveLoadingFallback({
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
-  const markRef = useRef<HTMLDivElement | null>(null);
-  const labelRef = useRef<HTMLSpanElement | null>(null);
   const barRef = useRef<HTMLElement | null>(null);
   const skipRevealOnMountRef = useRef(skipReveal);
   const onShownRef = useRef(onShown);
@@ -101,33 +99,13 @@ function ArchiveLoadingFallback({
     }
 
     const blocks: MistDissolveBlockSpec[] = [];
-    if (markRef.current) {
-      blocks.push({
-        el: markRef.current,
-        variant: 'text',
-        cols: 12,
-        rows: 4,
-        delay: 0,
-        span: 0.78,
-      });
-    }
-    if (labelRef.current) {
-      blocks.push({
-        el: labelRef.current,
-        variant: 'text',
-        cols: 10,
-        rows: 3,
-        delay: 0.1,
-        span: 0.78,
-      });
-    }
     if (barRef.current) {
       blocks.push({
         el: barRef.current,
         variant: 'text',
         cols: 10,
         rows: 2,
-        delay: 0.18,
+        delay: 0,
         span: 0.74,
       });
     }
@@ -135,7 +113,7 @@ function ArchiveLoadingFallback({
     const surface = new MistDissolveSurface({
       svgHost: header,
       blocks,
-      revealDuration: FALLBACK_REVEAL_DURATION_MS,
+      revealDuration: MIST_RETURN_DURATION_MS,
       mode: 'state',
     });
     root.dataset.dissolving = 'true';
@@ -161,20 +139,6 @@ function ArchiveLoadingFallback({
     >
       <div className={startupStyles.loadingBackdrop} aria-hidden="true" />
       <div ref={headerRef} className={`loading-header ${startupStyles.loadingHeader}`}>
-        <div
-          ref={markRef}
-          className={`loading-mark ${startupStyles.loadingMark}`}
-          role="img"
-          aria-label="DeepDemos — AI Demo Archive"
-        >
-          <span className={`loading-wordmark ${startupStyles.loadingWordmark}`}>DEEPDEMOS</span>
-          <span className={`loading-subtitle ${startupStyles.loadingSubtitle}`}>
-            AI DEMO ARCHIVE
-          </span>
-        </div>
-        <span ref={labelRef} className={startupStyles.loadingLabel}>
-          CONNECTING TO DEEPDEMOS
-        </span>
         <i ref={barRef} className={startupStyles.loadingBar} aria-hidden="true" />
       </div>
     </div>
@@ -248,6 +212,7 @@ export function ArchiveShowcase({
   if (loading) {
     return (
       <div className={wrapperClassName}>
+        {!reducedMotion && <ArchivePaperColumns entering />}
         <ArchiveLoadingFallback
           reducedMotion={reducedMotion}
           skipReveal={fallbackShown}
@@ -259,6 +224,7 @@ export function ArchiveShowcase({
 
   return (
     <div className={wrapperClassName}>
+      {!reducedMotion && <ArchivePaperColumns entering />}
       <ArchiveErrorBoundary
         key={attempt}
         fallback={<ArchiveRuntimeFallback onRetry={retry} />}
