@@ -37,6 +37,7 @@ func main() {
 	// 直接赋给接口——那会得到「非 nil 接口装着 nil 指针」，后面的 nil 判断全部失效。
 	ipSecret := loadIPSecret(cfg)
 	verificationSecret := loadVerificationSecret(cfg)
+	emailHMACSecret := loadEmailHMACSecret(cfg)
 
 	// 邮件通道。没配 SMTP 时拿到的是 logMailer：不发送、打一条告警，
 	// 并且 Send 返回 ErrNotConfigured——调用方据此告诉用户「信没发出去」。
@@ -82,7 +83,7 @@ func main() {
 		dbPool = pool
 		pinger = pool
 		queries = store.New(pool)
-		identitySvc = identity.New(pool, ipSecret, verification.New(queries, verificationSecret))
+		identitySvc = identity.New(pool, ipSecret, emailHMACSecret, verification.New(queries, verificationSecret))
 		demoSvc = demo.New(
 			pool, queries, files,
 			storage.DefaultLimits(),
@@ -226,6 +227,24 @@ func loadVerificationSecret(cfg config.Config) []byte {
 		panic("生成验证码密钥失败: " + err.Error())
 	}
 	slog.Warn("VERIFICATION_SECRET 未配置：本进程临时生成一把（仅限未配数据库的开发形态）。重启后已发出的验证码全部作废")
+	return secret
+}
+
+// loadEmailHMACSecret 取注销邮箱指纹的密钥。与上两把**分开**：邮箱是低熵输入，
+// 一旦复用密钥，任何一处泄露都能反查已注销账号的邮箱。
+//
+// 缺失时随机生成 + WARN（与 IP_HASH_SECRET 同风格）：本地与 CI 不该为它配环境。
+// 代价要写清楚——重启后旧 email_hmac 再也对不上，多实例之间也各算各的；
+// 所以生产必须配置，否则「注销后申请擦除」的验身与「已注销邮箱拦重注册」都会漏。
+func loadEmailHMACSecret(cfg config.Config) []byte {
+	if cfg.EmailHMACSecret != "" {
+		return []byte(cfg.EmailHMACSecret)
+	}
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		panic("生成邮箱指纹密钥失败: " + err.Error())
+	}
+	slog.Warn("EMAIL_HMAC_SECRET 未配置：本进程临时生成一把。重启后历史 email_hmac 不可比对，多实例之间也不一致——生产必须配置")
 	return secret
 }
 

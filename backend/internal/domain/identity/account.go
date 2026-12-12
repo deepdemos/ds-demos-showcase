@@ -40,6 +40,12 @@ var (
 	// ErrResetCodeInvalid 是「重置密码的验证码不对或已过期」。
 	// 与 ErrUnauthorized 分开：重置页面要提示的是验证码，说成密码错只会让人更困惑。
 	ErrResetCodeInvalid = errors.New("identity: 验证码不对或已过期")
+	// ErrCannotSelfDelete 是「这个状态下不能自助注销」。只有 active 能注销：
+	// 封禁 / 暂停中的账号要走管理员流程，否则等于给违规者一条自我洗白通道。
+	ErrCannotSelfDelete = errors.New("identity: 当前账号状态不能注销，请联系管理员")
+	// ErrConfirmRequired 是「危险操作的二次确认缺失或写错」。与 ErrInvalidInput 分开：
+	// 传输层要回 422 而不是 400，前端据此把焦点放回确认框。
+	ErrConfirmRequired = errors.New("identity: 请输入 DELETE 确认注销")
 )
 
 // 用户名规则与 db/schema/10-identity.sql 的 ck 同口径：3–20、[A-Za-z0-9_-]、
