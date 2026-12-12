@@ -177,26 +177,39 @@ export function ShowcaseStage({
       >
         <div id="three-scene" ref={sceneContainerRef} className="three-scene" tabIndex={-1} />
         <div ref={atmosphereRef} className="archive-atmosphere" />
-        <ArchiveTitleOverlay
-          ref={titleOverlayRef}
-          title={displayTitle}
-          provider={displayProvider}
-          animated={animatedTitles}
-          archiveVisible={activeMode === 'archive'}
-          surfaceAnimated={!reducedSurfaceTransitions}
-          liveTitle={displayRecord?.title ?? ''}
-          resolveProviderUrl={onResolveProviderUrl}
-        />
-        <ArchiveCoverPreview
-          ref={coverPreviewRef}
-          src={resolvedCoverUrl}
-          visible={coverVisible}
-          animated={animatedCover}
-          touchInteractive={touchCoverInteractive}
-          modalOpen={modalOpen}
-          onTouchOpen={onTouchOpen}
-          onReturnFocusToScene={onReturnFocusToScene}
-        />
+        {orientation === 'portrait' || activeMode !== 'archive' ? (
+          <ArchiveTitleOverlay
+            ref={titleOverlayRef}
+            title={displayTitle}
+            provider={displayProvider}
+            animated={animatedTitles}
+            archiveVisible={activeMode === 'archive'}
+            surfaceAnimated={!reducedSurfaceTransitions}
+            liveTitle={displayRecord?.title ?? ''}
+            resolveProviderUrl={onResolveProviderUrl}
+          />
+        ) : (
+          <div
+            id="clean-title-live"
+            className="clean-title-live"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {displayRecord?.title}
+          </div>
+        )}
+        {orientation === 'portrait' && (
+          <ArchiveCoverPreview
+            ref={coverPreviewRef}
+            src={resolvedCoverUrl}
+            visible={coverVisible}
+            animated={animatedCover}
+            touchInteractive={touchCoverInteractive}
+            modalOpen={modalOpen}
+            onTouchOpen={onTouchOpen}
+            onReturnFocusToScene={onReturnFocusToScene}
+          />
+        )}
         <ModelVotesOverlay
           ref={modelVotesRef}
           entries={modelVotes}

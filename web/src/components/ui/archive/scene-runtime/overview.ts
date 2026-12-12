@@ -341,6 +341,7 @@ export const overviewSceneMethods = {
     this.renderer.domElement.remove();
     this.setContextLostNotice(false);
     this.deferredDispose.defer(() => {
+      this.slide.dispose();
       this.detailUnderlayTexture?.dispose();
       this.detailUnderlayTexture = undefined;
       this.detailPulloutLayout = null;

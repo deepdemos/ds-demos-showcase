@@ -67,7 +67,9 @@ export function useShowcasePresentation({
     [storeRevision],
   );
   const activeIndex =
-    activeMode === 'archive' && hoveredIndex !== null ? hoveredIndex : selectedIndex;
+    orientation === 'portrait' && activeMode === 'archive' && hoveredIndex !== null
+      ? hoveredIndex
+      : selectedIndex;
   const currentSelectedRecord: ArchiveRecord | undefined = store.records[selectedIndex];
   const displayRecord: ArchiveRecord | undefined = store.records[activeIndex];
   const displayTitle =

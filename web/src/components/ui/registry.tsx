@@ -84,7 +84,7 @@ export const controls: ControlSpec[] = [
     component: 'ArchiveShowcase',
     name: '档案展示（默认）',
     category: 'display',
-    description: '三维档案卡匣陈列与详情展示控件。',
+    description: '横屏时封面投影片随选中卡匣升起，点击投影片可进入详情。',
     Demo: ArchiveShowcaseDefaultDemo,
   },
   {
