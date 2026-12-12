@@ -9,8 +9,7 @@ import {
   TOGGLE_LOCAL_Y,
 } from '../detail-card-surface';
 import { COLUMN_SPACING, ROW_SPACING } from '../archive-loop';
-import { archiveFraming } from '../viewport-layout';
-import { settlingWave, damp } from '../motion';
+import { damp } from '../motion';
 import {
   MIST_RETURN_DURATION_MS,
   MIST_SWITCH_DURATION_MS,
@@ -33,14 +32,11 @@ import {
   LIGHT_OVERVIEW_KEY_TARGET,
   LIGHT_OVERVIEW_ROLL,
   LIGHT_OVERVIEW_VERTICAL_SCALE,
-  OVERVIEW_AZIMUTH,
-  OVERVIEW_ELEVATION,
   OVERVIEW_LIFT,
   OVERVIEW_MIST,
   OVERVIEW_RECT_LIGHT_INTENSITY,
   OVERVIEW_RECT_LIGHT_Y,
   OVERVIEW_RECT_LIGHT_Z_OFFSET,
-  SELECTED_ROW_ANCHOR_Z,
   ease,
   snapSpring,
   type FixedDetailCameraBasis,
@@ -450,37 +446,11 @@ export const frameVisualSceneMethods = {
     } else {
       // A direct detail URL has no overview frame yet. Seed and capture the
       // ordinary overview pose here rather than duplicating its construction.
-      const span = 6.3;
-      const distance = 55;
-      const cameraAim = new THREE.Vector3(-0.62, -0.13, 0.43);
-      const viewDirection = new THREE.Vector3(
-        -Math.sin(OVERVIEW_AZIMUTH) * Math.cos(OVERVIEW_ELEVATION),
-        Math.sin(OVERVIEW_ELEVATION),
-        Math.cos(OVERVIEW_AZIMUTH) * Math.cos(OVERVIEW_ELEVATION),
-      ).normalize();
-      const framing = archiveFraming(this.container.clientWidth, this.container.clientHeight, span);
-      const right = new THREE.Vector3()
-        .crossVectors(new THREE.Vector3(0, 1, 0), viewDirection)
-        .normalize();
-      const up = new THREE.Vector3().crossVectors(viewDirection, right).normalize();
-      const width = this.container.clientWidth,
-        height = this.container.clientHeight;
-      const pixelScale = height / framing.span;
-      if (framing.portrait) {
-        // Keep the preview camera independent of the live lift, wave and rail.
-        // Following model.position here would visually cancel those motions.
-        const previewAim = new THREE.Vector3(
-          0,
-          -4.6 + settlingWave(0, 26.56) + OVERVIEW_LIFT + 1.85,
-          SELECTED_ROW_ANCHOR_Z,
-        );
-        previewAim.addScaledVector(up, ((framing.previewY - 0.5) * height) / pixelScale);
-        cameraAim.copy(previewAim);
-      } else {
-        cameraAim.addScaledVector(right, -Math.min((0.024 * width) / pixelScale, 0.48));
-        cameraAim.addScaledVector(up, 0.037 * framing.span);
-      }
-      const cameraPosition = cameraAim.clone().addScaledVector(viewDirection, distance);
+      const {
+        aim: cameraAim,
+        cameraPosition,
+        fov: targetFov,
+      } = this.overviewCamera.target(this.container.clientWidth, this.container.clientHeight);
       if (this.motion.pointerParallax) {
         cameraPosition.x += this.pointer.x * 0.12;
         cameraPosition.y -= this.pointer.y * 0.12;
@@ -505,7 +475,6 @@ export const frameVisualSceneMethods = {
       }
       this.camera.lookAt(this.cameraAim);
       this.camera.rotateZ(LIGHT_OVERVIEW_ROLL);
-      const targetFov = THREE.MathUtils.radToDeg(2 * Math.atan(framing.span / (2 * distance)));
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, cameraBlend);
       if (Math.abs(this.camera.fov - targetFov) < 1e-4) {
         this.camera.fov = targetFov;

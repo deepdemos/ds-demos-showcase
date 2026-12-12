@@ -1,3 +1,4 @@
+import { OverviewCamera } from './overview-camera';
 import * as THREE from 'three';
 import { ArchiveVisibility } from './archive-visibility';
 import { ArchiveDrawCoverage, ArchiveShadowCoverage } from './archive-draw-coverage';
@@ -14,6 +15,8 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import {
   detectSoftwareWebGL,
   matchingPreset,
+  renderDimensions,
+  superPerformanceQuality,
   normalizeQuality,
   OVERVIEW_TRANSMISSION_LIMIT,
 } from './render-quality';
@@ -295,6 +298,7 @@ export class ArchiveScene extends ArchiveSceneState {
   public pulseGain = 1;
   public idleGain = 0;
   public lastInteraction = 0;
+  public readonly overviewCamera = new OverviewCamera();
   public cameraAim = new THREE.Vector3();
   public fixedDetailCameraHeld = false;
   public detailCameraMove = { value: 0, velocity: 0 };
@@ -549,6 +553,7 @@ export class ArchiveScene extends ArchiveSceneState {
   public readonly detailPickPoint = new THREE.Vector3();
   public labelMark = new Image();
   public motion: MotionPreferences = fullMotion();
+  public adaptiveScale = 1;
   public quality = normalizeQuality(undefined);
   public appliedQuality = '';
   public smaa = new SMAAPass();
@@ -580,11 +585,16 @@ export class ArchiveScene extends ArchiveSceneState {
     const initW = Math.max(1, container.clientWidth);
     const initH = Math.max(1, container.clientHeight);
     const rect = container.getBoundingClientRect();
-    const viewW = rect.width > 0 ? rect.width : initW;
-    const viewH = rect.height > 0 ? rect.height : initH;
-    this.renderer.setPixelRatio(
-      Math.min(devicePixelRatio, 1.5) * Math.min(viewW / 1920, viewH / 1080),
+    const initial = renderDimensions(
+      this.softwareWebGL ? superPerformanceQuality : this.quality,
+      initW,
+      initH,
+      rect.width > 0 ? rect.width / initW : 1,
+      devicePixelRatio,
+      this.renderer.capabilities.maxTextureSize,
+      this.softwareWebGL ? 921600 : 2073600,
     );
+    this.renderer.setPixelRatio(initial.ratio);
     this.renderer.setSize(initW, initH);
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = !this.softwareWebGL;

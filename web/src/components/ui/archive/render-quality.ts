@@ -124,14 +124,17 @@ export function renderDimensions(
   deviceRatio: number,
   maxTextureSize: number,
   pixelBudget = 8_294_400,
+  adaptiveScale = 1,
 ) {
   const requested = (Math.min(deviceRatio, quality.pixelRatio) * stageScale * quality.scale) / 100;
   // Bound all full-resolution postprocessing targets to 8.3 MP and device limits.
-  const ratio = Math.min(
-    requested,
-    Math.sqrt(pixelBudget / Math.max(1, width * height)),
-    maxTextureSize / Math.max(1, width, height),
-  );
+  const ratio =
+    adaptiveScale *
+    Math.min(
+      requested,
+      Math.sqrt(pixelBudget / Math.max(1, width * height)),
+      maxTextureSize / Math.max(1, width, height),
+    );
   return {
     ratio,
     width: Math.max(1, Math.floor(width * ratio)),

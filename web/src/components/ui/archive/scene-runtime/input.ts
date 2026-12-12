@@ -37,6 +37,7 @@ export const inputSceneMethods = {
       this.quality,
       this.superPerformance,
       pixelBudget,
+      this.adaptiveScale,
     );
     this.bokeh.enabled = this.shouldEnableBokeh();
     const transmission = this.transmissionScale;

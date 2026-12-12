@@ -1,3 +1,4 @@
+import { AdaptiveResolution } from '../../adaptive-resolution';
 import {
   useCallback,
   useEffect,
@@ -52,6 +53,7 @@ interface ShowcaseRuntimeOptions {
   pendingDetailFocusRef: MutableRefObject<boolean>;
   suppressDetailCallbackRef: MutableRefObject<boolean>;
   fpsRef: MutableRefObject<number>;
+  autoQualityRef: MutableRefObject<boolean>;
   effectiveQualityRef: MutableRefObject<RenderQuality>;
   superPerformanceRef: MutableRefObject<boolean>;
   motionPrefsRef: MutableRefObject<MotionPreferences>;
@@ -96,6 +98,7 @@ export function useShowcaseRuntime(options: ShowcaseRuntimeOptions) {
     pendingDetailFocusRef,
     suppressDetailCallbackRef,
     fpsRef,
+    autoQualityRef,
     effectiveQualityRef,
     superPerformanceRef,
     motionPrefsRef,
@@ -206,6 +209,7 @@ export function useShowcaseRuntime(options: ShowcaseRuntimeOptions) {
     let rafId = 0;
     let frameCount = 0;
     let frameStart = performance.now();
+    const resolution = new AdaptiveResolution();
     let lastRenderedAt = -Infinity;
     let lastFrameError = '';
 
@@ -346,7 +350,17 @@ export function useShowcaseRuntime(options: ShowcaseRuntimeOptions) {
                 ? lastRenderedAt +
                   Math.max(1, Math.floor((elapsed + tolerance) / interval)) * interval
                 : milliseconds;
+            const draws = scene.renderedFrames;
             scene.update(milliseconds / 1000);
+            const scale = resolution.sample(
+              milliseconds,
+              startedRef.current && !scene.intro && interval < 20 && scene.renderedFrames > draws,
+              autoQualityRef.current && !scene.softwareWebGL,
+            );
+            if (scale !== scene.adaptiveScale) {
+              scene.adaptiveScale = scale;
+              scene.resize();
+            }
             lastFrameError = '';
             if (
               activeModeRef.current === 'detail' &&
@@ -457,6 +471,7 @@ export function useShowcaseRuntime(options: ShowcaseRuntimeOptions) {
   }, [
     activeModeRef,
     completeStartup,
+    autoQualityRef,
     effectiveQualityRef,
     fpsRef,
     hasRecords,
