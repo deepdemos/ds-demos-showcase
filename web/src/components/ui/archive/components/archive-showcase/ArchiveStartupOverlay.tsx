@@ -8,13 +8,19 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { MistDissolveSurface, type MistDissolveBlockSpec } from '../../mist-dissolve-surface';
-import { MIST_HIDE_DURATION_MS, clamp01, easeOutQuad } from '../../mist-etch-dissolve';
+import {
+  MIST_HIDE_DURATION_MS,
+  MIST_RETURN_DURATION_MS,
+  clamp01,
+  easeOutQuad,
+} from '../../mist-etch-dissolve';
 import { Button } from '../ui';
+import { ArchivePaperColumns } from './ArchivePaperColumns';
 import styles from './ArchiveStartupOverlay.module.css';
 
 export type StartupPhase = 'empty' | 'loading' | 'waiting' | 'started' | 'error';
 
-export const STARTUP_REVEAL_DURATION_MS = 460;
+export const STARTUP_REVEAL_DURATION_MS = MIST_RETURN_DURATION_MS;
 export const STARTUP_HIDE_DURATION_MS = MIST_HIDE_DURATION_MS;
 
 export interface ArchiveStartupOverlayProps {
@@ -48,8 +54,6 @@ export function ArchiveStartupOverlay({
   const rootRef = useRef<HTMLElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
-  const markRef = useRef<HTMLDivElement | null>(null);
-  const labelRef = useRef<HTMLSpanElement | null>(null);
   const barRef = useRef<HTMLElement | null>(null);
   const controlsRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<MistDissolveSurface | null>(null);
@@ -115,37 +119,13 @@ export function ArchiveStartupOverlay({
     if (!header) return;
 
     const blocks: MistDissolveBlockSpec[] = [];
-    if (markRef.current) {
-      blocks.push({
-        el: markRef.current,
-        variant: 'text',
-        cols: 12,
-        rows: 4,
-        delay: 0,
-        span: 0.78,
-        hideDelay: 0,
-        hideSpan: 0.76,
-      });
-    }
-    if (labelRef.current) {
-      blocks.push({
-        el: labelRef.current,
-        variant: 'text',
-        cols: 10,
-        rows: 3,
-        delay: 0.1,
-        span: 0.78,
-        hideDelay: 0.08,
-        hideSpan: 0.74,
-      });
-    }
     if (barRef.current) {
       blocks.push({
         el: barRef.current,
         variant: 'text',
         cols: 10,
         rows: 2,
-        delay: 0.18,
+        delay: 0,
         span: 0.74,
         hideDelay: 0.14,
         hideSpan: 0.7,
@@ -212,10 +192,12 @@ export function ArchiveStartupOverlay({
     const root = portalTarget ?? inlineRef.current;
     const backdrop = backdropRef.current;
     const header = headerRef.current;
+    const columns = backdrop?.querySelectorAll('span');
 
     if (!visible || !fading) {
       stopBackdropRaf();
       backdrop?.style.removeProperty('opacity');
+      columns?.forEach((column) => column.style.removeProperty('opacity'));
       header?.style.removeProperty('opacity');
       return;
     }
@@ -255,10 +237,15 @@ export function ArchiveStartupOverlay({
       backdropRafRef.current = 0;
       if (finished) return;
       const raw = clamp01((now - fadeStart) / duration);
-      // 标题先蚀刻出 12% 轮廓，再随暖纸底幕一同消散，透出后方升起的三维档案。
+      // 细线先蚀刻出 12% 轮廓，再随暖纸底幕一同消散，透出后方升起的三维档案。
       const veilProgress = clamp01((raw - 0.12) / 0.88);
       if (backdrop) {
-        backdrop.style.opacity = (1 - easeOutQuad(veilProgress)).toFixed(3);
+        backdrop.style.opacity = (1 - veilProgress ** 3).toFixed(3);
+        columns?.forEach((column, i) => {
+          const delay = (columns.length - 1 - i) * 0.055;
+          const progress = clamp01((veilProgress - delay) / 0.56);
+          column.style.opacity = (1 - easeOutQuad(progress)).toFixed(3);
+        });
       }
       if (raw < 1) {
         backdropRafRef.current = requestAnimationFrame(stepBackdrop);
@@ -365,20 +352,14 @@ export function ArchiveStartupOverlay({
     const waiting = phase === 'waiting';
     body = (
       <>
-        <div ref={backdropRef} className={styles.loadingBackdrop} aria-hidden="true" />
+        <div
+          ref={backdropRef}
+          className={`${styles.loadingBackdrop} ${styles.waveBackdrop}`}
+          aria-hidden="true"
+        >
+          <ArchivePaperColumns />
+        </div>
         <div ref={headerRef} className={`loading-header ${styles.loadingHeader}`}>
-          <div
-            ref={markRef}
-            className={`loading-mark ${styles.loadingMark}`}
-            role="img"
-            aria-label="DeepDemos — AI Demo Archive"
-          >
-            <span className={`loading-wordmark ${styles.loadingWordmark}`}>DEEPDEMOS</span>
-            <span className={`loading-subtitle ${styles.loadingSubtitle}`}>AI DEMO ARCHIVE</span>
-          </div>
-          <span ref={labelRef} className={styles.loadingLabel}>
-            {waiting ? 'DEEPDEMOS / READY' : 'CONNECTING TO DEEPDEMOS'}
-          </span>
           <i ref={barRef} className={styles.loadingBar} aria-hidden="true" />
           {showControls ? (
             <div ref={controlsRef} className={`entry-controls ${styles.entryControls}`}>

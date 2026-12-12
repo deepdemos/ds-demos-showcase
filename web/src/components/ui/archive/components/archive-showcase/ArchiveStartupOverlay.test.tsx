@@ -46,7 +46,7 @@ describe('ArchiveStartupOverlay', () => {
     vi.restoreAllMocks();
   });
 
-  test('加载态把标题块渲染在顶部左侧容器内并生成微蚀刻遮罩，完成溶解后触发 onFadeComplete', () => {
+  test('加载态把加载细线渲染在顶部左侧容器内并生成微蚀刻遮罩，完成溶解后触发 onFadeComplete', () => {
     const clock = mockRafClock();
     const onFadeComplete = vi.fn();
 
@@ -71,12 +71,13 @@ describe('ArchiveStartupOverlay', () => {
       expect(root?.dataset.dissolving).toBe('true');
 
       const header = container.querySelector<HTMLElement>('.loading-header');
-      const mark = container.querySelector<HTMLElement>('.loading-mark');
+      const bar = container.querySelector<HTMLElement>(`.${styles.loadingBar}`);
       expect(header).not.toBeNull();
-      expect(mark).not.toBeNull();
-      expect(header).toContainElement(mark);
+      expect(bar).not.toBeNull();
+      expect(header).toContainElement(bar);
+      expect(header?.textContent).toBe('');
       expect(header?.querySelector('svg.clean-dissolve-defs')).not.toBeNull();
-      expect(mark?.style.getPropertyValue('mask-image')).toMatch(/^url\(["']?#surface-mist-/);
+      expect(bar?.style.getPropertyValue('mask-image')).toMatch(/^url\(["']?#surface-mist-/);
       expect(screen.queryByRole('button')).not.toBeInTheDocument();
 
       // 完成入场溶解
@@ -86,7 +87,7 @@ describe('ArchiveStartupOverlay', () => {
       expect(root?.dataset.dissolving).toBe('false');
       expect(onFadeComplete).not.toHaveBeenCalled();
 
-      // 场景就绪后触发退场溶解：标题块与暖纸底幕同步溶解消散
+      // 场景就绪后触发退场溶解：加载细线与暖纸底幕同步溶解消散
       rerender(
         <ArchiveStartupOverlay
           phase="started"
@@ -101,7 +102,7 @@ describe('ArchiveStartupOverlay', () => {
       );
 
       expect(root?.dataset.dissolving).toBe('true');
-      expect(mark?.style.getPropertyValue('mask-image')).toMatch(/^url\(["']?#surface-mist-/);
+      expect(bar?.style.getPropertyValue('mask-image')).toMatch(/^url\(["']?#surface-mist-/);
 
       const backdrop = container.querySelector<HTMLElement>(`.${styles.loadingBackdrop}`);
       expect(backdrop).not.toBeNull();
@@ -110,6 +111,10 @@ describe('ArchiveStartupOverlay', () => {
       act(() => {
         clock.advance(Math.round(STARTUP_HIDE_DURATION_MS * 0.55));
       });
+      const columns = backdrop!.querySelectorAll('span');
+      expect(columns).toHaveLength(9);
+      expect(Number(columns[8].style.opacity)).toBeLessThan(Number(columns[4].style.opacity));
+      expect(Number(columns[4].style.opacity)).toBeLessThan(Number(columns[0].style.opacity));
       expect(Number(backdrop?.style.opacity)).toBeGreaterThan(0);
       expect(Number(backdrop?.style.opacity)).toBeLessThan(1);
       expect(onFadeComplete).not.toHaveBeenCalled();
