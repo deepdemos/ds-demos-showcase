@@ -345,7 +345,7 @@ export function paintFullBadgeCanvas(params: {
   getProviderLogo: (model: string) => HTMLImageElement | undefined;
 }): { headingEdgeNormalized: number } | null {
   const { canvas, record, scale, surfaceState, getProviderLogo } = params;
-  const c = canvas.getContext('2d', { willReadFrequently: true });
+  const c = canvas.getContext('2d');
   if (!c) return null;
   c.save();
   c.setTransform(scale, 0, 0, scale, 0, 0);
@@ -377,7 +377,7 @@ export function paintCoverStickerCanvas(params: {
   surfaceState: DetailSurfaceState;
 }): { statRects: ShowcaseStatRects } | null {
   const { canvas, record, scale, photo, overrideStats, surfaceState } = params;
-  const c = canvas.getContext('2d', { willReadFrequently: true });
+  const c = canvas.getContext('2d');
   if (!c) return null;
 
   const w = COVER_CANVAS_W;

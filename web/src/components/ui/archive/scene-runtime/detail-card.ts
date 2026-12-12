@@ -281,9 +281,7 @@ export const detailCardSceneMethods = {
     if (!pt || !layout || !layout.lines.length) return false;
     const hit = hitTestDetailUnderlayCard(pt.cx, pt.cy, layout);
     if (hit !== 'card-body') return false;
-    const ctx = this.detailUnderlayCanvas.getContext('2d', {
-      willReadFrequently: true,
-    });
+    const ctx = this.detailUnderlayCanvas.getContext('2d');
     if (!ctx) return false;
     const point = hitTestSelectionPoint(
       ctx,
@@ -363,9 +361,7 @@ export const detailCardSceneMethods = {
     } else {
       this.detailTextAutoScrollSpeed = 0;
     }
-    const ctx = this.detailUnderlayCanvas.getContext('2d', {
-      willReadFrequently: true,
-    });
+    const ctx = this.detailUnderlayCanvas.getContext('2d');
     if (!ctx) return;
     const clampedCx = THREE.MathUtils.clamp(raw.cx, COVER_PAD, COVER_CANVAS_W - COVER_PAD);
     const clampedCy = THREE.MathUtils.clamp(raw.cy, COVER_PAD, COVER_CANVAS_H - COVER_PAD);

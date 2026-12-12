@@ -100,10 +100,10 @@ export const detailMeshesSceneMethods = {
   },
   bindCoverFrontTexture(this: ArchiveSceneRuntime, texture: THREE.CanvasTexture) {
     if (!this.detailCoverFrontMat) return;
-    const changed = this.detailCoverFrontMat.map !== texture;
+    const hadMap = this.detailCoverFrontMat.map !== null;
     this.detailCoverFrontMat.map = texture;
     this.detailCoverFrontMat.emissiveMap = texture;
-    if (changed) this.detailCoverFrontMat.needsUpdate = true;
+    if (!hadMap) this.detailCoverFrontMat.needsUpdate = true;
   },
   invalidateOverviewCoverCache(this: ArchiveSceneRuntime, index: number) {
     const cached = this.overviewCoverCache.get(index);
@@ -287,9 +287,10 @@ export const detailMeshesSceneMethods = {
     if (entry) {
       this.hoverStickerCache.delete(index);
       this.hoverStickerCache.set(index, entry);
+      const hadMap = this.hoverStickerFrontMat.map !== null;
       this.hoverStickerFrontMat.map = entry.texture;
       this.hoverStickerFrontMat.emissiveMap = entry.texture;
-      this.hoverStickerFrontMat.needsUpdate = true;
+      if (!hadMap) this.hoverStickerFrontMat.needsUpdate = true;
       this.hoverStickerIndex = index;
       return;
     }
@@ -318,9 +319,10 @@ export const detailMeshesSceneMethods = {
     );
     entry.texture.needsUpdate = true;
     this.hoverStickerCache.set(index, entry);
+    const hadMap = this.hoverStickerFrontMat.map !== null;
     this.hoverStickerFrontMat.map = entry.texture;
     this.hoverStickerFrontMat.emissiveMap = entry.texture;
-    this.hoverStickerFrontMat.needsUpdate = true;
+    if (!hadMap) this.hoverStickerFrontMat.needsUpdate = true;
     this.hoverStickerIndex = index;
   },
   initDetailToggleMesh(this: ArchiveSceneRuntime) {

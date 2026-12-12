@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { createArchiveGltfLoader } from '../scene-fields';
+import { cardContentSceneMethods } from './card-content';
 import { compileSceneAsync } from './compile-prewarm';
+import { detailMeshesSceneMethods } from './detail-meshes';
 import { DeferredDispose, runSequentialWhileActive } from './lifecycle';
 import { overviewSceneMethods } from './overview';
 import type { ArchiveSceneRuntime } from './runtime-types';
@@ -224,5 +227,75 @@ describe('archive scene dispose lifecycle', () => {
     } as unknown as ArchiveSceneRuntime;
     await overviewSceneMethods.prewarmOutgoingPrograms.call(runtime);
     expect(prepareOutgoingPrewarm).not.toHaveBeenCalled();
+  });
+
+  it('routes GLB bufferView textures through TextureLoader to stay compatible with connect-src self CSP', async () => {
+    const loader = createArchiveGltfLoader() as unknown as {
+      pluginCallbacks: Array<
+        (parser: unknown) => { name: string; loadTexture?: (i: number) => unknown }
+      >;
+    };
+    const loadTextureImage = vi.fn<
+      (textureIndex: number, sourceIndex: number, texLoader: THREE.Loader) => Promise<THREE.Texture>
+    >(async () => new THREE.Texture());
+    const parser = {
+      json: {
+        textures: [{ source: 0 }, { source: 1 }],
+        images: [{ bufferView: 4, mimeType: 'image/png' }, { uri: 'external.png' }],
+      },
+      options: { manager: new THREE.LoadingManager() },
+      loadTextureImage,
+    };
+    const plugin = loader.pluginCallbacks
+      .map((cb) => cb(parser))
+      .find((entry) => entry.name === 'ARCHIVE_CSP_SAFE_BUFFER_IMAGE');
+    expect(plugin).toBeDefined();
+
+    await plugin?.loadTexture?.(0);
+    expect(loadTextureImage).toHaveBeenCalledTimes(1);
+    expect(loadTextureImage.mock.calls[0][0]).toBe(0);
+    expect(loadTextureImage.mock.calls[0][1]).toBe(0);
+    expect(loadTextureImage.mock.calls[0][2]).toBeInstanceOf(THREE.TextureLoader);
+
+    expect(plugin?.loadTexture?.(1)).toBeNull();
+  });
+
+  it('does not overwrite a GLB surface mesh or trigger material recompiles when swapping textures', () => {
+    const surfaceMesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshPhysicalMaterial());
+    surfaceMesh.userData.surface = 'REF_Acrylic';
+    const model = new THREE.Group();
+    model.add(surfaceMesh);
+    const prepare = vi.fn();
+    const applyOverviewUnderlight = vi.fn();
+    const runtime = {
+      model,
+      hasBakedCardTexture: false,
+      labelCanvas: document.createElement('canvas'),
+      appearance: { prepare },
+      applyOverviewUnderlight,
+    } as unknown as ArchiveSceneRuntime;
+
+    const outgoing = cardContentSceneMethods.createOutgoingGroup.call(runtime);
+    expect(outgoing.children[0]).toBeInstanceOf(THREE.Mesh);
+    expect((outgoing.children[0] as THREE.Mesh).material).not.toBeInstanceOf(
+      THREE.MeshBasicMaterial,
+    );
+    expect(prepare).toHaveBeenCalledWith(outgoing);
+    expect(applyOverviewUnderlight).toHaveBeenCalledWith(outgoing, 'neighbor');
+
+    const texA = new THREE.CanvasTexture(document.createElement('canvas'));
+    const texB = new THREE.CanvasTexture(document.createElement('canvas'));
+    const mat = new THREE.MeshPhysicalMaterial({ map: texA, emissiveMap: texA });
+    const initialVersion = mat.version;
+    detailMeshesSceneMethods.bindCoverFrontTexture.call(
+      { detailCoverFrontMat: mat } as unknown as ArchiveSceneRuntime,
+      texB,
+    );
+    expect(mat.map).toBe(texB);
+    expect(mat.emissiveMap).toBe(texB);
+    expect(mat.version).toBe(initialVersion);
+    texA.dispose();
+    texB.dispose();
+    mat.dispose();
   });
 });
