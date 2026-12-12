@@ -69,7 +69,9 @@ export const loaderSceneMethods = {
         geom.computeBoundingBox();
         if (geom.boundingBox) cardPlaneZ = Math.max(cardPlaneZ, geom.boundingBox.max.z);
       }
-      if (role === 'card' && source.map) {
+      // 只要模型包含独立 card 卡面层（不挂载旧版末尾铭牌平面），就与退场池及着色器预热保持一致；
+      // 即使烘焙贴图意外缺失也绝不能回退成旧版无池路径（否则会关闭退场着色器预热并在点击时同步重编译卡死）。
+      if (role === 'card') {
         this.hasBakedCardTexture = true;
       }
       const mat = source.clone() as THREE.MeshPhysicalMaterial;

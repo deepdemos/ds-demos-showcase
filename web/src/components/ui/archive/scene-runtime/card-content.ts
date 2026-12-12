@@ -29,19 +29,21 @@ export const cardContentSceneMethods = {
   createOutgoingGroup(this: ArchiveSceneRuntime) {
     const group = this.model.clone(true);
     if (!this.hasBakedCardTexture) {
-      const label = group.children[group.children.length - 1] as THREE.Mesh;
-      const canvas = document.createElement('canvas');
-      canvas.width = this.labelCanvas.width;
-      canvas.height = this.labelCanvas.height;
-      canvas.getContext('2d')?.drawImage(this.labelCanvas, 0, 0);
-      const map = new THREE.CanvasTexture(canvas);
-      map.colorSpace = THREE.SRGBColorSpace;
-      label.material = new THREE.MeshBasicMaterial({
-        map,
-        toneMapped: false,
-        transparent: true,
-        depthWrite: false,
-      });
+      const label = group.children[group.children.length - 1] as THREE.Mesh | undefined;
+      if (label && !label.userData.surface) {
+        const canvas = document.createElement('canvas');
+        canvas.width = this.labelCanvas.width;
+        canvas.height = this.labelCanvas.height;
+        canvas.getContext('2d')?.drawImage(this.labelCanvas, 0, 0);
+        const map = new THREE.CanvasTexture(canvas);
+        map.colorSpace = THREE.SRGBColorSpace;
+        label.material = new THREE.MeshBasicMaterial({
+          map,
+          toneMapped: false,
+          transparent: true,
+          depthWrite: false,
+        });
+      }
     }
     // Clone carries the selected material by reference. Replace it before
     // installing appearance shaders, so they are not appended to the
@@ -289,7 +291,7 @@ export const cardContentSceneMethods = {
       texture.anisotropy = this.badgeAnisotropy();
       entry = { canvas, texture };
     }
-    const c = entry.canvas.getContext('2d', { willReadFrequently: true });
+    const c = entry.canvas.getContext('2d');
     if (!c) {
       if (this.hoverBadgeUniform.value === entry.texture) {
         this.hoverBadgeUniform.value = this.hoverBadgeFallback;

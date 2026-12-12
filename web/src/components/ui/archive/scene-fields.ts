@@ -83,12 +83,41 @@ export const ease = (t: number) => {
   return t * t * t * (t * (t * 6 - 15) + 10);
 };
 
+/**
+ * 为 GLB 内嵌 bufferView 贴图改用 TextureLoader（<img>，走 img-src 'self' data: blob:），
+ * 避免 Three.js 默认 ImageBitmapLoader 调用 fetch(blob:) 被严格 CSP connect-src 'self' 拦截，
+ * 导致 REF_CardPrint 烘焙贴图丢失并进而关闭退场卡匣池与着色器预热。
+ */
+export function createArchiveGltfLoader(): GLTFLoader {
+  const loader = new GLTFLoader();
+  loader.register((parser) => {
+    let imgTextureLoader: THREE.TextureLoader | null = null;
+    return {
+      name: 'ARCHIVE_CSP_SAFE_BUFFER_IMAGE',
+      loadTexture(textureIndex: number) {
+        const textureDef = parser.json.textures?.[textureIndex] as { source?: number } | undefined;
+        const sourceIndex = textureDef?.source;
+        const sourceDef =
+          sourceIndex !== undefined
+            ? (parser.json.images?.[sourceIndex] as { bufferView?: number } | undefined)
+            : undefined;
+        if (sourceIndex === undefined || !sourceDef || sourceDef.bufferView === undefined) {
+          return null;
+        }
+        imgTextureLoader ??= new THREE.TextureLoader(parser.options.manager);
+        return parser.loadTextureImage(textureIndex, sourceIndex, imgTextureLoader);
+      },
+    };
+  });
+  return loader;
+}
+
 /** GLB 首次加载可能撞上开发服务器重启或瞬时网络抖动；重试 3 次后再交给启动兜底页。 */
 export async function loadGltfWithRetry(url: string, attempts = 3) {
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      return await new GLTFLoader().loadAsync(url);
+      return await createArchiveGltfLoader().loadAsync(url);
     } catch (error) {
       lastError = error;
       if (attempt < attempts - 1) {
