@@ -18,12 +18,13 @@ import shared from './detail-pages.module.css';
 const MAX_PACKAGE_BYTES = 200 * 1024 * 1024;
 
 const DEMO_TYPES = [
-  { value: 'web', label: '网页作品（单个 HTML/SVG，或一个含 index.html 的 zip）' },
+  { value: 'web', label: '网页作品（单个 HTML/SVG，或一个有网页入口的 zip）' },
   { value: 'zip', label: '压缩包作品（zip）' },
+  { value: 'godot', label: 'Godot 游戏（zip）' },
 ];
 
 function acceptFor(demoType: string): string {
-  return demoType === 'zip'
+  return demoType === 'zip' || demoType === 'godot'
     ? '.zip,application/zip'
     : '.zip,.html,.htm,.svg,text/html,image/svg+xml';
 }
@@ -53,10 +54,15 @@ export function EditDemoPage() {
   const [modelProposals, setModelProposals] = useState<ModelProposalDraft[]>([]);
   const [classificationSlugs, setClassificationSlugs] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
+  const [entryPath, setEntryPath] = useState('');
   const [fileError, setFileError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ revisionNo: number; proposalCount: number } | null>(null);
+  const [done, setDone] = useState<{
+    revisionNo: number;
+    proposalCount: number;
+    downloadOnly: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (authLoading || !me || slug === '') return;
@@ -67,6 +73,8 @@ export function EditDemoPage() {
         if (cancelled) return;
         setState(next);
         if (next.kind === 'ok') {
+          setFile(null);
+          setEntryPath('');
           setTitle(next.demo.title ?? '');
           setDescription(next.demo.description ?? '');
           setDemoType(next.demo.demoType === '' ? 'web' : next.demo.demoType);
@@ -152,10 +160,12 @@ export function EditDemoPage() {
         // 分类：总是交回当前勾选。**一个都没勾时不传**——服务端把空数组
         // 与不传都当「不改」，真要清空得另开路径（见松点 48）。
         ...(classificationSlugs.length > 0 ? { classificationSlugs: classificationSlugs } : {}),
+        entryPath: entryPath || undefined,
         package: file ?? undefined,
       });
       if (response.status === 200) {
         setDone({
+          downloadOnly: response.data.downloadOnly === true,
           revisionNo: response.data.revisionNo,
           proposalCount: response.data.modelProposalIds?.length ?? 0,
         });
@@ -188,14 +198,18 @@ export function EditDemoPage() {
             </p>
           ) : null}
           <p className="m-0 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              to={`/preview/${encodeURIComponent(slug)}/`}
-              target="_blank"
-              rel="noreferrer"
-              className={shared.pillLinkPrimary}
-            >
-              预览新版
-            </Link>
+            {done.downloadOnly ? (
+              <span>本版仅供下载，无在线预览。</span>
+            ) : (
+              <Link
+                to={`/preview/${encodeURIComponent(slug)}/`}
+                target="_blank"
+                rel="noreferrer"
+                className={shared.pillLinkPrimary}
+              >
+                预览新版
+              </Link>
+            )}
             <Link to={`/demos/${encodeURIComponent(slug)}`} className={shared.pillLink}>
               回到作品页
             </Link>
@@ -275,12 +289,33 @@ export function EditDemoPage() {
             label="选择新版本文件（不选就只改文字）"
             accept={acceptFor(demoType)}
             file={file}
-            onFileChange={setFile}
+            onFileChange={(next) => {
+              setFile(next);
+              setEntryPath('');
+            }}
             maxBytes={MAX_PACKAGE_BYTES}
             onReject={setFileError}
             error={fileError}
             disabled={busy}
           />
+          {file?.name.toLowerCase().endsWith('.zip') && (
+            <label className={'flex flex-col gap-1.5 ' + shared.fieldLabel}>
+              ZIP 入口路径
+              <Input
+                fullWidth
+                value={entryPath}
+                onChange={(e) => setEntryPath(e.target.value)}
+                placeholder="例如 dist/index.htm"
+                maxLength={500}
+                disabled={busy}
+              />
+              <span className={shared.fieldHint}>
+                仅在唯一的 index.html 或 index.htm
+                位于根目录时自动选择。子目录或多个入口请填写完整路径。
+                {demoType === 'zip' && '没有选定入口的压缩包仅供下载。'}
+              </span>
+            </label>
+          )}
         </div>
 
         <div className={'flex flex-col gap-3 ' + shared.formActions}>

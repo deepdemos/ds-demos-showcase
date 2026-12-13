@@ -45,6 +45,8 @@ export interface DemoRevision {
   revNo: number;
   title: string;
   demoType: string;
+  /** 本版本是仅下载 ZIP 时为真，恢复时沿用。 */
+  downloadOnly?: boolean;
   source: DemoRevisionSource;
   fileCount: number;
   totalBytes: number;

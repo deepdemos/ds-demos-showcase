@@ -55,6 +55,8 @@ type SubmitInput struct {
 	// PackageName 是客户端带过来的原始文件名，**只用来取扩展名**，
 	// 不参与任何路径拼接。
 	PackageName string
+	// EntryPath 是作者在本次 ZIP 中选定的入口，留空时只自动选唯一的根入口。
+	EntryPath string
 	// PackageSize 是它的字节数（由调用方边写边数，不信客户端给的 Content-Length）。
 	PackageSize int64
 	// IdempotencyKey 是客户端给的「这次提交的编号」，可以不给。
@@ -101,6 +103,7 @@ type SubmitInput struct {
 
 // SubmitResult 是投稿成功后的最小回执。
 type SubmitResult struct {
+	DownloadOnly    bool
 	Slug            string
 	RevisionNo      int
 	ModerationState string
@@ -201,6 +204,9 @@ func (in SubmitInput) validate() error {
 	// 要给地址却没给文件也不算上传——那会建出一条「有版本、没内容」的作品。
 	hasFile := strings.TrimSpace(in.PackagePath) != ""
 	hasURL := strings.TrimSpace(in.ExternalURL) != ""
+	if !hasFile && in.EntryPath != "" {
+		return fmt.Errorf("%w: 只有上传 ZIP 时才能选择入口", ErrInvalidInput)
+	}
 	if hasFile == hasURL {
 		return fmt.Errorf("%w: 要么上传作品文件，要么给一个外部地址（只能给一个）", ErrInvalidInput)
 	}

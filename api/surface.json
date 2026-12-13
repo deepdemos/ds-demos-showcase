@@ -1265,6 +1265,10 @@
         "type": "int64",
         "optional": false
       },
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
+      },
       "downloadable": {
         "type": "bool",
         "optional": false
@@ -1396,6 +1400,10 @@
       "demoType": {
         "type": "string",
         "optional": false
+      },
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
       },
       "erased": {
         "type": "bool",
@@ -3141,6 +3149,10 @@
       }
     },
     "SubmissionResult": {
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
+      },
       "lifecycleState": {
         "type": "LifecycleState",
         "optional": false
@@ -3237,6 +3249,10 @@
         "type": "string",
         "optional": true
       },
+      "entryPath": {
+        "type": "string",
+        "optional": true
+      },
       "externalUrl": {
         "type": "string",
         "optional": true
@@ -3278,6 +3294,10 @@
         "optional": true
       },
       "description": {
+        "type": "string",
+        "optional": true
+      },
+      "entryPath": {
         "type": "string",
         "optional": true
       },

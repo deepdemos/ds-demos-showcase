@@ -50,6 +50,8 @@ export type DemoDetail = DemoSummary & ({
      * 墓碑态为空串——墓碑不承载内容，也就没有类型可言。
      */
   demoType: string;
+  /** 当前可见版本是仅下载 ZIP 时为真。下载权限仍以 downloadable 为准。 */
+  downloadOnly?: boolean;
   /**
      * 当前调用者能不能编辑这个作品（只有作者本人在非墓碑态下为 `true`）。
      *
