@@ -496,6 +496,19 @@ UNIQUE (provider, host, topic_id)
 
 值域的事实源是 `db/migrations/0014_published_revision.sql` 的 `ck_timeline_kind`；这张表和上面 §3.8 的字段说明都只是它的副本。
 
+### 3.12 `DemoPublicationEvent`（作品公开版本记录）
+
+DDL 见 `db/migrations/0050_demo_publication_events.sql`。发布和渠道变更可在同一事务里分步完成。延迟触发器在提交时通过 `demo_public_demos` 判断作品最终是否公开，只记录 `published_revision_id` 指向的版本。每个版本最多一条，反复上下架、多渠道列出、未通过审核的改稿都不会重记。发布和增删渠道统一先锁作品行，再写渠道行。
+
+| `activity_kind` | 含义 | 计入活跃时间 |
+| --- | --- | --- |
+| `baseline` | 存量对外版本的比较起点，真实公开时间未知，`published_at` 留空 | 否 |
+| `first` | 此前没有基线或公开记录，作品首次进入公开列表 | 是 |
+| `update` | 与上一条记录相比，清单哈希或外链地址改变，且本次非回滚 | 是 |
+| `metadata` | 已有记录后的回滚，或清单和外链均未变的版本（包括仅改标题、模型声明） | 否 |
+
+`created_at` 用于追踪记录写入时间。统计活跃作品只取 `first` 和 `update` 的 `published_at`。回滚获批后，模型归属随对外版本变化，原有活跃时间保持不变。下架时保留历史，当前榜单和合集仍须按 `demo_public_demos` 过滤，模型归属取 `demo_public_models`。迁移前的覆盖边界见《已知松点》§83。
+
 ## 4. 全景类图
 
 ```mermaid

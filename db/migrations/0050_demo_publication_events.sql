@@ -4,8 +4,12 @@ CREATE TABLE demo_publication_events (
     demo_id       bigint NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
     revision_id   bigint NOT NULL UNIQUE REFERENCES demo_revisions(id) ON DELETE CASCADE,
     published_at  timestamptz,
-    activity_kind text NOT NULL CHECK (activity_kind IN ('baseline', 'first', 'update', 'metadata')),
-    CHECK ((activity_kind = 'baseline') = (published_at IS NULL))
+    activity_kind text NOT NULL,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT ck_demo_publication_events_kind
+        CHECK (activity_kind IN ('baseline', 'first', 'update', 'metadata')),
+    CONSTRAINT ck_demo_publication_events_baseline_time
+        CHECK ((activity_kind = 'baseline') = (published_at IS NULL))
 );
 
 CREATE INDEX ix_publication_previous ON demo_publication_events (demo_id, id DESC);

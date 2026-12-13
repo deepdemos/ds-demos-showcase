@@ -1,8 +1,10 @@
 package demo
 
 import (
+	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -131,6 +133,125 @@ func TestIntegrationPublicationFinalVisibility(t *testing.T) {
 		if err := <-results; err != nil {
 			t.Error(err)
 		}
+	}
+	assertPublications(t, pool, slug, "1:first")
+}
+
+func TestIntegrationPublicationChannelRemoval(t *testing.T) {
+	pool := testPool(t)
+	s := testService(t, pool)
+	ctx := t.Context()
+	slug := approvedOne(t, s, pool, "pub-detach")
+	admin := publisher(t, pool, "pub-detach")
+	if _, err := s.Publish(ctx, admin, PublishInput{Slug: slug, Channel: "deep", Visibility: "listed"}); err != nil {
+		t.Fatal(err)
+	}
+	// 保留一个不进公开列表的渠道，允许撤掉唯一列出的渠道。
+	if _, err := s.AddChannel(ctx, admin, ChannelInput{Slug: slug, Channel: "astra", Visibility: "unlisted", Lang: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	first := func() time.Time {
+		t.Helper()
+		var at time.Time
+		if err := pool.QueryRow(ctx, `SELECT e.published_at FROM demo_publication_events e
+			JOIN demos d ON d.id=e.demo_id WHERE d.slug=$1 AND e.activity_kind='first'`, slug).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	before := first()
+	if err := s.RemoveChannel(ctx, admin, slug, "deep"); err != nil {
+		t.Fatal(err)
+	}
+	assertPublications(t, pool, slug, "1:first")
+	added, err := s.AddChannel(ctx, admin, ChannelInput{Slug: slug, Channel: "deep", Visibility: "listed"})
+	if err != nil || !added.Created {
+		t.Fatalf("重新插入已撤渠道: created=%v err=%v", added.Created, err)
+	}
+	assertPublications(t, pool, slug, "1:first")
+	if !first().Equal(before) {
+		t.Fatal("重新插入渠道刷新了首发时间")
+	}
+}
+
+func TestIntegrationPublicationRemoved(t *testing.T) {
+	pool := testPool(t)
+	s := testService(t, pool)
+	ctx := t.Context()
+	slug := approvedOne(t, s, pool, "pub-removed")
+	admin := publisher(t, pool, "pub-removed")
+	if _, err := s.Publish(ctx, admin, PublishInput{Slug: slug, Channel: "deep", Visibility: "hidden"}); err != nil {
+		t.Fatal(err)
+	}
+	setState := func(state string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `UPDATE demos SET lifecycle_state=$2 WHERE slug=$1`, slug, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setState("removed")
+	// 即便渠道已经列出，作品被移除期间也不能产生首发。
+	if _, err := pool.Exec(ctx, `UPDATE demo_channels SET visibility='listed'
+		WHERE demo_id=(SELECT id FROM demos WHERE slug=$1)`, slug); err != nil {
+		t.Fatal(err)
+	}
+	assertPublications(t, pool, slug)
+	setState("published")
+	assertPublications(t, pool, slug, "1:first")
+	setState("removed")
+	setState("published")
+	assertPublications(t, pool, slug, "1:first")
+}
+
+// 模拟 Publish 已更新作品、还没写渠道。AddChannel 必须在取作品锁时等待，
+// 否则会先占住渠道行，再在提交期等待作品锁，形成环路。
+func TestIntegrationPublicationLockOrder(t *testing.T) {
+	pool := testPool(t)
+	s := testService(t, pool)
+	slug := approvedOne(t, s, pool, "pub-lock")
+	admin := publisher(t, pool, "pub-lock")
+	approveAndPublish(t, pool, slug)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	var id int64
+	if err := tx.QueryRow(ctx, `SELECT id FROM demos WHERE slug=$1 FOR NO KEY UPDATE`, slug).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.AddChannel(ctx, admin, ChannelInput{Slug: slug, Channel: "deep", Visibility: "hidden"})
+		done <- err
+	}()
+	// 等到确实有另一个连接在等当前事务，避免靠延时猜测写入顺序。
+	for {
+		var blocked bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+		)`).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("渠道写入提前结束: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM demo_channels WHERE demo_id=$1 FOR UPDATE NOWAIT`, id); err != nil {
+		t.Fatalf("渠道行已被抢占: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 	assertPublications(t, pool, slug, "1:first")
 }

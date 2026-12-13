@@ -92,13 +92,16 @@ FROM demos d
 WHERE d.slug = $1;
 
 -- name: GetDemoForChannel :one
+-- 仅供增删渠道的事务使用。与 PublishDemo 保持 demos → demo_channels 锁序，
+-- 避免持有渠道行后才在公开事件触发器里等待作品行。最后一个渠道的检查也在锁内。
 -- 渠道上架/撤下前的状态检查。与 GetDemoForPublish 的区别：那个判的是
 -- 「能不能从 draft 变成 published」，这里判的是「已经对外的作品还能不能
 -- 再挂一个渠道」——所以要多取 published_revision_id（对外版本为空 = 从没发过）。
 SELECT d.id, d.slug, d.lifecycle_state, d.moderation_state,
        d.published_revision_id, d.deleted_at, d.erased_at
 FROM demos d
-WHERE d.slug = $1;
+WHERE d.slug = $1
+FOR NO KEY UPDATE OF d;
 
 -- name: ListDemoChannels :many
 -- 一次取回这个作品的所有渠道行：上架要走 upsert（判断「新建还是改可见性」），

@@ -119,7 +119,8 @@ func (h *Handler) ListDemoChannels(w http.ResponseWriter, r *http.Request, slug 
 	// 作品不存在与「没有渠道」必须分开：前者 404，后者是空数组。
 	// 列表查询在没有渠道时也返回 0 行，所以先单独确认作品存在。
 	if len(rows) == 0 {
-		if _, err := h.queries.GetDemoForChannel(r.Context(), slug); err != nil {
+		// 只查存在性，避开渠道写事务专用的作品行锁。
+		if _, err := h.queries.GetDemoForPublish(r.Context(), slug); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				writeError(w, http.StatusNotFound, api.NotFound, "作品不存在")
 				return
