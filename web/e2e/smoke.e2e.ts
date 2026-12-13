@@ -129,9 +129,11 @@ test('探索页从三维档案进入文本详情并可打开原作品', async ({
   await expect(screen.getByRole('link', { name: '作品库' }).first()).toBeVisible();
 
   const scene = browser.locator('#three-scene');
-  const visibleTitle = browser.locator('#clean-title-text');
+  // 横屏总览模式下标题改由三维卡匣印刷承载，DOM 通过无障碍实时区域 #clean-title-live 暴露当前作品标题。
+  const liveTitle = browser.locator('#clean-title-live');
   await expect(scene).toBeVisible({ timeout: 30_000 });
-  await expect(visibleTitle).toHaveText(/\S/, { timeout: 30_000 });
+  await expect(liveTitle).toHaveText(/\S/, { timeout: 30_000 });
+  await expect(browser.locator('#loading')).not.toBeVisible({ timeout: 30_000 });
 
   // 聚焦场景后按 Enter 进入当前作品的 detail mode；不依赖种子作品标题。
   await scene.focus();
