@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// 真实升级：0043 旧库存在空 raw_json 与旧同步指纹，许可证迁移（现 0045）必须安全执行并触发自愈。
-func TestIntegrationCatalogLicenseUpgradeWithExistingRows(t *testing.T) {
+func newUpgradeTestDB(t *testing.T) *pgx.Conn {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL 未设置，跳过真实升级测试（CI 会设置）")
@@ -22,7 +22,7 @@ func TestIntegrationCatalogLicenseUpgradeWithExistingRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("连接迁移测试库失败: %v", err)
 	}
-	dbName := fmt.Sprintf("license_upgrade_%d", time.Now().UnixNano())
+	dbName := fmt.Sprintf("migration_upgrade_%d", time.Now().UnixNano())
 	identifier := pgx.Identifier{dbName}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+identifier); err != nil {
 		admin.Close(ctx)
@@ -42,7 +42,13 @@ func TestIntegrationCatalogLicenseUpgradeWithExistingRows(t *testing.T) {
 		t.Fatalf("连接升级测试库失败: %v", err)
 	}
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
 
+// 真实升级：0043 旧库存在空 raw_json 与旧同步指纹，许可证迁移（现 0045）必须安全执行并触发自愈。
+func TestIntegrationCatalogLicenseUpgradeWithExistingRows(t *testing.T) {
+	ctx := t.Context()
+	conn := newUpgradeTestDB(t)
 	dir := t.TempDir()
 	schemaDir := filepath.Join(dir, "schema")
 	migrationDir := filepath.Join(dir, "migrations")
