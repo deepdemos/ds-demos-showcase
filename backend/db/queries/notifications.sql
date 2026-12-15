@@ -74,8 +74,32 @@ UPDATE notifications
 SET read_at = now()
 WHERE account_id = @account_id AND read_at IS NULL;
 
+-- name: GetNotificationRetentionDays :one
+-- 按账号计算有效保留天数 = LEAST(站点生效值, 用户生效值)（#796 / NTF-008）。
+-- 两级都走「值行 COALESCE 注册表默认值」，默认值只在 setting_keys（缺省 90 天）；
+-- 管理员调小站点值不回溯已有用户偏好，读时取较小值，用户偏好不得延长站点上限。
+SELECT LEAST(
+    (COALESCE(s.value, sk.default_value) #>> '{}')::numeric,
+    (COALESCE(p.value, uk.default_value) #>> '{}')::numeric
+)::text AS raw
+FROM setting_keys sk
+JOIN setting_keys uk
+  ON uk.key = sk.key
+ AND uk.scope = 'user'
+ AND uk.value_type = 'number'
+LEFT JOIN site_settings s
+  ON s.key = sk.key
+ AND s.scope = 'site'
+LEFT JOIN user_preferences p
+  ON p.key = uk.key
+ AND p.account_id = @account_id
+ AND p.scope = 'user'
+WHERE sk.key = 'notify.retention_days'
+  AND sk.scope = 'site'
+  AND sk.value_type = 'number';
+
 -- name: DeleteExpiredNotifications :execrows
--- 读时清理：保留天数来自站点设置，缺键时调用方兜 90。
+-- 读时清理：保留天数由调用方按账号取「站点与用户有效保留期的较小值」传入。
 DELETE FROM notifications
 WHERE account_id = @account_id
   AND created_at < now() - make_interval(days => @days::int);
