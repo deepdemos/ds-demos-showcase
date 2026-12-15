@@ -64,6 +64,11 @@ import type {
 } from '../model';
 
 
+export type postAuthVerifyEmailResponse200 = {
+  data: Me
+  status: 200
+}
+
 export type postAuthVerifyEmailResponse204 = {
   data: void
   status: 204
@@ -79,6 +84,11 @@ export type postAuthVerifyEmailResponse401 = {
   status: 401
 }
 
+export type postAuthVerifyEmailResponse409 = {
+  data: Error
+  status: 409
+}
+
 export type postAuthVerifyEmailResponse429 = {
   data: Error
   status: 429
@@ -89,10 +99,10 @@ export type postAuthVerifyEmailResponse503 = {
   status: 503
 }
 
-export type postAuthVerifyEmailResponseSuccess = (postAuthVerifyEmailResponse204) & {
+export type postAuthVerifyEmailResponseSuccess = (postAuthVerifyEmailResponse200 | postAuthVerifyEmailResponse204) & {
   headers: Headers;
 };
-export type postAuthVerifyEmailResponseError = (postAuthVerifyEmailResponse400 | postAuthVerifyEmailResponse401 | postAuthVerifyEmailResponse429 | postAuthVerifyEmailResponse503) & {
+export type postAuthVerifyEmailResponseError = (postAuthVerifyEmailResponse400 | postAuthVerifyEmailResponse401 | postAuthVerifyEmailResponse409 | postAuthVerifyEmailResponse429 | postAuthVerifyEmailResponse503) & {
   headers: Headers;
 };
 
@@ -109,11 +119,25 @@ export const getPostAuthVerifyEmailUrl = () => {
 /**
  * 消费验证码，把账号从 `pending` 推到 `active`，并给主邮箱盖上 `verified_at`。
  *
- * **成功后不自动登录**：这一步证明的是邮箱归属，不是身份。用户拿着刚验证过的
- * 邮箱再登录一次，才拿到会话——两个动作各自只做一件事。
+ * **默认不自动登录（兼容旧客户端）**：`autoLogin` 缺省或为 `false` 时，成功后返回
+ * `204`，不创建会话。
  *
- * 已经验证过的账号再提交一次直接返回 204（幂等，不消费码）：用户可能刷新页面
- * 重提交，回一句「验证码不对」只会让他以为码坏了。
+ * **首次注册连续流程**：请求体带 `autoLogin: true`，且本次请求确实把账号从
+ * `pending` 激活为 `active` 时，在账号激活的同一事务里创建会话并 `Set-Cookie`
+ * 下发，返回 `200` + 当前用户 `Me`。仅实际完成首次激活才创建会话：已经验证过的
+ * 账号重复提交（重放验证码）仍返回 `204`（幂等，不消费码），不新建会话。
+ *
+ * **跨设备与注册上下文**：注册上下文就是待验证账号加有效验证码，不绑定浏览器。
+ * 任何设备提交正确验证码完成首次激活，都会在**该设备**建立会话；原设备不会被
+ * 远程登录。验证码过期、已使用或账号已被激活时不新建会话，回到登录页即可。
+ *
+ * **已有其他账号会话**：请求带 `autoLogin: true` 且浏览器当前携带另一个账号的
+ * 有效会话时，返回 `409`，**不消费验证码、不改变账号状态**——避免在用户不知情的
+ * 情况下切换账号。请先退出当前账号再验证。
+ *
+ * 验证码错误、过期、账号不存在或已注销统一返回 `401`（不区分原因），不激活账号、
+ * 不创建会话。账号状态不是 `pending`（如 `banned` / `suspended`）时只完成邮箱验证，
+ * 不创建会话。
  * @summary 验证邮箱
  */
 export const postAuthVerifyEmail = async (verifyEmailRequest: VerifyEmailRequest, options?: RequestInit): Promise<postAuthVerifyEmailResponse> => {
@@ -144,7 +168,7 @@ const res = await fetch(getPostAuthVerifyEmailUrl(),
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
 
-  const data: postAuthVerifyEmailResponse['data'] = body ? JSON.parse(body) : undefined
+  const data: postAuthVerifyEmailResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as postAuthVerifyEmailResponse
 }
 
@@ -266,7 +290,8 @@ export const getPostAuthRegisterUrl = () => {
 
 /**
  * 建账号并发一封验证邮件。**注册完不是登录态**：账号落在 `pending`，要先去
- * `POST /api/v1/auth/verify-email` 证明邮箱是自己的，之后才能登录。
+ * `POST /api/v1/auth/verify-email` 证明邮箱是自己的。首次验证时带
+ * `autoLogin: true` 可在激活账号的同时建立会话并返回 `Me`；不带则验证后仍需登录。
  *
  * 为什么这么设计：没有这一步时「邮箱」只是用户随手敲的字符串，抢注别人的邮箱
  * 会让真正的主人在注册时撞 409，更麻烦的是找回密码——重置码寄往一个不属于

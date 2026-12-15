@@ -38,4 +38,11 @@ export interface VerifyEmailRequest {
   email: string;
   /** @pattern ^[0-9]{6}$ */
   code: string;
+  /**
+     * 是否在本次请求实际完成首次邮箱验证（`pending → active`）时创建登录会话。
+     * 缺省 `false` 保持旧的 `204` 行为，不创建会话；浏览器注册后的连续验证流程传
+     * `true` 以返回 `200 Me` 并 `Set-Cookie`。仅对本次真正完成激活的账号生效：
+     * 已验证账号、重复提交或验证码失败一律不创建会话。
+     */
+  autoLogin?: boolean;
 }

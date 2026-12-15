@@ -11,16 +11,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const activatePendingAccount = `-- name: ActivatePendingAccount :exec
+const activatePendingAccount = `-- name: ActivatePendingAccount :execrows
 UPDATE accounts
 SET status = 'active', updated_at = now()
 WHERE id = $1 AND status = 'pending'
 `
 
 // 只从 pending 转 active：已验证过的账号重复调用不该把它从 suspended 拉回 active。
-func (q *Queries) ActivatePendingAccount(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, activatePendingAccount, id)
-	return err
+// 返回受影响行数：自动登录只认本次真正完成 pending→active 的激活，避免给非 pending 账号建会话。
+func (q *Queries) ActivatePendingAccount(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, activatePendingAccount, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const countEmailCodeSends = `-- name: CountEmailCodeSends :one
@@ -276,6 +280,7 @@ const getAccountForVerification = `-- name: GetAccountForVerification :one
 
 SELECT a.id,
        a.sub,
+       a.role,
        a.status,
        p.username,
        p.display_name,
@@ -290,6 +295,7 @@ WHERE lower(e.email) = lower($1::text)
 type GetAccountForVerificationRow struct {
 	ID          int64
 	Sub         string
+	Role        string
 	Status      string
 	Username    string
 	DisplayName string
@@ -299,13 +305,14 @@ type GetAccountForVerificationRow struct {
 
 // ===== 邮箱验证（issue #169）=====
 // 按邮箱找账号，并带回「已经验证过没有」。
-// 只取一列 verified_at 而不取 emails 全部：这个查询只服务于「能不能验」，别的不需要。
+// role 用于首次激活时在同一事务里建会话（web_sessions 存的是签发时的角色快照）。
 func (q *Queries) GetAccountForVerification(ctx context.Context, email string) (GetAccountForVerificationRow, error) {
 	row := q.db.QueryRow(ctx, getAccountForVerification, email)
 	var i GetAccountForVerificationRow
 	err := row.Scan(
 		&i.ID,
 		&i.Sub,
+		&i.Role,
 		&i.Status,
 		&i.Username,
 		&i.DisplayName,

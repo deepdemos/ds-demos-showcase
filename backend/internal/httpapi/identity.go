@@ -88,6 +88,10 @@ func (h *Handler) writeIdentityError(w http.ResponseWriter, err error) {
 		// 403 而不是 401：这不是「你没登录」，是「你是对的但不让进」。
 		// 它只在密码校验通过之后才可能出现，所以不构成账号枚举。
 		writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
+	case errors.Is(err, identity.ErrSessionConflict):
+		// 409：邮箱验证本身可以成功，但自动登录会覆盖当前浏览器的另一个账号会话。
+		// 先拒绝，让用户明确退出原账号后再验证，避免静默切换账号。
+		writeError(w, http.StatusConflict, api.Conflict, messageOf(err))
 	case errors.Is(err, identity.ErrResetCodeInvalid):
 		// 单独一条：重置页面输的是验证码，说成「密码不对」会把人引到错误的方向。
 		writeError(w, http.StatusUnauthorized, api.Unauthorized, messageOf(err))
@@ -178,7 +182,10 @@ func (h *Handler) PostAuthRegister(w http.ResponseWriter, r *http.Request) {
 
 // PostAuthVerifyEmail 实现 POST /api/v1/auth/verify-email。
 //
-// 成功后**不下发会话**：这一步证明的是邮箱归属，不是身份。两个动作各自只做一件事。
+// 默认（未传 autoLogin 或 false）保持旧行为：只做邮箱验证，返回 204、不下发会话。
+// 传 autoLogin: true 时，仅当本次请求真正把账号从 pending 激活为 active，才在同一个
+// 事务里建会话、下发 cookie 并返回 200 + Me；已验证/重放/非 pending 状态返回 204，
+// 不新建会话。请求若已带另一个账号的有效会话，返回 409 且不消费验证码。
 func (h *Handler) PostAuthVerifyEmail(w http.ResponseWriter, r *http.Request) {
 	if h.identity == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
@@ -193,11 +200,30 @@ func (h *Handler) PostAuthVerifyEmail(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 
-	if err := h.identity.VerifyEmail(ctx, string(body.Email), body.Code); err != nil {
+	autoLogin := body.AutoLogin != nil && *body.AutoLogin
+	if !autoLogin {
+		if err := h.identity.VerifyEmail(ctx, string(body.Email), body.Code); err != nil {
+			h.writeIdentityError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	account, sessionID, err := h.identity.VerifyEmailAndLogin(
+		ctx, string(body.Email), body.Code, readSessionCookie(r),
+	)
+	if err != nil {
 		h.writeIdentityError(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	if sessionID == "" {
+		// 已验证/非 pending：验证本身完成，但没有新会话可下发。
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	setSessionCookie(w, sessionID, sessionMaxAgeSeconds)
+	writeJSON(w, http.StatusOK, toMe(account))
 }
 
 // PostAuthVerifyEmailResend 实现 POST /api/v1/auth/verify-email/resend。
@@ -238,7 +264,7 @@ func (h *Handler) sendVerifyEmail(d mailerDelivery) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), loginCodeTimeout)
 	defer cancel()
 	subject := "验证你的邮箱"
-	body := fmt.Sprintf("你的验证码是 %s，%d 分钟内有效。\n\n验证之后就能登录了。如果这不是你本人操作，忽略这封邮件即可。\n",
+	body := fmt.Sprintf("你的验证码是 %s，%d 分钟内有效。\n\n验证完成后会自动登录，不用再输入密码。如果这不是你本人操作，忽略这封邮件即可。\n",
 		d.Code, int(verification.CodeTTL.Minutes()))
 	if err := h.mailer.Send(ctx, d.To, subject, body); err != nil {
 		slog.Warn("发送验证邮件失败", "err", err)

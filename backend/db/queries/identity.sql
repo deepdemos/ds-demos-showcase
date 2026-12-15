@@ -219,9 +219,10 @@ SELECT EXISTS (SELECT 1 FROM roles WHERE key = @key::text)::bool AS exists;
 
 -- name: GetAccountForVerification :one
 -- 按邮箱找账号，并带回「已经验证过没有」。
--- 只取一列 verified_at 而不取 emails 全部：这个查询只服务于「能不能验」，别的不需要。
+-- role 用于首次激活时在同一事务里建会话（web_sessions 存的是签发时的角色快照）。
 SELECT a.id,
        a.sub,
+       a.role,
        a.status,
        p.username,
        p.display_name,
@@ -239,8 +240,9 @@ SET verified_at = now()
 WHERE account_id = @account_id
   AND lower(email) = lower(@email::text);
 
--- name: ActivatePendingAccount :exec
+-- name: ActivatePendingAccount :execrows
 -- 只从 pending 转 active：已验证过的账号重复调用不该把它从 suspended 拉回 active。
+-- 返回受影响行数：自动登录只认本次真正完成 pending→active 的激活，避免给非 pending 账号建会话。
 UPDATE accounts
 SET status = 'active', updated_at = now()
 WHERE id = @id AND status = 'pending';
