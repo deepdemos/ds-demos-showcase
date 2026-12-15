@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 
@@ -44,20 +43,20 @@ type notificationObject struct {
 	Title string
 }
 
-// notificationRetentionDays 读当前账号的有效保留天数（站点与用户生效值的较小者）。
+// notificationRetentionDays 读当前账号的有效保留天数：
+// 无用户偏好行时取站点生效值；有用户偏好行时取站点与用户的较小者。
 // 默认值只在 setting_keys 注册表里；查询或取值异常时跳过清理，不拿硬编码天数误删通知。
 func (h *Handler) notificationRetentionDays(ctx context.Context, accountID int64) (int32, bool) {
-	raw, err := h.queries.GetNotificationRetentionDays(ctx, accountID)
+	days, err := h.queries.GetNotificationRetentionDays(ctx, accountID)
 	if err != nil {
 		slog.Warn("读取通知保留天数失败", "account", accountID, "err", err)
 		return 0, false
 	}
-	days, err := strconv.ParseInt(raw, 10, 32)
-	if err != nil || days <= 0 {
-		slog.Warn("通知保留天数无效", "account", accountID, "raw", raw)
+	if days <= 0 {
+		slog.Warn("通知保留天数无效", "account", accountID, "days", days)
 		return 0, false
 	}
-	return int32(days), true
+	return days, true
 }
 
 // cleanupNotifications 读时清理过期通知：列表与未读计数都先删再查，

@@ -34,7 +34,9 @@ WITH requested AS (
         ELSE jsonb_typeof(r.value) = k.value_type
     END
     AND CASE WHEN r.key = 'notify.retention_days' AND jsonb_typeof(r.value) = 'number'
-        THEN (r.value #>> '{}')::numeric <= (
+        THEN (r.value #>> '{}')::numeric BETWEEN 1 AND 2147483647
+         AND (r.value #>> '{}')::numeric = trunc((r.value #>> '{}')::numeric)
+         AND (r.value #>> '{}')::numeric <= (
             SELECT (COALESCE(s.value, sk.default_value) #>> '{}')::numeric
             FROM setting_keys sk
             LEFT JOIN site_settings s ON s.key = sk.key

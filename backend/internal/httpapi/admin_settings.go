@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"reflect"
 	"slices"
@@ -117,6 +118,10 @@ func (h *Handler) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := demo.ValidateUploadSettingValue(key, raw); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, err.Error())
+			return
+		}
+		if key == "notify.retention_days" && !isPositiveInteger(newVal) {
+			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, "notify.retention_days 必须是正整数")
 			return
 		}
 
@@ -261,4 +266,14 @@ func validateSettingValue(valueType string, raw json.RawMessage) (any, bool) {
 	default:
 		return nil, false
 	}
+}
+
+// isPositiveInteger 用于有「正整数」语义的键（notify.retention_days）：
+// JSON 数字 2.0 数值上是整数，允许；0、负数、小数与超出 int32 的值拒绝。
+func isPositiveInteger(value any) bool {
+	n, ok := value.(float64)
+	if !ok {
+		return false
+	}
+	return n >= 1 && n <= math.MaxInt32 && n == math.Trunc(n)
 }

@@ -103,35 +103,62 @@ func (q *Queries) GetNotificationReadAt(ctx context.Context, arg GetNotification
 }
 
 const getNotificationRetentionDays = `-- name: GetNotificationRetentionDays :one
-SELECT LEAST(
-    (COALESCE(s.value, sk.default_value) #>> '{}')::numeric,
-    (COALESCE(p.value, uk.default_value) #>> '{}')::numeric
-)::text AS raw
-FROM setting_keys sk
-JOIN setting_keys uk
-  ON uk.key = sk.key
- AND uk.scope = 'user'
- AND uk.value_type = 'number'
-LEFT JOIN site_settings s
-  ON s.key = sk.key
- AND s.scope = 'site'
-LEFT JOIN user_preferences p
-  ON p.key = uk.key
- AND p.account_id = $1
- AND p.scope = 'user'
-WHERE sk.key = 'notify.retention_days'
-  AND sk.scope = 'site'
-  AND sk.value_type = 'number'
+WITH settings AS (
+    SELECT
+        sk.default_value AS site_default,
+        s.value AS site_value,
+        p.value AS user_value
+    FROM setting_keys sk
+    JOIN setting_keys uk
+      ON uk.key = sk.key
+     AND uk.scope = 'user'
+     AND uk.value_type = 'number'
+    LEFT JOIN site_settings s
+      ON s.key = sk.key
+     AND s.scope = 'site'
+    LEFT JOIN user_preferences p
+      ON p.key = uk.key
+     AND p.account_id = $1
+     AND p.scope = 'user'
+    WHERE sk.key = 'notify.retention_days'
+      AND sk.scope = 'site'
+      AND sk.value_type = 'number'
+), effective AS (
+    SELECT
+        CASE
+            WHEN site_value IS NOT NULL
+             AND (site_value #>> '{}')::numeric BETWEEN 1 AND 2147483647
+             AND (site_value #>> '{}')::numeric = trunc((site_value #>> '{}')::numeric)
+                THEN (site_value #>> '{}')::numeric
+            ELSE (site_default #>> '{}')::numeric
+        END AS site_days,
+        CASE
+            WHEN user_value IS NOT NULL
+             AND (user_value #>> '{}')::numeric BETWEEN 1 AND 2147483647
+             AND (user_value #>> '{}')::numeric = trunc((user_value #>> '{}')::numeric)
+                THEN (user_value #>> '{}')::numeric
+        END AS user_days
+    FROM settings
+)
+SELECT CASE
+    WHEN user_days IS NOT NULL THEN LEAST(site_days, user_days)
+    ELSE site_days
+END::integer AS days
+FROM effective
 `
 
-// 按账号计算有效保留天数 = LEAST(站点生效值, 用户生效值)（#796 / NTF-008）。
-// 两级都走「值行 COALESCE 注册表默认值」，默认值只在 setting_keys（缺省 90 天）；
-// 管理员调小站点值不回溯已有用户偏好，读时取较小值，用户偏好不得延长站点上限。
-func (q *Queries) GetNotificationRetentionDays(ctx context.Context, accountID int64) (string, error) {
+// 按账号计算有效保留天数（#796 / NTF-008）：
+//
+//	· 站点生效值 = 站点值行；没有值行或缺行时用注册表默认值（缺省 90 天）。
+//	  历史非法值（0 / 负数 / 小数 / 超出 int32）按缺省回退，绝不让清理被跳过。
+//	· 没有用户偏好行时沿用站点生效值（用户注册表默认 90 不截断站点调高）。
+//	· 有用户偏好行时取 LEAST(站点生效值, 用户值)；历史非法用户值忽略，
+//	  用户偏好不能延长站点上限（管理员调小站点值不回溯已有偏好）。
+func (q *Queries) GetNotificationRetentionDays(ctx context.Context, accountID int64) (int32, error) {
 	row := q.db.QueryRow(ctx, getNotificationRetentionDays, accountID)
-	var raw string
-	err := row.Scan(&raw)
-	return raw, err
+	var days int32
+	err := row.Scan(&days)
+	return days, err
 }
 
 const insertNotification = `-- name: InsertNotification :exec
