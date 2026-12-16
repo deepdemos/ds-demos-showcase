@@ -32,8 +32,9 @@ import (
 // 码去重置密码，或者反过来。
 var ErrVerifyCodeInvalid = errors.New("identity: 验证码不对或已过期")
 
-// ErrSessionConflict 是「验证请求想给新账号建会话，但当前浏览器已登录另一个账号」。
-// 返回它之前不消费验证码、不修改账号状态，用户退出原账号后可以拿同一个码重试。
+// ErrSessionConflict 是「验证请求带 autoLogin，但当前浏览器已有其他账号的有效会话」。
+// 返回它之前不消费验证码、不修改账号状态，用户退出原账号后可以拿同一个码重试；
+// 该判定先于目标账号状态分流，其他邮箱无论是否存在/已验证都得到同一个 409。
 var ErrSessionConflict = errors.New("identity: 当前已登录其他账号，请先退出后再验证")
 
 // RequestEmailVerification 为某个账号准备一封「验证你的邮箱」的验证码。
@@ -103,7 +104,9 @@ func (s *Service) VerifyEmail(ctx context.Context, email, code string) error {
 // # 已有其他账号会话
 //
 // 请求携带的会话 cookie 若属于另一个仍然有效的账号，返回 ErrSessionConflict，
-// 且发生在消费验证码与开事务之前——不消费码、不激活账号、不覆盖已有会话。
+// 且发生在按目标账号状态分流、消费验证码与开事务之前——其他邮箱（含不存在、已注销、
+// 已验证）统一 409，不泄露目标邮箱是否注册过，也不消费码、不激活账号、不覆盖已有会话。
+// 只有目标邮箱就属于当前会话账号自身时继续正常验证流程。
 //
 // # 一个事务
 //
@@ -128,6 +131,20 @@ func (s *Service) verifyEmail(ctx context.Context, email, code string, autoLogin
 	if err != nil {
 		return Account{}, "", err
 	}
+
+	// 会话冲突必须在按目标账号状态分流之前判定：否则有效会话持有者可以用 204 / 409 / 401
+	// 区分已验证 / 已注册待验证 / 不存在或已注销，变成一个免费的邮箱状态探测器。
+	// 其他账号（含不存在、已注销、已验证）统一回 409；目标就是当前会话账号自身时继续验证。
+	if autoLogin && currentSessionID != "" {
+		ownerSub, valid, err := s.sessionOwnerSub(ctx, currentSessionID)
+		if err != nil {
+			return Account{}, "", err
+		}
+		if valid && (!found || row.Sub != ownerSub) {
+			return Account{}, "", ErrSessionConflict
+		}
+	}
+
 	if !found || row.Status == "deleted" {
 		// 账号不存在与验证码错给同一个答案：区分了就能拿验证页探「这个邮箱注册过没有」。
 		return Account{}, "", ErrVerifyCodeInvalid
@@ -135,16 +152,6 @@ func (s *Service) verifyEmail(ctx context.Context, email, code string, autoLogin
 	if row.VerifiedAt.Valid {
 		// 幂等：已验证账号不消费码、不新建会话（重复提交/重放不会变成登录凭据）。
 		return Account{}, "", nil
-	}
-
-	if autoLogin && currentSessionID != "" {
-		ownerSub, valid, err := s.sessionOwnerSub(ctx, currentSessionID)
-		if err != nil {
-			return Account{}, "", err
-		}
-		if valid && ownerSub != row.Sub {
-			return Account{}, "", ErrSessionConflict
-		}
 	}
 
 	if err := s.verification.Consume(ctx, verification.PurposeVerifyEmail, email, code); err != nil {

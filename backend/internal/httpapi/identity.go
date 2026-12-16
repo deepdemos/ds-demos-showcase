@@ -264,7 +264,7 @@ func (h *Handler) sendVerifyEmail(d mailerDelivery) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), loginCodeTimeout)
 	defer cancel()
 	subject := "验证你的邮箱"
-	body := fmt.Sprintf("你的验证码是 %s，%d 分钟内有效。\n\n验证完成后会自动登录，不用再输入密码。如果这不是你本人操作，忽略这封邮件即可。\n",
+	body := fmt.Sprintf("你的验证码是 %s，%d 分钟内有效。\n\n验证完成后即可继续使用该账号；如果当前浏览器已登录其他账号，请先退出后再验证。如果这不是你本人操作，忽略这封邮件即可。\n",
 		d.Code, int(verification.CodeTTL.Minutes()))
 	if err := h.mailer.Send(ctx, d.To, subject, body); err != nil {
 		slog.Warn("发送验证邮件失败", "err", err)

@@ -248,7 +248,8 @@ WHERE lower(e.email) = lower($1)`, verifiedEmail).Scan(&verifiedSub); err != nil
 	}
 }
 
-// 已有其他账号的有效会话时自动登录返回 409：不消费码、不激活账号、不覆盖原会话。
+// 已有其他账号的有效会话时自动登录返回 409：不消费码、不激活账号、不覆盖原会话，
+// 且冲突判定先于目标账号状态分流——不存在/已注销/已验证邮箱都得到同一 409，不能拿状态码枚举邮箱。
 func TestIntegrationVerifyEmailAutoLoginConflictWithExistingSession(t *testing.T) {
 	pool := integrationPool(t)
 	resetVerifyEmailTables(t, pool)
@@ -263,23 +264,51 @@ func TestIntegrationVerifyEmailAutoLoginConflictWithExistingSession(t *testing.T
 	}
 	cookieA := requireSessionCookie(t, recA)
 
+	assertConflict := func(t *testing.T, email, code string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := postVerifyForTest(t, h,
+			`{"email":"`+email+`","code":"`+code+`","autoLogin":true}`, cookieA)
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("其他账号会话下验证 %s 应 409，实际 %d（body=%s）", email, rec.Code, rec.Body.String())
+		}
+		if cookies := rec.Result().Cookies(); len(cookies) != 0 {
+			t.Fatalf("冲突响应不该下发 cookie，实际 %+v", cookies)
+		}
+		var errBody api.Error
+		if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+			t.Fatalf("409 响应不是合法 Error: %v", err)
+		}
+		if errBody.Code != api.Conflict {
+			t.Fatalf("409 错误码 = %q，想要 conflict", errBody.Code)
+		}
+		return rec
+	}
+
+	// 目标 B 是已注册待验证账号。
 	const emailB = "it-conflict-b@example.com"
 	codeB := registerPendingForTest(t, h, box, emailB, "it-conflict-b")
-	conflict := postVerifyForTest(t, h,
-		`{"email":"`+emailB+`","code":"`+codeB+`","autoLogin":true}`, cookieA)
-	if conflict.Code != http.StatusConflict {
-		t.Fatalf("已有其他账号会话应 409，实际 %d（body=%s）", conflict.Code, conflict.Body.String())
+	assertConflict(t, emailB, codeB)
+
+	// 目标 C 是已经验证过的另一个账号：有会话时也必须 409，不能先走幂等 204 泄露“已验证”。
+	const emailC = "it-conflict-c@example.com"
+	codeC := registerPendingForTest(t, h, box, emailC, "it-conflict-c")
+	if rec := postVerifyForTest(t, h, `{"email":"`+emailC+`","code":"`+codeC+`"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("旧流程验证 C 应 204，实际 %d", rec.Code)
 	}
-	if cookies := conflict.Result().Cookies(); len(cookies) != 0 {
-		t.Fatalf("冲突响应不该下发 cookie，实际 %+v", cookies)
+	assertConflict(t, emailC, "000000")
+
+	// 目标 D 已注销：有会话时也必须 409，不能落入“账号不存在/已注销”的 401。
+	const emailD = "it-conflict-d@example.com"
+	registerPendingForTest(t, h, box, emailD, "it-conflict-d")
+	if _, err := pool.Exec(context.Background(), `
+UPDATE accounts SET status = 'deleted', closed_at = now()
+WHERE id IN (SELECT account_id FROM account_emails WHERE lower(email) = lower($1))`, emailD); err != nil {
+		t.Fatalf("置已注销失败: %v", err)
 	}
-	var errBody api.Error
-	if err := json.Unmarshal(conflict.Body.Bytes(), &errBody); err != nil {
-		t.Fatalf("409 响应不是合法 Error: %v", err)
-	}
-	if errBody.Code != api.Conflict {
-		t.Fatalf("409 错误码 = %q，想要 conflict", errBody.Code)
-	}
+	assertConflict(t, emailD, "000000")
+
+	// 目标邮箱根本不存在：有会话时同样 409，而不是 401。
+	assertConflict(t, "it-conflict-missing@example.com", "000000")
 
 	// B 仍为 pending、邮箱未验证，且验证码未被消费（退出 A 后同一码仍可用）。
 	var status string
@@ -295,12 +324,15 @@ WHERE lower(e.email) = lower($1)`, emailB).Scan(&status, &verified); err != nil 
 	}
 	var activeCodes int
 	if err := pool.QueryRow(context.Background(), `
-SELECT count(*) FROM verification_codes
-WHERE purpose = 'verify_email' AND consumed_at IS NULL`).Scan(&activeCodes); err != nil {
+SELECT count(*) FROM verification_codes v
+JOIN accounts a ON a.id = v.account_id
+JOIN account_emails e ON e.account_id = a.id
+WHERE v.purpose = 'verify_email' AND v.consumed_at IS NULL
+  AND lower(e.email) = lower($1)`, emailB).Scan(&activeCodes); err != nil {
 		t.Fatalf("查验证码失败: %v", err)
 	}
 	if activeCodes != 1 {
-		t.Fatalf("冲突不应消费验证码，未消费条数=%d 想要 1", activeCodes)
+		t.Fatalf("冲突不应消费账号 B 的验证码，未消费条数=%d 想要 1", activeCodes)
 	}
 
 	// 原账号 A 的会话不受影响。

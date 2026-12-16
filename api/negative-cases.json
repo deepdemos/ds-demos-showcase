@@ -303,7 +303,7 @@
         }
       },
       {
-        "case": "已有其他账号会话时拒绝自动登录，且不消费验证码、不激活账号",
+        "case": "已有其他账号有效会话时不论目标邮箱状态统一 409，不消费验证码、不激活账号",
         "test": {
           "file": "backend/internal/httpapi/verifyemail_autologin_integration_test.go",
           "name": "TestIntegrationVerifyEmailAutoLoginConflictWithExistingSession"
