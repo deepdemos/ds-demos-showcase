@@ -59,6 +59,7 @@ type UpdateInput struct {
 	// PackagePath 为空表示只改文字。
 	PackagePath string
 	PackageName string
+	EntryPath   string
 	PackageSize int64
 	// ModelSlugs 是这一版声明的模型（slug）。
 	//
@@ -92,6 +93,7 @@ type UpdateInput struct {
 
 // UpdateResult 是编辑成功后的回执。
 type UpdateResult struct {
+	DownloadOnly    bool
 	Slug            string
 	RevisionNo      int
 	ModerationState string
@@ -147,6 +149,9 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 	}
 
 	hasPackage := in.PackagePath != ""
+	if !hasPackage && in.EntryPath != "" {
+		return out, fmt.Errorf("%w: 选择入口必须同时上传新包", ErrInvalidInput)
+	}
 	if !hasPackage && in.DemoType != "" && in.DemoType != cur.DemoType {
 		return out, fmt.Errorf("%w: 换作品类型必须同时上传新的作品包", ErrInvalidInput)
 	}
@@ -170,7 +175,10 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 
 	// 外链地址：请求里给了就用新的，没给就沿用上一版。
 	externalURL := strings.TrimSpace(in.ExternalURL)
-	if externalURL == "" {
+	if externalURL != "" && (hasPackage || cur.DemoType != "link") {
+		return out, fmt.Errorf("%w: 只有外链作品可设置外部地址，不能同时上传文件", ErrInvalidInput)
+	}
+	if !hasPackage && externalURL == "" {
 		externalURL = strings.TrimSpace(cur.ExternalUrl)
 	}
 	if externalURL != "" {
@@ -181,10 +189,14 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 
 	var files []blobFile
 	if hasPackage {
+		if in.DemoType != "" {
+			meta.DemoType = in.DemoType
+		}
 		st, cleanup, err := s.stage(ctx, SubmitInput{
+			EntryPath:   in.EntryPath,
 			Title:       in.Title,
 			Description: in.Description,
-			DemoType:    in.DemoType,
+			DemoType:    meta.DemoType,
 			PackagePath: in.PackagePath,
 			PackageName: in.PackageName,
 			PackageSize: in.PackageSize,
@@ -193,6 +205,9 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 			return out, err
 		}
 		defer cleanup()
+		if err := s.checkFormat(ctx, meta.DemoType, st.format); err != nil {
+			return out, err
+		}
 
 		entries, err := manifestEntries(st)
 		if err != nil {
@@ -203,10 +218,6 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 			return out, err
 		}
 
-		meta.DemoType = in.DemoType
-		if meta.DemoType == "" {
-			meta.DemoType = "web"
-		}
 		meta.EntryPath = text(st.entryPath)
 		meta.SingleFile = text(st.singleFile)
 		meta.ManifestHash = text(st.manifest)
@@ -320,6 +331,7 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 	}
 
 	return UpdateResult{
+		DownloadOnly:     IsDownloadOnly(meta.DemoType, meta.EntryPath.String),
 		Slug:             cur.Slug,
 		RevisionNo:       revNo,
 		ModerationState:  "pending",

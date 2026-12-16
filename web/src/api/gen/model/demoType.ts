@@ -37,7 +37,7 @@
  * 一个作品类型，以及它允许的上传形态。
  *
  * `formats` 里每一项都是「容器:入口」形式：`single:html` 是单文件 HTML，
- * `zip:godot` 是 Godot 导出的 zip 包，`url` 表示不需要上传文件。
+ * `zip:godot` 是 Godot 导出的 zip 包，`zip:download` 是仅下载包，`url` 表示不需要上传文件。
  */
 export interface DemoType {
   /** 稳定标识，投稿时回传给服务端 */

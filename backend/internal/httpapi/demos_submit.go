@@ -63,6 +63,10 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		_ = r.MultipartForm.RemoveAll()
 	}()
 
+	entryPath, ok := zipEntryField(w, r)
+	if !ok {
+		return
+	}
 	title := strings.TrimSpace(r.FormValue("title"))
 	description := strings.TrimSpace(r.FormValue("description"))
 	demoType := strings.TrimSpace(r.FormValue("demoType"))
@@ -142,6 +146,7 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 	}
 
 	res, err := h.demos.Submit(ctx, demo.SubmitInput{
+		EntryPath:           entryPath,
 		AuthorID:            account.UserID,
 		Title:               title,
 		Description:         description,
@@ -169,12 +174,22 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		status = http.StatusOK
 	}
 	writeJSON(w, status, api.SubmissionResult{
+		DownloadOnly:     &res.DownloadOnly,
 		Slug:             res.Slug,
 		RevisionNo:       res.RevisionNo,
 		ModerationState:  api.SubmissionResultModerationState(res.ModerationState),
 		LifecycleState:   api.LifecycleState(res.LifecycleState),
 		ModelProposalIds: proposalIDsPtr(res.ModelProposalIDs),
 	})
+}
+
+// entryPath 只能选一个。FormValue 会静默采用同名字段的第一个值。
+func zipEntryField(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if len(r.MultipartForm.Value["entryPath"]) > 1 {
+		writeError(w, http.StatusBadRequest, api.InvalidParam, "只能指定一个 ZIP 入口")
+		return "", false
+	}
+	return r.PostFormValue("entryPath"), true
 }
 
 func proposalIDsPtr(ids []int64) *[]int {

@@ -49,6 +49,13 @@ export type UpdateDemoBody = {
   /** 新的作品文件；不传表示只改文字 */
   package?: Blob | File;
   /**
+     * 本次 ZIP 中作者选定的 index.html 或 index.htm 相对路径（用 / 分隔）。
+     * 只有唯一候选且位于根目录时自动选择。子目录或多候选需明确指定才能预览。
+     * 仅下载包不提供任何成员的预览，下载仍按对外版本和渠道权限返回原件。
+     * @maxLength 500
+     */
+  entryPath?: string;
+  /**
      * 外链作品的新地址。**不传表示沿用上一版**——multipart 里
      * 「没传」与「传空」在浏览器侧无法区分，沿用是唯一安全的方向。
      * @maxLength 2000

@@ -2,6 +2,7 @@ package demo
 
 import (
 	"archive/zip"
+	"compress/flate"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -149,6 +150,7 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (SubmitResult, err
 		// 本次不新建、也不上传。
 		return *replay, nil
 	}
+	out.DownloadOnly = IsDownloadOnly(in.DemoType, st.entryPath)
 	out.Slug = slug
 	out.RevisionNo = 1
 	out.ModerationState = "pending"
@@ -219,6 +221,12 @@ func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup
 		return st, func() {}, fmt.Errorf("demo: 创建暂存目录失败: %w", err)
 	}
 	cleanup = func() { _ = os.RemoveAll(dir) }
+	// 暂存失败时调用方拿不到可用的包，清理由创建目录的一侧负责。
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
 	st.dir = dir
 
 	zr, zipErr := zip.OpenReader(in.PackagePath)
@@ -234,8 +242,12 @@ func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup
 		if err := s.collect(contentDir, &st); err != nil {
 			return st, cleanup, err
 		}
-		if st.entryPath == "" {
-			return st, cleanup, fmt.Errorf("%w: 压缩包根目录必须有 index.html", ErrBadPackage)
+		st.format, st.entryPath, err = classifyZip(st.files, in.EntryPath)
+		if err != nil {
+			return st, cleanup, err
+		}
+		if st.entryPath == "" && (in.DemoType != "zip" || st.format != formatZipDownload) {
+			return st, cleanup, fmt.Errorf("%w: 网页和 Godot 压缩包须有唯一的根入口或由作者指定入口路径", ErrBadPackage)
 		}
 		// manifest 按「内容清单」算，不按 zip 字节算：同样的内容换个打包工具
 		// 或换台机器的 mtime，zip 哈希就变了，而设计要求它与打包方式无关。
@@ -250,7 +262,6 @@ func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup
 		}
 		st.sourcePath = srcCopy
 		st.singleFile = ""
-		st.format = ZipFormatOf(st.files)
 		return st, cleanup, nil
 	}
 
@@ -262,6 +273,12 @@ func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup
 	// 形态（接不接受、single_file 记什么、入口叫什么）全部由 shapes.go 决定：
 	// 这里再推导一遍就是「同一个事实两个出处」，预览那次 404 就是这么来的。
 	ext := strings.ToLower(filepath.Ext(in.PackageName))
+	if ext == ".zip" {
+		return st, cleanup, fmt.Errorf("%w: 无法读取 ZIP 文件", ErrBadPackage)
+	}
+	if in.EntryPath != "" {
+		return st, cleanup, fmt.Errorf("%w: 只有上传 ZIP 时才能选择入口", ErrInvalidInput)
+	}
 	kind, ok := singleFileKind(ext)
 	if !ok {
 		return st, cleanup, fmt.Errorf("%w: 只接受 zip 包或单个 .html / .svg 文件", ErrUnsupportedPackage)
@@ -302,9 +319,6 @@ func (s *Service) collect(root string, st *staged) error {
 		}
 		rel = filepath.ToSlash(rel)
 		st.files = append(st.files, rel)
-		if isRootIndex(rel) {
-			st.entryPath = rel
-		}
 		return nil
 	})
 }
@@ -475,6 +489,7 @@ func replayOf(row store.FindDemoByIdempotencyKeyRow) SubmitResult {
 		RevisionNo:      int(row.RevNo),
 		ModerationState: row.ModerationState,
 		LifecycleState:  row.LifecycleState,
+		DownloadOnly:    IsDownloadOnly(row.DemoType, row.EntryPath),
 		Replayed:        true,
 	}
 }
@@ -581,6 +596,7 @@ func (s *Service) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 
 // mapExtractError 把存储层的解压错误翻成领域错误，避免把实现细节漏给用户。
 func mapExtractError(err error, lim storage.Limits) error {
+	var corrupt flate.CorruptInputError
 	switch {
 	case errors.Is(err, storage.ErrTooManyMembers):
 		// 不把 storage 的哨兵文本和具体计数（10001 > 10000）透给作者；
@@ -588,6 +604,9 @@ func mapExtractError(err error, lim storage.Limits) error {
 		return fmt.Errorf("%w: 压缩包成员数超过上限（最多 %d 个，目录项也计入）", ErrBadPackage, lim.MaxMembers)
 	case errors.Is(err, storage.ErrTooLarge), errors.Is(err, storage.ErrSuspiciousRatio):
 		return fmt.Errorf("%w: %v", ErrBadPackage, err)
+	case errors.Is(err, zip.ErrChecksum), errors.Is(err, zip.ErrFormat), errors.Is(err, zip.ErrAlgorithm),
+		errors.Is(err, io.ErrUnexpectedEOF), errors.As(err, &corrupt):
+		return fmt.Errorf("%w: 无法读取 ZIP 成员", ErrBadPackage)
 	case errors.Is(err, storage.ErrUnsafePath), errors.Is(err, storage.ErrEmptyArchive):
 		return fmt.Errorf("%w: %v", ErrBadPackage, err)
 	default:

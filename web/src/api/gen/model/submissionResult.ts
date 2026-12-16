@@ -45,6 +45,8 @@ export interface SubmissionResult {
   revisionNo: number;
   moderationState: SubmissionResultModerationState;
   lifecycleState: LifecycleState;
+  /** 本次回执指向的版本是仅下载 ZIP 时为真。 */
+  downloadOnly?: boolean;
   /**
      * 本次随投稿 / 编辑新建的模型收录提案编号；未新建提案时省略。
      * @items.minimum 1

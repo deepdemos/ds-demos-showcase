@@ -1,7 +1,10 @@
 package demo
 
 import (
+	"fmt"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -9,7 +12,7 @@ import (
 // # 投稿形态：一个事实，一个出处
 //
 // 一次投稿会落成什么形状（单文件还是 zip、入口文件叫什么），**只由这里的
-// `singleFileKinds` 与 `stagedName` 决定**。别的任何地方都不许再推导一遍。
+// `singleFileKinds`、`stagedName` 与 `classifyZip` 决定**。别的任何地方都不许再推导一遍。
 //
 // 这条规矩是拿事故换来的：预览曾经在没有文件名时把入口写死成 index.html，
 // 而单文件 SVG 的入口叫 index.svg —— 于是「投稿成功、预览页 404」。
@@ -41,8 +44,7 @@ var singleFileKinds = map[string]string{
 	".webp": "webp",
 }
 
-// zipEntry 是 zip 包的入口文件名：`submit` 只认根目录下的它（或 `stagedName`
-// 归一后的同一名字）。压缩包不像单文件那样能「原件就是入口」，没有它就无从打开。
+// zipEntry 是网页包的标准入口名，短扩展名同样有效。
 const zipEntry = "index.html"
 
 // SubmitShape 描述一种**能被投稿的输入形态**，以及它落库之后的样子。
@@ -106,10 +108,7 @@ func stagedName(fileName string) string {
 	return "index" + ext
 }
 
-// isRootIndex 判断 zip 里的某个相对路径是不是根目录的入口文件。
-//
-// 只有根目录的算入口：`dist/index.html` 是内容而不是入口——那样打开预览会直接
-// 看到一份没有静态资源的页面。要发布构建产物，请把 `dist` 里的东西作为根目录重新打包。
+// isRootIndex 只匹配文件名本身，子目录路径须由作者明确选择。
 func isRootIndex(rel string) bool {
 	switch rel {
 	case zipEntry, "index.htm":
@@ -126,32 +125,59 @@ const (
 	// FormatURL 表示没有上传文件，作者给一个外部地址。
 	FormatURL = "url"
 
-	formatSingle = "single:"
-	formatZip    = "zip:"
+	formatSingle      = "single:"
+	formatZip         = "zip:"
+	formatZipDownload = formatZip + "download"
 )
 
 // FormatOfSingleFile 把 `demo_revisions.single_file` 的取值转成格式串。
 func FormatOfSingleFile(kind string) string { return formatSingle + kind }
 
-// ZipFormatOf 判断这个 zip 是哪一种包。
-//
-// Godot 导出的 Web 包一定带 `.pck`（4.x 另有 `.wasm`，3.x 是 `.asm.js`）。
-// 只看扩展名、不看内容：判错形态的代价是作者拿到一句可读的提示，
-// 而猜内容的代价是「上传成功、打开白屏」。
-func ZipFormatOf(files []string) string {
-	hasScript, hasPack := false, false
-	for _, f := range files {
-		switch strings.ToLower(filepath.Ext(f)) {
-		case ".wasm", ".asm.js":
-			hasScript = true
-		case ".pck":
-			hasPack = true
+// IsDownloadOnly 按版本的类型与已确认入口判断，外链与缺失入口的旧网页另行处理。
+func IsDownloadOnly(demoType, entry string) bool {
+	return demoType == "zip" && entry == ""
+}
+
+// classifyZip 只从解压校验通过的普通文件中选入口，不能靠遍历顺序决定运行哪个页面。
+func classifyZip(files []string, choice string) (format, entry string, err error) {
+	var candidates []string
+	var engine, pack bool
+	for _, name := range files {
+		if isRootIndex(path.Base(name)) {
+			candidates = append(candidates, name)
+		}
+		lower := strings.ToLower(name)
+		switch {
+		case strings.HasSuffix(lower, ".wasm"), strings.HasSuffix(lower, ".asm.js"):
+			engine = true
+		case strings.HasSuffix(lower, ".pck"):
+			pack = true
 		}
 	}
-	if hasScript && hasPack {
-		return formatZip + "godot"
+	switch {
+	case choice != "":
+		if len([]rune(choice)) > 500 || !slices.Contains(candidates, choice) {
+			return "", "", fmt.Errorf("%w: 请选择包内实际存在的 index.html 或 index.htm 路径", ErrBadPackage)
+		}
+		entry = choice
+	case len(candidates) == 1 && isRootIndex(candidates[0]):
+		entry = candidates[0]
 	}
-	return formatZip + "html"
+	switch {
+	case engine && pack:
+		format = formatZip + "godot"
+	case entry != "":
+		format = formatZip + "html"
+	default:
+		format = formatZipDownload
+	}
+	return format, entry, nil
+}
+
+// ZipFormatOf 返回作者尚未指定入口时的包形态。
+func ZipFormatOf(files []string) string {
+	format, _, _ := classifyZip(files, "")
+	return format
 }
 
 // KnownFormats 列出代码认识的格式串。
@@ -159,7 +185,12 @@ func ZipFormatOf(files []string) string {
 // `demo_type_formats` 里出现别的值说明代码与数据漂了：集成测试会拿这份清单
 // 与库里的行做差集，漂了就红。
 func KnownFormats() []string {
-	out := []string{FormatURL, ZipFormatOf([]string{"a.wasm", "a.pck"}), ZipFormatOf([]string{"index.html"})}
+	out := []string{
+		FormatURL,
+		ZipFormatOf([]string{zipEntry, "a.wasm", "a.pck"}),
+		ZipFormatOf([]string{zipEntry}),
+		formatZipDownload,
+	}
 	kinds := make([]string, 0, len(singleFileKinds))
 	seen := map[string]bool{}
 	for _, kind := range singleFileKinds {

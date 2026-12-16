@@ -30,17 +30,18 @@ var ErrRevisionNotFound = errors.New("demo: 版本不存在")
 // Revision 是版本列表里的一行。对外只暴露「作者需要知道的」，
 // 不把 manifest_hash / entry_path 这类内部寻址细节透出去。
 type Revision struct {
-	RevNo       int
-	Title       string
-	DemoType    string
-	Source      string
-	FileCount   int64
-	TotalBytes  int64
-	CreatedAt   time.Time
-	Deleted     bool
-	Erased      bool
-	IsCurrent   bool
-	IsPublished bool
+	DownloadOnly bool
+	RevNo        int
+	Title        string
+	DemoType     string
+	Source       string
+	FileCount    int64
+	TotalBytes   int64
+	CreatedAt    time.Time
+	Deleted      bool
+	Erased       bool
+	IsCurrent    bool
+	IsPublished  bool
 }
 
 // ListRevisions 列出某个作品的全部版本（新的在前）。
@@ -58,17 +59,18 @@ func (s *Service) ListRevisions(ctx context.Context, slug string) ([]Revision, e
 	out := make([]Revision, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, Revision{
-			RevNo:       int(r.RevNo),
-			Title:       r.Title,
-			DemoType:    r.DemoType,
-			Source:      r.Source,
-			FileCount:   r.FileCount,
-			TotalBytes:  r.TotalBytes,
-			CreatedAt:   r.CreatedAt.Time,
-			Deleted:     r.Deleted,
-			Erased:      r.Erased,
-			IsCurrent:   r.IsCurrent,
-			IsPublished: r.IsPublished,
+			DownloadOnly: !r.Erased && IsDownloadOnly(r.DemoType, r.EntryPath),
+			RevNo:        int(r.RevNo),
+			Title:        r.Title,
+			DemoType:     r.DemoType,
+			Source:       r.Source,
+			FileCount:    r.FileCount,
+			TotalBytes:   r.TotalBytes,
+			CreatedAt:    r.CreatedAt.Time,
+			Deleted:      r.Deleted,
+			Erased:       r.Erased,
+			IsCurrent:    r.IsCurrent,
+			IsPublished:  r.IsPublished,
 		})
 	}
 	return out, nil

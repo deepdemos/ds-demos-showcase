@@ -776,7 +776,8 @@ export const getSubmitDemoUrl = () => {
  * 不是当初回执的快照（那条作品可能已经通过或被驳回）。
  *
  * `package` 支持两种形态：
- * - 一个 zip 包，**包根必须有 `index.html`**
+ * - 非空 ZIP。仅 `zip` 类型可提交没有已确认入口的文件包（`zip:download`），只供下载。
+ *   网页和 Godot 必须有入口，Godot 还须同时含引擎与资源包。
  * - 单个 `.html` / `.svg` 文件
  *
  * 服务端闸门（数值见 `docs/运行手册-可变常量.md` §3）：包体积、解压后体积、
@@ -792,6 +793,9 @@ if(submitDemoBody.description !== undefined) {
 formData.append(`demoType`, submitDemoBody.demoType);
 if(submitDemoBody.package !== undefined) {
  formData.append(`package`, submitDemoBody.package);
+ }
+if(submitDemoBody.entryPath !== undefined) {
+ formData.append(`entryPath`, submitDemoBody.entryPath);
  }
 if(submitDemoBody.externalUrl !== undefined) {
  formData.append(`externalUrl`, submitDemoBody.externalUrl);
@@ -1181,6 +1185,9 @@ if(updateDemoBody.demoType !== undefined) {
  }
 if(updateDemoBody.package !== undefined) {
  formData.append(`package`, updateDemoBody.package);
+ }
+if(updateDemoBody.entryPath !== undefined) {
+ formData.append(`entryPath`, updateDemoBody.entryPath);
  }
 if(updateDemoBody.externalUrl !== undefined) {
  formData.append(`externalUrl`, updateDemoBody.externalUrl);

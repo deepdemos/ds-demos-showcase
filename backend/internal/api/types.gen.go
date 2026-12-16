@@ -1376,6 +1376,9 @@ type DemoDetail struct {
 	// DownloadCount 下载数。一次成功写出的下载 +1；被 404 挡下或传输中断不计。
 	DownloadCount int64 `json:"downloadCount"`
 
+	// DownloadOnly 当前可见版本是仅下载 ZIP 时为真。下载权限仍以 downloadable 为准。
+	DownloadOnly *bool `json:"downloadOnly,omitempty"`
+
 	// Downloadable 这个作品现在能不能下载。
 	//
 	// `false` 的原因是**作品本身不该有下载**：墓碑态、外链作品（`link` 只给外链
@@ -1554,17 +1557,20 @@ type DemoRatingInput struct {
 // `isCurrent` 是作者正在改的那一版（可以是未过审的），`isPublished` 是访客正在看的那一版。
 // 两者在复审期间不同——这正是「改稿不等于下线」的实现方式。
 type DemoRevision struct {
-	CreatedAt   time.Time          `json:"createdAt"`
-	Deleted     bool               `json:"deleted"`
-	DemoType    string             `json:"demoType"`
-	Erased      bool               `json:"erased"`
-	FileCount   int                `json:"fileCount"`
-	IsCurrent   bool               `json:"isCurrent"`
-	IsPublished bool               `json:"isPublished"`
-	RevNo       int                `json:"revNo"`
-	Source      DemoRevisionSource `json:"source"`
-	Title       string             `json:"title"`
-	TotalBytes  int64              `json:"totalBytes"`
+	CreatedAt time.Time `json:"createdAt"`
+	Deleted   bool      `json:"deleted"`
+	DemoType  string    `json:"demoType"`
+
+	// DownloadOnly 本版本是仅下载 ZIP 时为真，恢复时沿用。
+	DownloadOnly *bool              `json:"downloadOnly,omitempty"`
+	Erased       bool               `json:"erased"`
+	FileCount    int                `json:"fileCount"`
+	IsCurrent    bool               `json:"isCurrent"`
+	IsPublished  bool               `json:"isPublished"`
+	RevNo        int                `json:"revNo"`
+	Source       DemoRevisionSource `json:"source"`
+	Title        string             `json:"title"`
+	TotalBytes   int64              `json:"totalBytes"`
 }
 
 // DemoRevisionSource defines model for DemoRevision.Source.
@@ -1688,7 +1694,7 @@ type DemoTimelineEntry struct {
 // DemoType 一个作品类型，以及它允许的上传形态。
 //
 // `formats` 里每一项都是「容器:入口」形式：`single:html` 是单文件 HTML，
-// `zip:godot` 是 Godot 导出的 zip 包，`url` 表示不需要上传文件。
+// `zip:godot` 是 Godot 导出的 zip 包，`zip:download` 是仅下载包，`url` 表示不需要上传文件。
 type DemoType struct {
 	// Code 稳定标识，投稿时回传给服务端
 	Code string `json:"code"`
@@ -2990,6 +2996,9 @@ type SiteVisitStats struct {
 
 // SubmissionResult defines model for SubmissionResult.
 type SubmissionResult struct {
+	// DownloadOnly 本次回执指向的版本是仅下载 ZIP 时为真。
+	DownloadOnly *bool `json:"downloadOnly,omitempty"`
+
 	// LifecycleState 作品生命周期状态。与标准对象 §ST-2 的可见性档位对应：
 	// `draft` / `pending` / `rejected` 对外不可见；`published` 正常可见；
 	// `archived` / `removed` 可见但为墓碑态。
@@ -3268,6 +3277,11 @@ type SubmitDemoMultipartBody struct {
 	DemoType    string  `json:"demoType"`
 	Description *string `json:"description,omitempty"`
 
+	// EntryPath 本次 ZIP 中作者选定的 index.html 或 index.htm 相对路径（用 / 分隔）。
+	// 只有唯一候选且位于根目录时自动选择。子目录或多候选需明确指定才能预览。
+	// 仅下载包不提供任何成员的预览，下载仍按对外版本和渠道权限返回原件。
+	EntryPath *string `json:"entryPath,omitempty"`
+
 	// ExternalUrl 外链作品的地址（只收 `http://` 与 `https://`）。
 	//
 	// 给了它就不要上传 `package`。收录之后预览会 **302** 到这个地址：
@@ -3386,6 +3400,11 @@ type UpdateDemoMultipartBody struct {
 	// DemoType 作品类型。**只有同时上传 `package` 时才能改**。
 	DemoType    *string `json:"demoType,omitempty"`
 	Description *string `json:"description,omitempty"`
+
+	// EntryPath 本次 ZIP 中作者选定的 index.html 或 index.htm 相对路径（用 / 分隔）。
+	// 只有唯一候选且位于根目录时自动选择。子目录或多候选需明确指定才能预览。
+	// 仅下载包不提供任何成员的预览，下载仍按对外版本和渠道权限返回原件。
+	EntryPath *string `json:"entryPath,omitempty"`
 
 	// ExternalUrl 外链作品的新地址。**不传表示沿用上一版**——multipart 里
 	// 「没传」与「传空」在浏览器侧无法区分，沿用是唯一安全的方向。

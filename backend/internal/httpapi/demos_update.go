@@ -67,7 +67,12 @@ func (h *Handler) UpdateDemo(w http.ResponseWriter, r *http.Request, slug string
 		_ = r.MultipartForm.RemoveAll()
 	}()
 
+	entryPath, ok := zipEntryField(w, r)
+	if !ok {
+		return
+	}
 	in := demo.UpdateInput{
+		EntryPath:   entryPath,
 		ExternalURL: strings.TrimSpace(r.FormValue("externalUrl")),
 		AuthorID:    account.UserID,
 		Slug:        slug,
@@ -126,6 +131,7 @@ func (h *Handler) UpdateDemo(w http.ResponseWriter, r *http.Request, slug string
 	}
 
 	writeJSON(w, http.StatusOK, api.SubmissionResult{
+		DownloadOnly:     &res.DownloadOnly,
 		Slug:             res.Slug,
 		RevisionNo:       res.RevisionNo,
 		ModerationState:  api.SubmissionResultModerationState(res.ModerationState),
