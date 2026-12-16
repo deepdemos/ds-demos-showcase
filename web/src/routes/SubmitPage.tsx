@@ -20,7 +20,7 @@ const MAX_PACKAGE_BYTES = 200 * 1024 * 1024;
 /** 目录读不到时的退路：只留最常用的两种，别让投稿页整页不可用。 */
 const FALLBACK_TYPES: DemoType[] = [
   { code: 'web', name: '网页作品', formats: ['single:html', 'single:svg', 'zip:html'] },
-  { code: 'zip', name: '压缩包作品', formats: ['zip:html'] },
+  { code: 'zip', name: '压缩包作品', formats: ['zip:html', 'zip:download'] },
 ];
 
 const FORMAT_INFO: Record<string, { text: string; accept: string[] }> = {
@@ -30,7 +30,8 @@ const FORMAT_INFO: Record<string, { text: string; accept: string[] }> = {
   'single:jpg': { text: 'JPG', accept: ['.jpg', '.jpeg'] },
   'single:webp': { text: 'WebP', accept: ['.webp'] },
   'single:glb': { text: 'GLB 三维模型', accept: ['.glb'] },
-  'zip:html': { text: '含 index.html 的 zip', accept: ['.zip'] },
+  'zip:download': { text: '仅供下载的 zip', accept: ['.zip'] },
+  'zip:html': { text: '含 index.html 或 index.htm 的 zip', accept: ['.zip'] },
   'zip:godot': { text: 'Godot 导出的 zip', accept: ['.zip'] },
   url: { text: '外部链接', accept: [] },
 };
@@ -84,10 +85,15 @@ export function SubmitPage() {
   const [classificationSlugs, setClassificationSlugs] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [externalUrl, setExternalUrl] = useState('');
+  const [entryPath, setEntryPath] = useState('');
   const [fileError, setFileError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ slug: string; proposalCount: number } | null>(null);
+  const [done, setDone] = useState<{
+    slug: string;
+    proposalCount: number;
+    downloadOnly: boolean;
+  } | null>(null);
 
   if (!done && !isLoading && !me) {
     return <Navigate to="/login?return_to=/submit" replace />;
@@ -125,6 +131,7 @@ export function SubmitPage() {
         title,
         description: description === '' ? undefined : description,
         demoType,
+        entryPath: entryPath || undefined,
         ...(modelSlugs.length > 0 ? { modelSlugs: modelSlugs } : {}),
         ...(serializedProposals.length > 0 ? { modelProposals: serializedProposals } : {}),
         // 分类同理：空数组与不传在服务端都是「没打分类」，省略少一个字段。
@@ -133,6 +140,7 @@ export function SubmitPage() {
       });
       if (response.status === 201 || response.status === 200) {
         setDone({
+          downloadOnly: response.data.downloadOnly === true,
           slug: response.data.slug,
           proposalCount: response.data.modelProposalIds?.length ?? 0,
         });
@@ -149,7 +157,12 @@ export function SubmitPage() {
 
   if (done) {
     return (
-      <SubmitReceipt slug={done.slug} signedIn={me !== null} proposalCount={done.proposalCount} />
+      <SubmitReceipt
+        downloadOnly={done.downloadOnly}
+        slug={done.slug}
+        signedIn={me !== null}
+        proposalCount={done.proposalCount}
+      />
     );
   }
 
@@ -195,6 +208,7 @@ export function SubmitPage() {
               onChange={(code) => {
                 setDemoType(code);
                 setFile(null);
+                setEntryPath('');
                 setExternalUrl('');
                 setFileError(undefined);
               }}
@@ -267,12 +281,33 @@ export function SubmitPage() {
               label={`选择作品文件（收 ${formatsText(currentFormats)}）`}
               accept={acceptFor(currentFormats)}
               file={file}
-              onFileChange={setFile}
+              onFileChange={(next) => {
+                setFile(next);
+                setEntryPath('');
+              }}
               maxBytes={MAX_PACKAGE_BYTES}
               onReject={setFileError}
               error={fileError}
               disabled={busy}
             />
+          )}
+          {file?.name.toLowerCase().endsWith('.zip') && (
+            <label className={'flex flex-col gap-1.5 ' + shared.fieldLabel}>
+              ZIP 入口路径
+              <Input
+                fullWidth
+                value={entryPath}
+                onChange={(e) => setEntryPath(e.target.value)}
+                placeholder="例如 dist/index.htm"
+                maxLength={500}
+                disabled={busy}
+              />
+              <span className={shared.fieldHint}>
+                仅在唯一的 index.html 或 index.htm
+                位于根目录时自动选择。子目录或多个入口请填写完整路径。
+                {demoType === 'zip' && '没有选定入口的压缩包仅供下载。'}
+              </span>
+            </label>
           )}
         </div>
 
@@ -305,10 +340,12 @@ export function SubmitPage() {
 export function SubmitReceipt({
   slug,
   signedIn,
+  downloadOnly = false,
   proposalCount = 0,
 }: {
   slug: string;
   signedIn: boolean;
+  downloadOnly?: boolean;
   proposalCount?: number;
 }) {
   return (
@@ -324,14 +361,18 @@ export function SubmitReceipt({
           </p>
         ) : null}
         <p className="m-0 flex flex-wrap items-center justify-center gap-3">
-          <Link
-            to={`/preview/${encodeURIComponent(slug)}/`}
-            target="_blank"
-            rel="noreferrer"
-            className={shared.pillLinkPrimary}
-          >
-            预览这条作品
-          </Link>
+          {downloadOnly ? (
+            <span>本版仅供下载，无在线预览。</span>
+          ) : (
+            <Link
+              to={`/preview/${encodeURIComponent(slug)}/`}
+              target="_blank"
+              rel="noreferrer"
+              className={shared.pillLinkPrimary}
+            >
+              预览这条作品
+            </Link>
+          )}
           {signedIn ? (
             <Link to="/me/demos" className={shared.pillLink}>
               我的作品

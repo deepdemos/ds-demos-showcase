@@ -585,3 +585,21 @@ test('「宽屏展开」真的把运行台推出版心，再点一次收回', as
   expect(await screen.findByRole('button', { name: '宽屏展开' })).toBeInTheDocument();
   expect(section()?.className).not.toContain('stageWide');
 });
+
+test.each([true, false])('仅下载包不创建预览框，下载入口遵循权限 %s', async (downloadable) => {
+  vi.mocked(getDemo).mockResolvedValue({
+    status: 200,
+    data: detail({
+      demoType: 'zip',
+      lifecycleState: 'published',
+      downloadOnly: true,
+      downloadable,
+    }),
+  } as never);
+  renderPage();
+  expect(await screen.findByText(/本版仅供下载/)).toBeInTheDocument();
+  expect(screen.queryByTitle('作品预览')).toBeNull();
+  const download = screen.queryByRole('link', { name: '下载作品' });
+  if (downloadable) expect(download).toHaveAttribute('href', '/download/demo-a');
+  else expect(download).toBeNull();
+});
