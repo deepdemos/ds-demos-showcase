@@ -228,7 +228,7 @@ func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup
 		st.contentDir = contentDir
 		stats, exErr := storage.ExtractZip(ctx, &zr.Reader, contentDir, s.limits)
 		if exErr != nil {
-			return st, cleanup, mapExtractError(exErr)
+			return st, cleanup, mapExtractError(exErr, s.limits)
 		}
 		st.totalBytes = stats.Uncompressed
 		if err := s.collect(contentDir, &st); err != nil {
@@ -580,10 +580,13 @@ func (s *Service) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 }
 
 // mapExtractError 把存储层的解压错误翻成领域错误，避免把实现细节漏给用户。
-func mapExtractError(err error) error {
+func mapExtractError(err error, lim storage.Limits) error {
 	switch {
-	case errors.Is(err, storage.ErrTooLarge), errors.Is(err, storage.ErrSuspiciousRatio),
-		errors.Is(err, storage.ErrTooManyMembers):
+	case errors.Is(err, storage.ErrTooManyMembers):
+		// 不把 storage 的哨兵文本和具体计数（10001 > 10000）透给作者；
+		// 只说明上限与计数口径，否则作者会以为目录项不占名额。
+		return fmt.Errorf("%w: 压缩包成员数超过上限（最多 %d 个，目录项也计入）", ErrBadPackage, lim.MaxMembers)
+	case errors.Is(err, storage.ErrTooLarge), errors.Is(err, storage.ErrSuspiciousRatio):
 		return fmt.Errorf("%w: %v", ErrBadPackage, err)
 	case errors.Is(err, storage.ErrUnsafePath), errors.Is(err, storage.ErrEmptyArchive):
 		return fmt.Errorf("%w: %v", ErrBadPackage, err)
