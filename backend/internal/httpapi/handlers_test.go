@@ -523,6 +523,13 @@ func TestIntegrationZipClassification(t *testing.T) {
 	sendZip(t, router, sid, "", "zip", "index.htm", zipBundle(t, "index.htm", "index.html"), 400, "index.html")
 	data := zipBundle(t, "docs.txt")
 	sendZip(t, router, sid, "", "zip", "", data[:len(data)-12], 422)
+	// 保留完整目录和可解压的内容，只改变中央目录中的成员 CRC。
+	offset := bytes.LastIndex(data, []byte("PK\x01\x02"))
+	if offset < 0 || offset+16 >= len(data) {
+		t.Fatal("测试包缺少中央目录")
+	}
+	data[offset+16] ^= 1
+	sendZip(t, router, sid, "", "zip", "", data, 422)
 }
 
 func TestIntegrationZipRevisions(t *testing.T) {

@@ -197,9 +197,7 @@ export function DemoDetailPage() {
 
           {/* 外链作品没有本站内容：预览会 302 到作者给的地址，塞进 iframe 大概率被
               对方的 X-Frame-Options 拦成白屏。这里给一个明确的出口，而不是嵌。 */}
-          {activeDemo.downloadOnly ? (
-            <p>本版仅供下载，无在线预览。</p>
-          ) : activeDemo.lifecycleState === 'published' ? (
+          {activeDemo.lifecycleState === 'published' ? (
             activeDemo.demoType === 'link' ? (
               <OffsiteBlock slug={slug} />
             ) : (
