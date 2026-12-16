@@ -75,9 +75,9 @@ SET read_at = now()
 WHERE account_id = @account_id AND read_at IS NULL;
 
 -- name: GetNotificationRetentionDays :one
--- 按账号计算有效保留天数（#796 / NTF-008）：
+-- 按账号计算有效保留天数（#796 / NTF-008），上限 36500 天保证清理 SQL 的 timestamp 运算安全：
 --   · 站点生效值 = 站点值行；没有值行或缺行时用注册表默认值（缺省 90 天）。
---     历史非法值（0 / 负数 / 小数 / 超出 int32）按缺省回退，绝不让清理被跳过。
+--     历史非法值（0 / 负数 / 小数 / 超出 36500）按缺省回退，绝不让清理被跳过。
 --   · 没有用户偏好行时沿用站点生效值（用户注册表默认 90 不截断站点调高）。
 --   · 有用户偏好行时取 LEAST(站点生效值, 用户值)；历史非法用户值忽略，
 --     用户偏好不能延长站点上限（管理员调小站点值不回溯已有偏好）。
@@ -105,14 +105,14 @@ WITH settings AS (
     SELECT
         CASE
             WHEN site_value IS NOT NULL
-             AND (site_value #>> '{}')::numeric BETWEEN 1 AND 2147483647
+             AND (site_value #>> '{}')::numeric BETWEEN 1 AND 36500
              AND (site_value #>> '{}')::numeric = trunc((site_value #>> '{}')::numeric)
                 THEN (site_value #>> '{}')::numeric
             ELSE (site_default #>> '{}')::numeric
         END AS site_days,
         CASE
             WHEN user_value IS NOT NULL
-             AND (user_value #>> '{}')::numeric BETWEEN 1 AND 2147483647
+             AND (user_value #>> '{}')::numeric BETWEEN 1 AND 36500
              AND (user_value #>> '{}')::numeric = trunc((user_value #>> '{}')::numeric)
                 THEN (user_value #>> '{}')::numeric
         END AS user_days
@@ -125,7 +125,7 @@ END::integer AS days
 FROM effective;
 
 -- name: DeleteExpiredNotifications :execrows
--- 读时清理：保留天数由调用方按账号取「站点与用户有效保留期的较小值」传入。
+-- 读时清理：保留天数由调用方按账号取「站点与用户有效保留期的较小值」传入，调用方保证在 1..36500。
 DELETE FROM notifications
 WHERE account_id = @account_id
   AND created_at < now() - make_interval(days => @days::int);

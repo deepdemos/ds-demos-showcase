@@ -1,10 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
+	"math/big"
 	"net/http"
 	"reflect"
 	"slices"
@@ -120,8 +121,8 @@ func (h *Handler) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, err.Error())
 			return
 		}
-		if key == "notify.retention_days" && !isPositiveInteger(newVal) {
-			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, "notify.retention_days 必须是正整数")
+		if key == "notify.retention_days" && !validRetentionDaysLiteral(raw) {
+			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, "notify.retention_days 必须是 1 到 36500 的整数")
 			return
 		}
 
@@ -268,12 +269,19 @@ func validateSettingValue(valueType string, raw json.RawMessage) (any, bool) {
 	}
 }
 
-// isPositiveInteger 用于有「正整数」语义的键（notify.retention_days）：
-// JSON 数字 2.0 数值上是整数，允许；0、负数、小数与超出 int32 的值拒绝。
-func isPositiveInteger(value any) bool {
-	n, ok := value.(float64)
-	if !ok {
+// validRetentionDaysLiteral 按原始 JSON 数字字面量精确校验 notify.retention_days：
+// 必须是 1..notificationRetentionDaysMax 的整数。不能用 float64 舍入后的结果判断——
+// json.Unmarshal 会把 1.00000000000000001 舍入成 1，但落库的是原始 JSON 文本，
+// 读取侧按精确 numeric 会把它当小数，写入与读取口径就会不一致。
+func validRetentionDaysLiteral(raw json.RawMessage) bool {
+	literal := string(bytes.TrimSpace(raw))
+	if literal == "" {
 		return false
 	}
-	return n >= 1 && n <= math.MaxInt32 && n == math.Trunc(n)
+	rat, ok := new(big.Rat).SetString(literal)
+	if !ok || !rat.IsInt() || !rat.Num().IsInt64() {
+		return false
+	}
+	days := rat.Num().Int64()
+	return days >= 1 && days <= notificationRetentionDaysMax
 }

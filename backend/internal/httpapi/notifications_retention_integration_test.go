@@ -245,6 +245,84 @@ func TestIntegrationNotificationRetention(t *testing.T) {
 		assertRemainingNotificationKeys(t, pool, account.ID, "fresh-site-float")
 	})
 
+	t.Run("站点高精度小数不能绕过正整数校验", func(t *testing.T) {
+		resetSiteRetention()
+		for _, body := range []string{
+			`{"notify.retention_days":1.00000000000000001}`,
+			`{"notify.retention_days":180.0000000000000001}`,
+		} {
+			rec := putAdminSettingsForTest(t, h, adminSID, body)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("PUT /api/v1/admin/settings %s = %d，想要 422（body=%s）", body, rec.Code, rec.Body.String())
+			}
+		}
+		var overrides int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM site_settings WHERE key = 'notify.retention_days'`).Scan(&overrides); err != nil {
+			t.Fatalf("查询站点保留期覆盖行失败: %v", err)
+		}
+		if overrides != 0 {
+			t.Fatalf("高精度小数不应落库，实际 %d 行", overrides)
+		}
+
+		setSiteSettingForTest(t, h, adminSID, `{"notify.retention_days":30}`)
+		account, sid := newRetentionAccount(t, pool, idSvc, "hp-user")
+		rec := putUserPreferencesForTest(t, h, sid, `{"notify.retention_days":1.00000000000000001}`)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("PUT preferences 高精度小数 = %d，想要 422（body=%s）", rec.Code, rec.Body.String())
+		}
+		var rows int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM user_preferences WHERE account_id = $1 AND key = 'notify.retention_days'`, account.ID).Scan(&rows); err != nil {
+			t.Fatalf("查询用户保留期偏好行失败: %v", err)
+		}
+		if rows != 0 {
+			t.Fatalf("高精度小数用户偏好不应落库，实际 %d 行", rows)
+		}
+	})
+
+	t.Run("保留期上限 36500 天可执行且超上限被拒绝", func(t *testing.T) {
+		resetSiteRetention()
+		for _, body := range []string{
+			`{"notify.retention_days":36501}`,
+			`{"notify.retention_days":3000000}`,
+		} {
+			rec := putAdminSettingsForTest(t, h, adminSID, body)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("PUT /api/v1/admin/settings %s = %d，想要 422（body=%s）", body, rec.Code, rec.Body.String())
+			}
+		}
+
+		setSiteSettingForTest(t, h, adminSID, `{"notify.retention_days":36500}`)
+		account, sid := newRetentionAccount(t, pool, idSvc, "max-site")
+		insertAgedNotification(t, pool, account.ID, "expired-max-site", 36501*24)
+		insertAgedNotification(t, pool, account.ID, "fresh-max-site", 36499*24)
+		got := listNotifications(t, h, sid)
+		if got.Total != 1 || got.UnreadCount != 1 || len(got.Items) != 1 || got.Items[0].ObjectKey != "fresh-max-site" {
+			t.Fatalf("站点 36500 天清理后 = total %d / unread %d / items %+v，想要只留 fresh-max-site",
+				got.Total, got.UnreadCount, got.Items)
+		}
+		assertRemainingNotificationKeys(t, pool, account.ID, "fresh-max-site")
+
+		userAccount, userSID := newRetentionAccount(t, pool, idSvc, "max-user")
+		for _, body := range []string{
+			`{"notify.retention_days":36501}`,
+			`{"notify.retention_days":3000000}`,
+		} {
+			rec := putUserPreferencesForTest(t, h, userSID, body)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("PUT preferences %s = %d，想要 422（body=%s）", body, rec.Code, rec.Body.String())
+			}
+		}
+		setUserRetentionForTest(t, h, userSID, 36500)
+		insertAgedNotification(t, pool, userAccount.ID, "expired-max-user", 36501*24)
+		insertAgedNotification(t, pool, userAccount.ID, "fresh-max-user", 36499*24)
+		gotUser := listNotifications(t, h, userSID)
+		if gotUser.Total != 1 || gotUser.UnreadCount != 1 || len(gotUser.Items) != 1 || gotUser.Items[0].ObjectKey != "fresh-max-user" {
+			t.Fatalf("用户 36500 天清理后 = total %d / unread %d / items %+v，想要只留 fresh-max-user",
+				gotUser.Total, gotUser.UnreadCount, gotUser.Items)
+		}
+		assertRemainingNotificationKeys(t, pool, userAccount.ID, "fresh-max-user")
+	})
+
 	t.Run("用户偏好保留期只接受不超过站点值的正整数", func(t *testing.T) {
 		resetSiteRetention()
 		setSiteSettingForTest(t, h, adminSID, `{"notify.retention_days":30}`)
@@ -321,6 +399,20 @@ INSERT INTO site_settings (key, value_type, value)
 VALUES ('notify.retention_days', 'number', '0'::jsonb)`); err != nil {
 			t.Fatalf("写入非法历史站点值失败: %v", err)
 		}
+		// 遗留非法站点值 0 未修正时，用户写入 30 天应按与读取一致的有效站点值 90 比较并被接受（F6）。
+		fallbackAccount, fallbackSID := newRetentionAccount(t, pool, idSvc, "legacy-fb")
+		if rec := putUserPreferencesForTest(t, h, fallbackSID, `{"notify.retention_days":30}`); rec.Code != http.StatusNoContent {
+			t.Fatalf("遗留非法站点值下 PUT preferences 30 = %d，想要 204（body=%s）", rec.Code, rec.Body.String())
+		}
+		insertAgedNotification(t, pool, fallbackAccount.ID, "expired-legacy-fallback", 60*24)
+		insertAgedNotification(t, pool, fallbackAccount.ID, "fresh-legacy-fallback", 10*24)
+		gotFallback := listNotifications(t, h, fallbackSID)
+		if gotFallback.Total != 1 || gotFallback.UnreadCount != 1 || len(gotFallback.Items) != 1 || gotFallback.Items[0].ObjectKey != "fresh-legacy-fallback" {
+			t.Fatalf("遗留非法站点值下用户 30 天清理后 = total %d / unread %d / items %+v，想要只留 fresh-legacy-fallback",
+				gotFallback.Total, gotFallback.UnreadCount, gotFallback.Items)
+		}
+		assertRemainingNotificationKeys(t, pool, fallbackAccount.ID, "fresh-legacy-fallback")
+
 		account, sid := newRetentionAccount(t, pool, idSvc, "legacy-site")
 		insertAgedNotification(t, pool, account.ID, "expired-legacy-site", 91*24)
 		insertAgedNotification(t, pool, account.ID, "fresh-legacy-site", 89*24)

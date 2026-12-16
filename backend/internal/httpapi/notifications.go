@@ -24,6 +24,9 @@ import (
 const (
 	notificationPageSizeDefault = 20
 	notificationPageSizeMax     = 100
+	// notificationRetentionDaysMax 是保留天数上限（约 100 年），保证清理 SQL 的
+	// now() - make_interval(days => @days) 不超出 PostgreSQL timestamp 可表示范围。
+	notificationRetentionDaysMax = 36500
 )
 
 // objectTypeDemo 是作品对象的类型键。只有它走公开可见性判据（见 ListNotifications 的 SQL）；
