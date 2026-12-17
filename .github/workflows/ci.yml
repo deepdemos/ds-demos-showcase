@@ -413,7 +413,8 @@ jobs:
         run: |
           # gh pr view --json files 只返回第一页（最多 100 个），#795 的 312 个文件因此只看到 14 个手写。
           # 用 REST files 接口分页拉全，随后 check-pr.mjs 会与 payload 的 changed_files 核对总数。
-          if ! gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename' > changed-files.txt; then
+          # 每行输出一个 JSON 字符串（@json），文件名里的换行、竖线、首尾空格由 JSON 转义，避免被逐行/按竖线切分误读。
+          if ! gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename | @json' > changed-files.txt; then
             echo "::error title=CI 门禁::拉取 PR 改动文件全部分页失败，pr-guard 无法核对完整清单，门禁失败。"
             exit 1
           fi

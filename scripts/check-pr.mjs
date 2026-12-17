@@ -121,16 +121,29 @@ export function validatePullRequest(pr) {
 }
 
 /**
- * 从 changed-files 清单读取：每行可能是 "path"，也可能是 "path|additions|deletions"。
- * CI 的生产者是 `gh api --paginate .../pulls/<n>/files?per_page=100 --jq '.[].filename'`，只给路径；
+ * 从 changed-files 清单读取：每行一个 JSON 字符串（`gh api --paginate .../pulls/<n>/files?per_page=100 --jq '.[].filename | @json'`）。
+ * 文件名可以合法地包含换行、竖线、首尾空格等字符，裸路径按行/竖线切分会截断或拆错条目；
+ * JSON 字符串转义后每行可逆地对应一个完整文件名。格式非法或不是字符串时抛错，由 main fail-closed。
  * symlink 与二进制同样是普通路径（git 的 A/M/R 与 `-` 行数标记不会出现在这里）。
  */
 export function parseChangedFiles(text) {
-  return String(text)
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => line.split('|')[0]);
+  const files = [];
+  const lines = String(text).split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i];
+    if (line === '') continue;
+    let value;
+    try {
+      value = JSON.parse(line);
+    } catch {
+      throw new Error(`改动文件清单第 ${i + 1} 行不是合法的 JSON 字符串，无法安全解析文件名`);
+    }
+    if (typeof value !== 'string') {
+      throw new Error(`改动文件清单第 ${i + 1} 行不是文件名字符串`);
+    }
+    files.push(value);
+  }
+  return files;
 }
 
 function readChangedFiles(file) {
