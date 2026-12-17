@@ -15,6 +15,204 @@ import (
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 )
 
+// channelAdminSession 注册一个验证过的账号并提权到 role，返回会话。
+// cleanupAuthor 会把它建过的作品一并删掉（避免 demo_revisions 的不可变触发器）。
+func channelAdminSession(t *testing.T, pool *pgxpool.Pool, idSvc *identity.Service, tag, role string) string {
+	t.Helper()
+	acc, sid := registerVerified(t, pool, idSvc, registerInputFor(t, "渠道主数据"+tag))
+	t.Cleanup(func() { cleanupAuthor(t, pool, acc.Sub) })
+	if role != "user" {
+		if _, err := pool.Exec(context.Background(),
+			`UPDATE accounts SET role = $1 WHERE sub = $2`, role, acc.Sub); err != nil {
+			t.Fatalf("设置角色 %s 失败: %v", role, err)
+		}
+	}
+	return sid
+}
+
+func channelMasterByCode(t *testing.T, h *Handler, sid string) map[string]api.ChannelMaster {
+	t.Helper()
+	rec := channelCall(t, h, http.MethodGet, "/api/v1/admin/channels", sid, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("读渠道主数据 = %d，想要 200：%s", rec.Code, rec.Body.String())
+	}
+	var list api.ChannelMasterList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("解析渠道主数据失败: %v", err)
+	}
+	out := make(map[string]api.ChannelMaster, len(list.Items))
+	for _, item := range list.Items {
+		out[item.Code] = item
+	}
+	return out
+}
+
+// TestIntegrationListAdminChannels 钉住渠道主数据端点（#801）：
+//   - 列表来自 channels 表而不是前端写死的两个渠道；
+//   - 新增启用渠道后立即出现；停用（deprecated）后仍返回名字，但状态是 deprecated；
+//   - 服务端发布校验不放松：向已停用渠道发布仍 400，向新增的启用渠道可以发布。
+func TestIntegrationListAdminChannels(t *testing.T) {
+	h, idSvc, pool := newChannelHandler(t)
+	ctx := context.Background()
+
+	// 测试改的是共享测试库里的 channels 主数据，先登记清理，保证后续用例看到 deep/astra 原样。
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM demo_channels WHERE channel = 'it_lab'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM channels WHERE code = 'it_lab'`)
+		_, _ = pool.Exec(ctx, `UPDATE channels SET status = 'active' WHERE code = 'astra'`)
+	})
+	if _, err := pool.Exec(ctx, `UPDATE channels SET status = 'active' WHERE code = 'astra'`); err != nil {
+		t.Fatalf("重置 astra 状态失败: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM demo_channels WHERE channel = 'it_lab'`); err != nil {
+		t.Fatalf("清残留演示渠道行失败: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM channels WHERE code = 'it_lab'`); err != nil {
+		t.Fatalf("清残留演示渠道失败: %v", err)
+	}
+
+	adminSid := channelAdminSession(t, pool, idSvc, "管理", "admin")
+	authorSid := channelAdminSession(t, pool, idSvc, "作者", "user")
+
+	// 初始主数据：deep / astra 都在且启用，顺序沿用 sort（deep 在 astra 前）。
+	rec := channelCall(t, h, http.MethodGet, "/api/v1/admin/channels", adminSid, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("读渠道主数据 = %d，想要 200：%s", rec.Code, rec.Body.String())
+	}
+	var initial api.ChannelMasterList
+	if err := json.Unmarshal(rec.Body.Bytes(), &initial); err != nil {
+		t.Fatalf("解析渠道主数据失败: %v", err)
+	}
+	deepIdx, astraIdx := -1, -1
+	for i, item := range initial.Items {
+		switch item.Code {
+		case "deep":
+			deepIdx = i
+		case "astra":
+			astraIdx = i
+		}
+	}
+	if deepIdx < 0 || astraIdx < 0 || deepIdx > astraIdx {
+		t.Fatalf("初始渠道主数据顺序不对: %+v", initial.Items)
+	}
+	base := channelMasterByCode(t, h, adminSid)
+	if base["deep"].Name != "主站" || base["deep"].Status != api.ChannelActive {
+		t.Fatalf("deep 渠道 = %+v，想要 主站/active", base["deep"])
+	}
+	if base["astra"].Status != api.ChannelActive {
+		t.Fatalf("astra 渠道 = %+v，想要 active", base["astra"])
+	}
+
+	// 在测试库新增一个启用渠道：接口立刻返回它，前端下拉随数据变化。
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO channels (code, name, sort, status) VALUES ('it_lab', '测试实验室', 99, 'active')`); err != nil {
+		t.Fatalf("插入测试渠道失败: %v", err)
+	}
+	added := channelMasterByCode(t, h, adminSid)
+	if added["it_lab"].Name != "测试实验室" || added["it_lab"].Status != api.ChannelActive {
+		t.Fatalf("新增渠道 = %+v，想要 测试实验室/active", added["it_lab"])
+	}
+
+	// 停用 astra：仍返回但状态变 deprecated（界面据此把它从可选里排除，同时还能展示旧名字）。
+	if _, err := pool.Exec(ctx,
+		`UPDATE channels SET status = 'deprecated' WHERE code = 'astra'`); err != nil {
+		t.Fatalf("停用 astra 失败: %v", err)
+	}
+	deprecated := channelMasterByCode(t, h, adminSid)
+	if deprecated["astra"].Status != api.ChannelDeprecated {
+		t.Fatalf("停用后的 astra = %+v，想要 deprecated", deprecated["astra"])
+	}
+	if deprecated["astra"].Name != "Astra 橱窗" {
+		t.Fatalf("停用后的 astra 名字 = %q，仍要保留展示名", deprecated["astra"].Name)
+	}
+
+	// 服务端发布校验保留：向已停用渠道发布仍然 400。
+	slug := submitHTML(t, h, authorSid, "渠道停用校验", `<!doctype html><p>渠道</p>`)
+	if _, err := pool.Exec(ctx,
+		`UPDATE demos SET moderation_state = 'approved' WHERE slug = $1`, slug); err != nil {
+		t.Fatalf("置审核通过失败: %v", err)
+	}
+	rec = postJSONWithSession(t, h, "/api/v1/admin/demos/"+slug+"/publish", adminSid,
+		`{"channel":"astra","visibility":"listed","lang":"en"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("向已停用渠道发布 = %d，想要 400：%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "已停用") {
+		t.Fatalf("已停用渠道的报错 = %s，想要说明渠道已停用", rec.Body.String())
+	}
+
+	// 新增的启用渠道可以正常发布。
+	rec = postJSONWithSession(t, h, "/api/v1/admin/demos/"+slug+"/publish", adminSid,
+		`{"channel":"it_lab","visibility":"listed","lang":"zh"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("向新增渠道发布 = %d，想要 200：%s", rec.Code, rec.Body.String())
+	}
+	if got := channelsOf(t, pool, slug); len(got) != 1 || got["it_lab"] != "listed" {
+		t.Fatalf("发布后渠道行 = %v，想要只有 it_lab/listed", got)
+	}
+}
+
+// TestIntegrationListAdminChannelsPermission 钉住读主数据的权限边界：
+//   - 未登录 401；
+//   - 普通用户 / 只有 demo.review 的角色 403；
+//   - 只有 demo.publish（moderator / 专门角色）能读——发布面板需要它；
+//   - 只有 demo.curate 能读——渠道面板需要它。
+func TestIntegrationListAdminChannelsPermission(t *testing.T) {
+	h, idSvc, pool := newChannelHandler(t)
+	ctx := context.Background()
+
+	const (
+		curateRole = "it-chmaster-curate"
+		reviewRole = "it-chmaster-review"
+	)
+	for role, perm := range map[string]string{
+		curateRole: "demo.curate",
+		reviewRole: "demo.review",
+	} {
+		if _, err := pool.Exec(ctx, `
+INSERT INTO roles (key, name, is_builtin, description)
+VALUES ($1, $1, false, '测试：渠道主数据权限')
+ON CONFLICT (key) DO NOTHING`, role); err != nil {
+			t.Fatalf("创建测试角色 %s 失败: %v", role, err)
+		}
+		if _, err := pool.Exec(ctx, `
+INSERT INTO role_permissions (role_key, permission_key) VALUES ($1, $2)
+ON CONFLICT DO NOTHING`, role, perm); err != nil {
+			t.Fatalf("绑定 %s -> %s 失败: %v", role, perm, err)
+		}
+		roleKey := role
+		t.Cleanup(func() {
+			_, _ = pool.Exec(ctx, `DELETE FROM role_permissions WHERE role_key = $1`, roleKey)
+			_, _ = pool.Exec(ctx, `DELETE FROM roles WHERE key = $1`, roleKey)
+		})
+	}
+
+	userSid := channelAdminSession(t, pool, idSvc, "普通", "user")
+	modSid := channelAdminSession(t, pool, idSvc, "审核员", "moderator")
+	curateSid := channelAdminSession(t, pool, idSvc, "策展", curateRole)
+	reviewSid := channelAdminSession(t, pool, idSvc, "只审", reviewRole)
+
+	cases := []struct {
+		name string
+		sid  string
+		want int
+	}{
+		{"未登录", "", http.StatusUnauthorized},
+		{"普通用户", userSid, http.StatusForbidden},
+		{"只有 demo.review", reviewSid, http.StatusForbidden},
+		{"moderator 有 demo.publish", modSid, http.StatusOK},
+		{"只有 demo.curate", curateSid, http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := channelCall(t, h, http.MethodGet, "/api/v1/admin/channels", tc.sid, nil)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d，想要 %d：%s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}
+
 // 渠道上架 / 撤下（松点 26 的结案用例）。
 //
 // 这一组必须自己有「已发布」的作品：只有 publishDemo 能让作品变成 published，

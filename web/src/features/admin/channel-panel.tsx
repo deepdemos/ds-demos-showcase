@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addDemoChannel, listDemoChannels, removeDemoChannel } from '@/api';
 import type { DemoChannel } from '@/api';
+import {
+  CHANNEL_MASTER_QUERY_KEY,
+  channelLabelOf,
+  useChannelMaster,
+} from '@/features/admin/channel-master';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
@@ -21,23 +26,18 @@ import wsStyles from '@/routes/workspace-pages.module.css';
  * 详情是公开读的出口，字段面讲的是「读者看到的这一件作品」；渠道是运营视角。
  * 塞进详情要么让公开字段变胖，要么要按角色裁剪同一份 schema。
  *
+ * # 可上架渠道为什么读主数据
+ *
+ * 这里以前也写死 `deep` / `astra`。现在可上架集合来自 `GET /api/v1/admin/channels`
+ * 里 `status='active'` 的渠道；已停用的渠道仍返回展示名，让已经挂在旧渠道上的作品
+ * 能正常显示与撤下，但不会出现在「上架到 …」按钮里。
+ *
  * # 为什么撤下不做二次确认
  *
  * 撤下只删一条渠道行，作品还在、内容还在，再点一次「上架」就回来了——
  * 这不是删除，给它加确认框只会训练人无脑点「确定」。真正的破坏性动作（删作品）
  * 才需要确认，那里已经有「要点两次」的交互。
  */
-
-const CHANNEL_LABELS: Record<string, string> = {
-  deep: '主站',
-  astra: 'Astra 橱窗',
-};
-
-/** 可追加的渠道（`channels` 表里 active 的那些；这里只做展示名映射）。 */
-const ADDABLE = [
-  { value: 'deep', label: '主站' },
-  { value: 'astra', label: 'Astra 橱窗' },
-];
 
 const VISIBILITY_LABELS: Record<string, string> = {
   listed: '公开列出',
@@ -58,6 +58,9 @@ const CHANNEL_ERROR: Record<number, string> = {
 function errorText(err: unknown): string {
   if (err && typeof err === 'object' && 'status' in err) {
     const status = (err as { status: number }).status;
+    const serverMessage =
+      'serverMessage' in err ? (err as { serverMessage?: string }).serverMessage : undefined;
+    if (serverMessage) return serverMessage;
     return CHANNEL_ERROR[status] ?? `渠道操作失败（HTTP ${status}）`;
   }
   return '渠道操作失败，请重试';
@@ -67,13 +70,26 @@ function errorText(err: unknown): string {
 async function unwrap<T extends { status: number }>(promise: Promise<T>): Promise<T> {
   const res = await promise;
   if (res.status >= 400) {
-    throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+    const data = (res as { data?: unknown }).data;
+    const serverMessage =
+      typeof data === 'object' && data && 'message' in data
+        ? String((data as { message?: unknown }).message)
+        : undefined;
+    throw Object.assign(new Error(serverMessage || `HTTP ${res.status}`), {
+      status: res.status,
+      serverMessage,
+    });
   }
   return res;
 }
 
+function isBadRequest(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && 'status' in err && err.status === 400);
+}
+
 export function ChannelPanel({ slug }: { slug: string }) {
   const queryClient = useQueryClient();
+  const master = useChannelMaster();
 
   const query = useQuery({
     queryKey: ['channels', slug],
@@ -98,6 +114,12 @@ export function ChannelPanel({ slug }: { slug: string }) {
       await unwrap(addDemoChannel(slug, { channel, visibility: 'unlisted', lang }));
     },
     onSuccess: invalidate,
+    onError: (err) => {
+      // 渠道可能刚从 active 变成 deprecated（服务端 400）；刷新主数据把按钮收掉。
+      if (isBadRequest(err)) {
+        void queryClient.invalidateQueries({ queryKey: CHANNEL_MASTER_QUERY_KEY });
+      }
+    },
   });
 
   const remove = useMutation({
@@ -123,7 +145,9 @@ export function ChannelPanel({ slug }: { slug: string }) {
 
   const channels: DemoChannel[] = query.data;
   const existing = new Set(channels.map((item) => item.channel));
-  const addable = ADDABLE.filter((item) => !existing.has(item.value));
+  const masterChannels = master.data ?? [];
+  const activeChannels = masterChannels.filter((item) => item.status === 'active');
+  const addable = activeChannels.filter((item) => !existing.has(item.code));
   const busy = add.isPending || remove.isPending;
 
   return (
@@ -139,7 +163,7 @@ export function ChannelPanel({ slug }: { slug: string }) {
           {channels.map((item) => (
             <li key={item.channel} className="flex items-center gap-3 text-sm">
               <span className="font-medium text-[var(--ink-1)]">
-                {CHANNEL_LABELS[item.channel] ?? item.channel}
+                {channelLabelOf(masterChannels, item.channel)}
               </span>
               <span className="text-[var(--ink-4)]">
                 {VISIBILITY_LABELS[item.visibility] ?? item.visibility} · {item.lang}
@@ -160,19 +184,34 @@ export function ChannelPanel({ slug }: { slug: string }) {
         </ul>
       )}
 
-      {addable.length > 0 ? (
+      {master.isPending ? (
+        <Skeleton lines={1} />
+      ) : master.isError ? (
+        <div className="flex items-center gap-2 text-sm">
+          <span role="alert" className={wsStyles.fieldError}>
+            可选渠道没有加载成功。
+          </span>
+          <Button type="button" disabled={master.isFetching} onClick={() => void master.refetch()}>
+            {master.isFetching ? '重试中…' : '重试'}
+          </Button>
+        </div>
+      ) : addable.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {addable.map((item) => (
             <Button
-              key={item.value}
+              key={item.code}
               type="button"
               disabled={busy}
-              onClick={() => add.mutate(item.value)}
+              onClick={() => add.mutate(item.code)}
             >
-              上架到 {item.label}
+              上架到 {item.name}
             </Button>
           ))}
         </div>
+      ) : activeChannels.length === 0 ? (
+        <p className="text-xs text-[var(--ink-4)]">
+          暂无可上架的渠道，请先在渠道主数据里启用渠道。
+        </p>
       ) : null}
 
       {add.isError || remove.isError ? (

@@ -1138,6 +1138,18 @@ sequenceDiagram
   渠道「已登记且启用」收进 `activeChannel`：发布与上架两条路径共用，副本数从 4 降到 0
   （`check-single-source` 的棘轮也跟着下拨）。
 
+**渠道主数据读取（#801）——可发布渠道不写死**
+
+发布面板与渠道面板以前各自写死 `deep` / `astra`，运营在 `channels` 主数据里新增或停用渠道后，界面选项不会跟着变。现在管理端从 `GET /api/v1/admin/channels` 读渠道主数据（`channels` 表全部行：`code` / `name` / `status`，按 `sort`、`code` 排序），与读「这件作品已发布到哪些渠道」的 `GET /api/v1/admin/demos/{slug}/channels` 分工明确：
+
+| 端点 | 回答什么 | 权限 |
+|---|---|---|
+| `GET /api/v1/admin/channels` | **渠道本身有哪些、哪些可选**（主数据，`active` 才是可选；`deprecated` 仍返回供已发布渠道显示名字，不能新发布 / 新上架） | `demo.publish` 或 `demo.curate` 任一 |
+| `GET /api/v1/admin/demos/{slug}/channels` | **这件作品已发布到哪些渠道**（`demo_channels` 行，含可见性 / 语言） | `demo.curate` |
+
+- 管理端唯一读取入口在 `web/src/features/admin/channel-master.ts`；发布面板（`web/src/features/admin/publish-card.tsx`）只用 `active` 渠道，并在主数据刷新发现选中渠道已停用时提示并改选可用渠道；渠道面板（`web/src/features/admin/channel-panel.tsx`）用主数据渲染已发布渠道名字与「上架到 …」按钮。
+- 读到主数据不等于能写：发布与上架的服务端校验（`backend/internal/domain/demo/channels.go` 的 `activeChannel`）保持不变，向已停用渠道发布 / 上架仍返回 400；界面在 400 后刷新主数据以收掉已停用渠道。
+
 ### 7.5 预览服务（版本化路径）
 
 ```mermaid

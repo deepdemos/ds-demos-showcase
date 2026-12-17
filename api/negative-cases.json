@@ -17,6 +17,15 @@
         }
       }
     ],
+    "GET /api/v1/admin/channels": [
+      {
+        "case": "没有 demo.publish 或 demo.curate 权限的账号读渠道主数据回 403，未登录回 401",
+        "test": {
+          "file": "backend/internal/httpapi/channels_integration_test.go",
+          "name": "TestIntegrationListAdminChannelsPermission"
+        }
+      }
+    ],
     "GET /api/v1/admin/classifications": [
       {
         "case": "没有 classification.edit 权限的用户回 403，不返回词表",
