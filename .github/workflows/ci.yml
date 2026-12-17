@@ -405,12 +405,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: 收集改动文件清单（docs-only 与生成物豁免判定用）
+      - name: 收集完整改动文件清单（分页核对）
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: gh pr view "$PR_NUMBER" --json files --jq '.files[].path' > changed-files.txt
+        run: |
+          # gh pr view --json files 只返回第一页（最多 100 个），#795 的 312 个文件因此只看到 14 个手写。
+          # 用 REST files 接口分页拉全，随后 check-pr.mjs 会与 payload 的 changed_files 核对总数。
+          if ! gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename' > changed-files.txt; then
+            echo "::error title=CI 门禁::拉取 PR 改动文件全部分页失败，pr-guard 无法核对完整清单，门禁失败。"
+            exit 1
+          fi
       - name: PR 门禁（issue / 标题类型 / 文件数）
         env:
           CHANGED_FILES_PATH: changed-files.txt
@@ -422,4 +428,4 @@ jobs:
         run: node scripts/check-review.mjs
       - name: 失败处理指引
         if: failure()
-        run: echo "::error title=CI 门禁::PR 门禁失败。先读 docs/development-workflow.md：PR 必须关联 issue、单一类型、**手写部分**改动文件数不超限（生成物不计入，行数不限）、review 评论必须晚于最新 commit；CI 红或发现 bug 必须先建 issue；不确定的问题先 ask。"
+        run: echo "::error title=CI 门禁::PR 门禁失败。先读 docs/development-workflow.md：PR 必须关联 issue、单一类型、**手写部分**改动文件数不超限（生成物不计入，行数不限）、改动清单必须完整且与 GitHub changed_files 一致（分页失败/截断/不一致直接失败）、review 评论必须晚于最新 commit；CI 红或发现 bug 必须先建 issue；不确定的问题先 ask。"

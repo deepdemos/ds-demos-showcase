@@ -71,7 +71,6 @@ export function handwrittenFiles(files) {
 
 export function validatePullRequest(pr) {
   const errors = [];
-  const paths = (Array.isArray(pr.files) ? pr.files : []).map(toPath).filter(Boolean);
   const title = typeof pr.title === 'string' ? pr.title : '';
   const rawBody = typeof pr.body === 'string' ? pr.body : '';
   // 关联只看正文：围栏代码块、缩进代码块、行内代码与 HTML 注释里的关键字都不算。
@@ -88,22 +87,33 @@ export function validatePullRequest(pr) {
     errors.push('PR 必须关联 issue：在描述中使用 "Closes #123"、"Fixes #123" 或 "Refs #123"。');
   }
 
+  // CI 必须先按完整分页拉全清单，再在这里与 GitHub 报告的总数核对；
+  // 请求失败、清单缺失、截断或数量不一致都不能按部分结果放行。
+  if (!Array.isArray(pr.files)) {
+    errors.push('PR payload 缺少改动文件清单（files），无法核对完整变更，门禁失败。');
+    return errors;
+  }
+  if (!Number.isInteger(pr.changed_files) || pr.changed_files < 0) {
+    errors.push('PR payload 缺少 changed_files，无法核对完整变更规模，门禁失败。');
+    return errors;
+  }
+  const paths = pr.files.map(toPath).filter(Boolean);
+  if (paths.length !== pr.files.length) {
+    errors.push('改动文件清单包含无法识别的条目，无法核对完整变更，门禁失败。');
+    return errors;
+  }
+  if (paths.length !== pr.changed_files) {
+    errors.push(
+      `改动文件清单不完整（可能被分页截断或与 GitHub 不一致）：读取到 ${paths.length} 个，GitHub 报告 changed_files=${pr.changed_files} 个，门禁失败。`,
+    );
+    return errors;
+  }
+
   if (isDocsOnly(paths)) {
     return errors;
   }
 
-  // 拿不到改动清单时退回 payload 的 changed_files（含生成物），宁可多算也不放行。
-  const changedFiles =
-    paths.length > 0 ? handwrittenFiles(paths).files : undefined;
-  let counted = changedFiles;
-  if (counted === undefined) {
-    if (typeof pr.changed_files !== 'number' || !Number.isFinite(pr.changed_files)) {
-      errors.push('PR payload 缺少 changed_files，且改动清单为空，无法校验规模，门禁失败。');
-      return errors;
-    }
-    counted = pr.changed_files;
-  }
-
+  const counted = handwrittenFiles(paths).files;
   if (counted > MAX_CHANGED_FILES) {
     errors.push(`PR 手写部分改动 ${counted} 个文件，超过 ${MAX_CHANGED_FILES} 个文件上限，请拆分。`);
   }
@@ -112,7 +122,7 @@ export function validatePullRequest(pr) {
 
 /**
  * 从 changed-files 清单读取：每行可能是 "path"，也可能是 "path|additions|deletions"。
- * CI 的生产者是 `gh pr view --json files --jq '.files[].path'`，只给路径；
+ * CI 的生产者是 `gh api --paginate .../pulls/<n>/files?per_page=100 --jq '.[].filename'`，只给路径；
  * symlink 与二进制同样是普通路径（git 的 A/M/R 与 `-` 行数标记不会出现在这里）。
  */
 export function parseChangedFiles(text) {
@@ -123,13 +133,8 @@ export function parseChangedFiles(text) {
     .map((line) => line.split('|')[0]);
 }
 
-function readChangedFiles() {
-  const file = process.env.CHANGED_FILES_PATH ?? 'changed-files.txt';
-  try {
-    return parseChangedFiles(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return [];
-  }
+function readChangedFiles(file) {
+  return parseChangedFiles(fs.readFileSync(file, 'utf8'));
 }
 
 function main() {
@@ -144,7 +149,16 @@ function main() {
     return;
   }
 
-  const files = readChangedFiles();
+  const listFile = process.env.CHANGED_FILES_PATH ?? 'changed-files.txt';
+  let files;
+  try {
+    files = readChangedFiles(listFile);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.log(`::error::无法读取改动文件清单 ${listFile}（${reason}），拒绝按部分结果放行。`);
+    console.error(`pr-guard failed (1). 处理指引：先读 ${DOC}。`);
+    process.exit(1);
+  }
   const errors = validatePullRequest({ ...pr, files });
   if (errors.length > 0) {
     for (const error of errors) console.log(`::error::${error}`);
