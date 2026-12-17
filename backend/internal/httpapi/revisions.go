@@ -55,17 +55,18 @@ func (h *Handler) ListDemoRevisions(w http.ResponseWriter, r *http.Request, slug
 	items := make([]api.DemoRevision, 0, len(revisions))
 	for _, rev := range revisions {
 		items = append(items, api.DemoRevision{
-			RevNo:       rev.RevNo,
-			Title:       rev.Title,
-			DemoType:    rev.DemoType,
-			Source:      api.DemoRevisionSource(rev.Source),
-			FileCount:   int(rev.FileCount),
-			TotalBytes:  rev.TotalBytes,
-			CreatedAt:   rev.CreatedAt,
-			Deleted:     rev.Deleted,
-			Erased:      rev.Erased,
-			IsCurrent:   rev.IsCurrent,
-			IsPublished: rev.IsPublished,
+			DownloadOnly: &rev.DownloadOnly,
+			RevNo:        rev.RevNo,
+			Title:        rev.Title,
+			DemoType:     rev.DemoType,
+			Source:       api.DemoRevisionSource(rev.Source),
+			FileCount:    int(rev.FileCount),
+			TotalBytes:   rev.TotalBytes,
+			CreatedAt:    rev.CreatedAt,
+			Deleted:      rev.Deleted,
+			Erased:       rev.Erased,
+			IsCurrent:    rev.IsCurrent,
+			IsPublished:  rev.IsPublished,
 		})
 	}
 	writeJSON(w, http.StatusOK, api.RevisionList{Items: items})

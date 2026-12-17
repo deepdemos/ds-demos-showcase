@@ -31,7 +31,7 @@ var (
 // 值来自运行手册 §3「安全下限」，由配置注入而不是写死在这里——但**它们不该被做成运营
 // 参数**：调大就等于调高被 zip 炸弹打满磁盘的风险（判据见 `docs/设置域设计.md` §4.1 的 J2）。
 type Limits struct {
-	// MaxMembers 成员数上限。
+	// MaxMembers 成员数上限（中央目录条目总数，含目录项与隐藏文件，不等于解压后的文件数）。
 	MaxMembers int
 	// MaxUncompressed 累计解压字节上限。
 	MaxUncompressed int64
@@ -47,7 +47,9 @@ type Limits struct {
 // DefaultLimits 返回与运行手册一致的默认值。
 func DefaultLimits() Limits {
 	return Limits{
-		MaxMembers:      2000,
+		// 旧站存在一万个以内运行文件的历史作品（条目数还含目录项），2026-12 按 #834
+		// 的迁移裁决从 2000 调到 10000；其余三道闸与适用条件保持不变。
+		MaxMembers:      10000,
 		MaxUncompressed: 500 << 20, // 500 MiB
 		MaxRatio:        100,
 		RatioMinBytes:   4 << 20, // 4 MiB
@@ -80,6 +82,7 @@ func ExtractZip(ctx context.Context, zr *zip.Reader, dst string, lim Limits) (Ex
 		return stats, errors.New("storage: 解压上限未配置")
 	}
 	// 中央目录里的成员数是已知的，先粗筛一遍，省掉大包的前期 IO。
+	// 这里按原始条目数算：目录项、隐藏文件也计入成员上限，不能按解压出的文件数推算。
 	if len(zr.File) > lim.MaxMembers {
 		return stats, fmt.Errorf("%w（%d > %d）", ErrTooManyMembers, len(zr.File), lim.MaxMembers)
 	}

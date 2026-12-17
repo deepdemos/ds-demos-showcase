@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -405,12 +406,14 @@ func detailOf(row store.GetDemoBySlugRow, viewerIsAuthor, viewerIsStaff bool) (a
 	//
 	// current_* 是 COALESCE 出来的空串——没有当前版本时（异常数据）
 	// 退回 demos 上的列，不要给作者一个空标题。
+	entry := row.PublishedEntryPath
 	if viewerIsAuthor || viewerIsStaff {
 		detail.Title = preferString(row.CurrentTitle, row.Title)
 		detail.Description = preferString(row.CurrentDescription, row.Description)
 		detail.CoverUrl = textPtr(row.CoverUrl)
 		if row.CurrentDemoType != "" {
 			detail.DemoType = row.CurrentDemoType
+			entry = row.CurrentEntryPath
 		} else {
 			detail.DemoType = row.DemoType
 		}
@@ -420,6 +423,8 @@ func detailOf(row store.GetDemoBySlugRow, viewerIsAuthor, viewerIsStaff bool) (a
 		detail.CoverUrl = textPtr(row.CoverUrl)
 		detail.DemoType = row.DemoType
 	}
+	only := demo.IsDownloadOnly(detail.DemoType, entry)
+	detail.DownloadOnly = &only
 	// 作者能不能接着改：作者本人 + 非墓碑 + 没被平台移除。
 	detail.CanEdit = viewerIsAuthor && !tombstone && state != api.LifecycleStateRemoved
 	// 与 canEdit 分开：canEdit 还要求「不是墓碑、没被移除」，

@@ -501,6 +501,8 @@ const findDemoByIdempotencyKey = `-- name: FindDemoByIdempotencyKey :one
 SELECT d.slug,
        d.moderation_state,
        d.lifecycle_state,
+       COALESCE(r.demo_type, '')::text AS demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path,
        COALESCE(r.rev_no, 1)::int AS rev_no
 FROM demos d
 LEFT JOIN demo_revisions r ON r.id = d.current_revision_id
@@ -516,6 +518,8 @@ type FindDemoByIdempotencyKeyRow struct {
 	Slug            string
 	ModerationState string
 	LifecycleState  string
+	DemoType        string
+	EntryPath       string
 	RevNo           int32
 }
 
@@ -535,6 +539,8 @@ func (q *Queries) FindDemoByIdempotencyKey(ctx context.Context, arg FindDemoById
 		&i.Slug,
 		&i.ModerationState,
 		&i.LifecycleState,
+		&i.DemoType,
+		&i.EntryPath,
 		&i.RevNo,
 	)
 	return i, err
@@ -558,6 +564,8 @@ SELECT d.id, d.slug, d.title, d.description, d.cover_url,
        COALESCE(cr.title, '')::text AS current_title,
        COALESCE(cr.description, '')::text AS current_description,
        COALESCE(cr.demo_type, '')::text AS current_demo_type,
+       COALESCE(cr.entry_path, '')::text AS current_entry_path,
+       COALESCE(r.entry_path, '')::text AS published_entry_path,
        COALESCE(cr.rev_no, 0)::int AS current_rev_no,
        EXISTS (
            SELECT 1 FROM demo_visible_channels c
@@ -616,6 +624,8 @@ type GetDemoBySlugRow struct {
 	CurrentTitle         string
 	CurrentDescription   string
 	CurrentDemoType      string
+	CurrentEntryPath     string
+	PublishedEntryPath   string
 	CurrentRevNo         int32
 	HasVisibleChannel    bool
 	ViewCount            int64
@@ -658,6 +668,8 @@ func (q *Queries) GetDemoBySlug(ctx context.Context, slug string) (GetDemoBySlug
 		&i.CurrentTitle,
 		&i.CurrentDescription,
 		&i.CurrentDemoType,
+		&i.CurrentEntryPath,
+		&i.PublishedEntryPath,
 		&i.CurrentRevNo,
 		&i.HasVisibleChannel,
 		&i.ViewCount,
@@ -877,6 +889,8 @@ SELECT d.id,
        -- 打开就是 404（真实事故：上传一张 SVG，预览页打不开）。
        COALESCE(r.entry_path, '')::text AS current_entry_path,
        COALESCE(pr.entry_path, '')::text AS published_entry_path,
+       COALESCE(r.demo_type, '')::text AS current_demo_type,
+       COALESCE(pr.demo_type, '')::text AS published_demo_type,
        -- 外链作品没有文件，只有一个地址：预览直接 302 过去。
        COALESCE(r.external_url, '')::text AS current_external_url,
        COALESCE(pr.external_url, '')::text AS published_external_url,
@@ -910,6 +924,8 @@ type GetDemoForPreviewRow struct {
 	PublishedErasedAt    pgtype.Timestamptz
 	CurrentEntryPath     string
 	PublishedEntryPath   string
+	CurrentDemoType      string
+	PublishedDemoType    string
 	CurrentExternalUrl   string
 	PublishedExternalUrl string
 	AuthorSub            string
@@ -938,6 +954,8 @@ func (q *Queries) GetDemoForPreview(ctx context.Context, slug string) (GetDemoFo
 		&i.PublishedErasedAt,
 		&i.CurrentEntryPath,
 		&i.PublishedEntryPath,
+		&i.CurrentDemoType,
+		&i.PublishedDemoType,
 		&i.CurrentExternalUrl,
 		&i.PublishedExternalUrl,
 		&i.AuthorSub,
@@ -1086,6 +1104,7 @@ const listDemoRevisions = `-- name: ListDemoRevisions :many
 SELECT r.rev_no,
        COALESCE(r.title, '')::text        AS title,
        r.demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path,
        r.source,
        COALESCE(r.file_count, 0)::bigint  AS file_count,
        COALESCE(r.total_bytes, 0)::bigint AS total_bytes,
@@ -1106,6 +1125,7 @@ type ListDemoRevisionsRow struct {
 	RevNo       int32
 	Title       string
 	DemoType    string
+	EntryPath   string
 	Source      string
 	FileCount   int64
 	TotalBytes  int64
@@ -1135,6 +1155,7 @@ func (q *Queries) ListDemoRevisions(ctx context.Context, slug string) ([]ListDem
 			&i.RevNo,
 			&i.Title,
 			&i.DemoType,
+			&i.EntryPath,
 			&i.Source,
 			&i.FileCount,
 			&i.TotalBytes,

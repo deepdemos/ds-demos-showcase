@@ -54,6 +54,13 @@ export type SubmitDemoBody = {
      */
   package?: Blob | File;
   /**
+     * 本次 ZIP 中作者选定的 index.html 或 index.htm 相对路径（用 / 分隔）。
+     * 只有唯一候选且位于根目录时自动选择。子目录或多候选需明确指定才能预览。
+     * 仅下载包不提供任何成员的预览，下载仍按对外版本和渠道权限返回原件。
+     * @maxLength 500
+     */
+  entryPath?: string;
+  /**
      * 外链作品的地址（只收 `http://` 与 `https://`）。
      *
      * 给了它就不要上传 `package`。收录之后预览会 **302** 到这个地址：

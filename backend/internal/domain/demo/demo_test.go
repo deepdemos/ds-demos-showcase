@@ -101,14 +101,25 @@ func TestMapExtractError(t *testing.T) {
 		storage.ErrUnsafePath,
 		storage.ErrEmptyArchive,
 	}
+	lim := storage.DefaultLimits()
 	for _, src := range badPkg {
-		got := mapExtractError(fmt.Errorf("包装: %w", src))
+		got := mapExtractError(fmt.Errorf("包装: %w", src), lim)
 		if !errors.Is(got, ErrBadPackage) {
 			t.Fatalf("%v 应翻成 ErrBadPackage，实际 %v", src, got)
 		}
 	}
+	// 成员数超限的提示只给作者看口径与上限，不暴露 storage 前缀和内部计数比较。
+	tooMany := mapExtractError(fmt.Errorf("包装: %w", storage.ErrTooManyMembers), lim)
+	for _, want := range []string{"压缩包成员数超过上限", "最多 10000 个", "目录项也计入"} {
+		if !strings.Contains(tooMany.Error(), want) {
+			t.Fatalf("成员超限提示应包含 %q，实际 %q", want, tooMany.Error())
+		}
+	}
+	if strings.Contains(tooMany.Error(), "storage:") {
+		t.Fatalf("成员超限提示不应泄露 storage 前缀：%q", tooMany.Error())
+	}
 	// 其它错误不该被吞成「用户输入有问题」——那是 500/503。
-	if got := mapExtractError(errors.New("磁盘满了")); errors.Is(got, ErrBadPackage) {
+	if got := mapExtractError(errors.New("磁盘满了"), lim); errors.Is(got, ErrBadPackage) {
 		t.Fatal("未知错误不该翻成 ErrBadPackage")
 	}
 }

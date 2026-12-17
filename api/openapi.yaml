@@ -819,7 +819,8 @@ paths:
         不是当初回执的快照（那条作品可能已经通过或被驳回）。
 
         `package` 支持两种形态：
-        - 一个 zip 包，**包根必须有 `index.html`**
+        - 非空 ZIP。仅 `zip` 类型可提交没有已确认入口的文件包（`zip:download`），只供下载。
+          网页和 Godot 必须有入口，Godot 还须同时含引擎与资源包。
         - 单个 `.html` / `.svg` 文件
 
         服务端闸门（数值见 `docs/运行手册-可变常量.md` §3）：包体积、解压后体积、
@@ -874,6 +875,13 @@ paths:
                     作品文件（zip 或单个 html/svg/glb/png/jpg/webp）。
 
                     与 `externalUrl` **互斥**：两者都给或都不给都是 400。
+                entryPath:
+                  type: string
+                  maxLength: 500
+                  description: |
+                    本次 ZIP 中作者选定的 index.html 或 index.htm 相对路径（用 / 分隔）。
+                    只有唯一候选且位于根目录时自动选择。子目录或多候选需明确指定才能预览。
+                    仅下载包不提供任何成员的预览，下载仍按对外版本和渠道权限返回原件。
                 externalUrl:
                   type: string
                   maxLength: 2000
@@ -1040,7 +1048,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 包内容不合格（缺 index.html、压缩炸弹、成员过多等）
+          description: 包内容不合格（空包、必需入口缺失或选择无效、压缩炸弹、成员过多等）
           content:
             application/json:
               schema:
@@ -1380,6 +1388,13 @@ paths:
                   type: string
                   format: binary
                   description: 新的作品文件；不传表示只改文字
+                entryPath:
+                  type: string
+                  maxLength: 500
+                  description: |
+                    本次 ZIP 中作者选定的 index.html 或 index.htm 相对路径（用 / 分隔）。
+                    只有唯一候选且位于根目录时自动选择。子目录或多候选需明确指定才能预览。
+                    仅下载包不提供任何成员的预览，下载仍按对外版本和渠道权限返回原件。
                 externalUrl:
                   type: string
                   maxLength: 2000
@@ -6581,7 +6596,7 @@ components:
         一个作品类型，以及它允许的上传形态。
 
         `formats` 里每一项都是「容器:入口」形式：`single:html` 是单文件 HTML，
-        `zip:godot` 是 Godot 导出的 zip 包，`url` 表示不需要上传文件。
+        `zip:godot` 是 Godot 导出的 zip 包，`zip:download` 是仅下载包，`url` 表示不需要上传文件。
       required: [code, name, formats]
       properties:
         code:
@@ -8241,6 +8256,9 @@ components:
           type: string
         demoType:
           type: string
+        downloadOnly:
+          type: boolean
+          description: 本版本是仅下载 ZIP 时为真，恢复时沿用。
         source:
           type: string
           enum: [upload, url_import, rollback]
@@ -8345,6 +8363,9 @@ components:
               description: |
                 作品类型，取自 `demo_types` 主数据（`web` / `zip` / `link` / `image`）。
                 墓碑态为空串——墓碑不承载内容，也就没有类型可言。
+            downloadOnly:
+              type: boolean
+              description: 当前可见版本是仅下载 ZIP 时为真。下载权限仍以 downloadable 为准。
             canEdit:
               type: boolean
               description: |
@@ -8543,6 +8564,9 @@ components:
           enum: [pending, approved, rejected]
         lifecycleState:
           $ref: '#/components/schemas/LifecycleState'
+        downloadOnly:
+          type: boolean
+          description: 本次回执指向的版本是仅下载 ZIP 时为真。
         modelProposalIds:
           type: array
           description: 本次随投稿 / 编辑新建的模型收录提案编号；未新建提案时省略。

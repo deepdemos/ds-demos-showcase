@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -190,11 +191,12 @@ type blobFile struct {
 // uploadBlobs 把暂存文件逐个写成内容寻址对象，返回清单所需的元数据。
 func (s *Service) uploadBlobs(ctx context.Context, entries map[string]string) ([]blobFile, error) {
 	// 路径排序只为日志稳定，不影响结果。
+	// 成员上限调到 10000 后不能再用插入排序：一万条路径的 O(n²) 会吃掉秒级耗时。
 	paths := make([]string, 0, len(entries))
 	for p := range entries {
 		paths = append(paths, p)
 	}
-	sortStrings(paths)
+	slices.Sort(paths)
 
 	out := make([]blobFile, 0, len(paths))
 	for _, p := range paths {
@@ -239,16 +241,6 @@ func manifestEntries(st staged) (map[string]string, error) {
 		entries[manifestSourcePath] = st.sourcePath
 	}
 	return entries, nil
-}
-
-// sortStrings 是最朴素的插入排序：这里最多几百个路径，引入 sort 包不值得
-// （这个文件已经在 import 列表里挣扎过了）。
-func sortStrings(xs []string) {
-	for i := 1; i < len(xs); i++ {
-		for j := i; j > 0 && xs[j] < xs[j-1]; j-- {
-			xs[j], xs[j-1] = xs[j-1], xs[j]
-		}
-	}
 }
 
 // manifestSourcePathFor 返回「下载原件」在清单里的路径。
