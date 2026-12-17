@@ -124,6 +124,25 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 	userCookie := registerAndLogin("set-user@example.com", "set-user", false)
 	adminCookie := registerAndLogin("set-admin@example.com", "set-admin", true)
 
+	// #800：迁移 0051 停用了两个尚未接入业务消费的键。先给它们各造一条历史覆盖值，
+	// 验证停用只影响展示与新写入，不删除保留的键与值行。
+	inactiveSettings := []struct{ key, valueType, value string }{
+		{"demo.cover_max_megapixels", "number", "10"},
+		{"modelsdev.search_official_only", "boolean", "false"},
+	}
+	for _, s := range inactiveSettings {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO site_settings (key, value_type, value)
+			VALUES ($1, $2, $3::jsonb)
+			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+			s.key, s.valueType, s.value); err != nil {
+			t.Fatalf("写入停用键覆盖值 %s 失败: %v", s.key, err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM site_settings WHERE key IN ('demo.cover_max_megapixels','modelsdev.search_official_only')`)
+	})
+
 	// SET-005：普通登录用户 GET 200、PUT 403。
 	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings", nil)
 	getReq.AddCookie(userCookie)
@@ -138,6 +157,32 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 	}
 	if len(list.Items) < 2 {
 		t.Fatalf("expected seeded site settings, got %d", len(list.Items))
+	}
+
+	// #800：两个未接入键已停用——GET 不再返回它们，注册行与默认值仍在、覆盖值已保留。
+	inactiveDefaults := map[string]string{
+		"demo.cover_max_megapixels":      "40",
+		"modelsdev.search_official_only": "true",
+	}
+	for _, item := range list.Items {
+		if _, inactive := inactiveDefaults[item.Key]; inactive {
+			t.Fatalf("停用键 %s 不应出现在 GET /api/v1/admin/settings", item.Key)
+		}
+	}
+	for _, s := range inactiveSettings {
+		var active bool
+		var defaultValue string
+		if err := pool.QueryRow(ctx, `
+			SELECT is_active, default_value::text
+			FROM setting_keys WHERE key = $1 AND scope = 'site'`, s.key).Scan(&active, &defaultValue); err != nil {
+			t.Fatalf("读停用键 %s 注册行失败: %v", s.key, err)
+		}
+		if active {
+			t.Fatalf("停用键 %s 的 is_active 应为 false", s.key)
+		}
+		if defaultValue != inactiveDefaults[s.key] {
+			t.Fatalf("停用键 %s 默认值 = %s，想要 %s", s.key, defaultValue, inactiveDefaults[s.key])
+		}
 	}
 
 	putUserReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings", strings.NewReader(`{"demo.auto_approve":true}`))
@@ -156,6 +201,29 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		h.UpdateAdminSettings(rec, badReq)
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("PUT %s: expected 422, got %d (%s)", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	// #800：对停用键发合法值也必须 422，且不能覆盖已有值行、不能落审计。
+	for _, body := range []string{`{"demo.cover_max_megapixels":20}`, `{"modelsdev.search_official_only":true}`} {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings", strings.NewReader(body))
+		req.AddCookie(adminCookie)
+		rec = httptest.NewRecorder()
+		h.UpdateAdminSettings(rec, req)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("PUT 停用键 %s：期望 422，实际 %d（%s）", body, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "设置项已停用") {
+			t.Fatalf("PUT 停用键 %s：响应未说明已停用：%s", body, rec.Body.String())
+		}
+	}
+	for _, s := range inactiveSettings {
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT value::text FROM site_settings WHERE key = $1`, s.key).Scan(&got); err != nil {
+			t.Fatalf("读停用键 %s 保留值失败: %v", s.key, err)
+		}
+		if got != s.value {
+			t.Fatalf("停用键 %s 的覆盖值被改动：%s，想要 %s", s.key, got, s.value)
 		}
 	}
 
@@ -181,6 +249,11 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 	byKey := map[string]api.SiteSettingItem{}
 	for _, item := range afterSecond.Items {
 		byKey[item.Key] = item
+	}
+	for _, key := range []string{"demo.cover_max_megapixels", "modelsdev.search_official_only"} {
+		if _, ok := byKey[key]; ok {
+			t.Fatalf("停用键 %s 不应出现在 PUT 响应列表", key)
+		}
 	}
 	if byKey["demo.auto_approve"].Value != true {
 		t.Fatalf("SET-002 violated: demo.auto_approve = %v, want true", byKey["demo.auto_approve"].Value)
