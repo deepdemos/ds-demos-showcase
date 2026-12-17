@@ -999,6 +999,12 @@ sequenceDiagram
 - **审核态对作者可见**：`DemoDetail.moderationState` 是 `pending|approved|rejected`。**作者看的是真实值**，访客恒为 `approved`——访客能看到详情的前提是「有对外版本」（`published_revision_id`），那一版的内容本来就是审过的；对他回 `pending` 只会让人以为作品没审完就上线了。字段与 `lifecycleState` 正交：一个说「审没审过」，一个说「在不在架上」。
 - **非法 UTF-8 回 400，不是 503**：标题 / 简介 / 类型 / 幂等键 / 模型标识都先过 `utf8.ValidString`。不挡的话这些字节会被送进 PG（22021），再落到 `writeDemoError` 的 default 变成「服务暂时不可用」——输入问题被说成我们这边坏了。真栈上第一次撞到它，是 Windows 的 curl 按 GBK 把中文标题发了出来。
 
+#### 落地状态（2026-12-18）——封面上传与像素上限尚未接入（#800）
+
+当前投稿与编辑的适用输入形态仍是作品文件或外链：`web` 收单文件 HTML/SVG 或 zip，`zip` 收可运行的 `zip:html` 或仅下载的 `zip:download`，`godot` 收 Godot zip，`model` 收单文件 GLB，`image` 收单文件 PNG/JPG/WebP，`link` 收外链。`POST /api/v1/demos` 与 `PUT /api/v1/demos/{slug}` 只接收 `package` / `externalUrl` / `entryPath` 等作品字段，**没有封面字段，也没有封面处理链路**。后端不做图片解码、缩略图或 EXIF 处理，`demos.cover_url` / `demos.cover_thumb_url` / `demos.cover_inline` 与 `demo_revisions.cover_url` / `demo_revisions.cover_inline` 只有读路径与种子数据，没有应用写入方；`image` 类型上传的图片是作品本体，同样不经过封面像素上限校验。
+
+因此 `demo.cover_max_megapixels`（DEMO-005 的目标上限，默认 `40`）从保存到消费没有业务读取路径；按设置域设计 D12 与迁移 `db/migrations/0051_inactive_unwired_settings.sql` 已将 `setting_keys.is_active` 置为 `false`（键与已有 `site_settings` 值行保留）：`GET /api/v1/admin/settings` 不再返回该键，后台 `/admin/settings` 不再展示它，`PUT /api/v1/admin/settings` 返回 422。DEMO-005 的「超限拒绝并说明」仍未实现；本次不扩大上传能力，也不补封面处理。等封面上传与图片处理落地时，再由封面处理真正读取该键、加 migration 重新启用，并补默认值（`40`）与覆盖值（例如 `10`）的行为测试与超限 422 验收。
+
 ### 7.2 编辑（产生新版本）
 
 ```mermaid
