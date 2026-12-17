@@ -103,6 +103,28 @@ test('review 锁：推送后旧评审过期（含恰好等于最新 commit 时�
   }
 });
 
+test('review 锁：缺少或非法 submitted_at 的评审被拒绝', () => {
+  // 原 checks.test.mjs 用例的明确形态：没有提交时间的评审无法证明晚于最新 commit。
+  // 这里带上可确认的非作者身份，确保拒绝原因就是缺少 submitted_at。
+  const noSubmittedAt = {
+    state: 'COMMENTED',
+    body: VALID_BODY,
+    user: { login: REVIEWER },
+  };
+  assert.equal(guard.hasReviewComment([noSubmittedAt], HEAD, AUTHOR), false);
+  assert.equal(guard.latestReview([noSubmittedAt], HEAD, AUTHOR), null);
+  // 原用例的「无提交时间 + 无 head 时间」双缺失形态也保留。
+  assert.equal(guard.hasReviewComment([noSubmittedAt], undefined, AUTHOR), false);
+  // 原用例的裸对象形态（连 user 都没有）同样拒绝。
+  assert.equal(guard.hasReviewComment([{ state: 'COMMENTED', body: VALID_BODY }], HEAD, AUTHOR), false);
+  // null 或无法解析的时间同样不能算提交。
+  assert.equal(guard.hasReviewComment([review({ submitted_at: null })], HEAD, AUTHOR), false);
+  assert.equal(
+    guard.hasReviewComment([review({ submitted_at: 'not-a-date' })], HEAD, AUTHOR),
+    false,
+  );
+});
+
 test('review 锁：已撤销、待提交与未知状态的评审都不算', () => {
   for (const state of ['DISMISSED', 'PENDING', 'UNKNOWN']) {
     const r = review({ state });
@@ -172,6 +194,13 @@ test('review 锁 runReviewGuard：推送前或已撤销的评审不能放行', a
   );
   assert.equal(dismissed.ok, false);
   assert.match(dismissed.reason, /撤销/);
+});
+
+test('review 锁 runReviewGuard：评审缺少 submitted_at 不能放行', async () => {
+  const noSubmittedAt = { state: 'COMMENTED', body: VALID_BODY, user: { login: REVIEWER } };
+  const result = await runGuard(fakeGitHub({ reviewPages: [[noSubmittedAt]] }).fetchImpl);
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /有效 review/);
 });
 
 test('review 锁 runReviewGuard：作者随后评论不覆盖他人的有效结论', async () => {
@@ -245,6 +274,22 @@ test('review 锁 runReviewGuard：处理评审分页，第 2 页的独立评审�
   assert.equal(reviewCalls.length, 2);
   assert.equal(new URL(reviewCalls[0].url).searchParams.get('per_page'), '100');
   assert.equal(new URL(reviewCalls[1].url).searchParams.get('page'), '2');
+});
+
+test('review 锁 runReviewGuard：评审分页超过 100 页上限时 fail-closed', async () => {
+  const fullPage = Array.from({ length: 100 }, (_, i) =>
+    review({
+      user: { login: AUTHOR },
+      submitted_at: `2026-12-18T00:01:${String(i % 60).padStart(2, '0')}Z`,
+      body: `分页占位评审第 ${i} 条。`,
+    }),
+  );
+  // 101 页都有数据：第 100 页仍是满页，门禁必须拒绝继续翻下一页，而不是静默截断。
+  const pages = Array.from({ length: 101 }, () => fullPage);
+  const { fetchImpl, calls } = fakeGitHub({ reviewPages: pages });
+  await assert.rejects(() => runGuard(fetchImpl), /分页超过 100 页上限/);
+  const reviewCalls = calls.filter((call) => new URL(call.url).pathname.endsWith('/pulls/42/reviews'));
+  assert.equal(reviewCalls.length, 100);
 });
 
 test('review 锁 runReviewGuard：PR 作者身份或评审身份缺失不放行', async () => {
