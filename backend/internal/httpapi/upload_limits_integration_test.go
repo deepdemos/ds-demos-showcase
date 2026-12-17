@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -10,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,7 +74,7 @@ func registerUploadAuthor(t *testing.T, pool *pgxpool.Pool, idSvc *identity.Serv
 	return sid
 }
 
-func newMultipartZipRequest(t *testing.T, method, target, sid, title, pkgPath string) *http.Request {
+func multipartZipBody(t *testing.T, title, pkgPath string) ([]byte, string) {
 	t.Helper()
 	f, err := os.Open(pkgPath)
 	if err != nil {
@@ -102,8 +100,14 @@ func newMultipartZipRequest(t *testing.T, method, target, sid, title, pkgPath st
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(method, target, &body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return body.Bytes(), mw.FormDataContentType()
+}
+
+func newMultipartZipRequest(t *testing.T, method, target, sid, title, pkgPath string) *http.Request {
+	t.Helper()
+	raw, contentType := multipartZipBody(t, title, pkgPath)
+	req := httptest.NewRequest(method, target, bytes.NewReader(raw))
+	req.Header.Set("Content-Type", contentType)
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: sid})
 	return req
 }
@@ -122,91 +126,6 @@ func updateZipThroughHTTP(t *testing.T, h *Handler, sid, slug, title, pkgPath st
 	rec := httptest.NewRecorder()
 	h.UpdateDemo(rec, req, slug)
 	return rec
-}
-
-// writeZipWithTotalSize 生成一个真实 ZIP，使整个 .zip 文件恰好为 target 字节（Store，无压缩）。
-func writeZipWithTotalSize(t *testing.T, target int64) string {
-	t.Helper()
-	index := []byte("<!doctype html><p>package limit</p>")
-	build := func(pad int) []byte {
-		var buf bytes.Buffer
-		zw := zip.NewWriter(&buf)
-		h := &zip.FileHeader{Name: "index.html", Method: zip.Store}
-		h.SetMode(0o644)
-		w, err := zw.CreateHeader(h)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write(index); err != nil {
-			t.Fatal(err)
-		}
-		h2 := &zip.FileHeader{Name: "assets/pad.bin", Method: zip.Store}
-		h2.SetMode(0o644)
-		w2, err := zw.CreateHeader(h2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w2.Write(bytes.Repeat([]byte{'p'}, pad)); err != nil {
-			t.Fatal(err)
-		}
-		if err := zw.Close(); err != nil {
-			t.Fatal(err)
-		}
-		return buf.Bytes()
-	}
-	one := int64(len(build(1)))
-	pad := target - (one - 1)
-	if pad < 1 {
-		t.Fatalf("目标大小 %d 太小，无法构造 ZIP（基础开销 %d）", target, one-1)
-	}
-	raw := build(int(pad))
-	if int64(len(raw)) != target {
-		t.Fatalf("构造 ZIP 大小 = %d，想要 %d", len(raw), target)
-	}
-	path := filepath.Join(t.TempDir(), "bundle.zip")
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatalf("写测试 ZIP 失败: %v", err)
-	}
-	return path
-}
-
-// writeZipWithUncompressedSize 生成一个真实 ZIP，使累计解压字节恰好为 target（Deflate 重复内容，
-// 包本身很小；target 低于 4 MiB 比值门槛，不会触发压缩比闸）。
-func writeZipWithUncompressedSize(t *testing.T, target int64) string {
-	t.Helper()
-	index := []byte("<!doctype html><p>extract limit</p>")
-	payload := target - int64(len(index))
-	if payload < 0 {
-		t.Fatalf("目标解压大小 %d 小于入口文件", target)
-	}
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	h := &zip.FileHeader{Name: "index.html", Method: zip.Deflate}
-	h.SetMode(0o644)
-	w, err := zw.CreateHeader(h)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write(index); err != nil {
-		t.Fatal(err)
-	}
-	h2 := &zip.FileHeader{Name: "assets/payload.bin", Method: zip.Deflate}
-	h2.SetMode(0o644)
-	w2, err := zw.CreateHeader(h2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w2.Write(bytes.Repeat([]byte{'a'}, int(payload))); err != nil {
-		t.Fatal(err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "bundle.zip")
-	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
-		t.Fatalf("写测试 ZIP 失败: %v", err)
-	}
-	return path
 }
 
 func assertNoDemoWithTitle(t *testing.T, pool *pgxpool.Pool, title string) {
@@ -250,7 +169,7 @@ func TestIntegrationUploadLimitsResolution(t *testing.T) {
 	check(300<<20, 500<<20)
 
 	// 存量非法值（非正、非整数、溢出）回退到部署/安全上限，不会放开或清零。
-	for _, raw := range []string{"0", "-5", "12.5", "99999999999999999999"} {
+	for _, raw := range []string{"0", "-5", "12.5", "1.0000000000000000001", "0.99999999999999999", "99999999999999999999"} {
 		setUploadSetting(t, pool, demo.UploadPackageSettingKey, raw)
 		setUploadSetting(t, pool, demo.UploadExtractedSettingKey, raw)
 		check(300<<20, 500<<20)
@@ -326,9 +245,9 @@ func TestIntegrationSubmitPackageSizeBoundaryAndSettingChanges(t *testing.T) {
 
 	// 存量非法配置：运行时回退到部署上限，仍有保护。
 	ctx := context.Background()
-	for _, raw := range []string{"0", "-1", "12.5", "99999999999999999999"} {
+	for _, raw := range []string{"0", "-1", "12.5", "1.0000000000000000001", "0.99999999999999999", "99999999999999999999"} {
 		setUploadSetting(t, pool, demo.UploadPackageSettingKey, raw)
-		if got := svc.EffectivePackageBytes(ctx); got != deployMax {
+		if got := svc.EffectiveUploadLimits(ctx).MaxPackageBytes; got != deployMax {
 			t.Fatalf("非法站点值 %s 时单包上限 = %d，想要部署上限 %d", raw, got, deployMax)
 		}
 	}
@@ -397,7 +316,7 @@ func TestIntegrationSubmitExtractedSizeBoundaryAndSettingChanges(t *testing.T) {
 
 	// 存量非法配置回退到安全硬上限，且其余安全闸保持不变。
 	ctx := context.Background()
-	for _, raw := range []string{"0", "-1", "12.5", "99999999999999999999"} {
+	for _, raw := range []string{"0", "-1", "12.5", "1.0000000000000000001", "0.99999999999999999", "99999999999999999999"} {
 		setUploadSetting(t, pool, demo.UploadExtractedSettingKey, raw)
 		got := svc.EffectiveUploadLimits(ctx)
 		if got.Extract.MaxUncompressed != 2<<20 {
@@ -411,6 +330,37 @@ func TestIntegrationSubmitExtractedSizeBoundaryAndSettingChanges(t *testing.T) {
 	setUploadSetting(t, pool, demo.UploadExtractedSettingKey, "12.5")
 	if rec := submitZipThroughHTTP(t, h, sid, "解压边界-非法配置-"+"2MiB多1字节", zip2MiBPlus1); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("非法配置回退硬上限后 2 MiB+1 = %d，想要 422（%s）", rec.Code, rec.Body.String())
+	}
+
+	// 在途请求冻结：请求已开始读取请求体后暂停，同时调低单包与解压上限。
+	// 这个真实 ZIP 恰好 2 MiB、累计解压略小于 2 MiB：按发起时快照（4 MiB / 2 MiB）应完成；
+	// 若后续校验/解压重读新设置（1 MiB / 1 MiB）会被拒绝。
+	setUploadSetting(t, pool, demo.UploadPackageSettingKey, "4")
+	setUploadSetting(t, pool, demo.UploadExtractedSettingKey, "2")
+	inFlightZip := writeZipWithTotalSize(t, 2<<20)
+	req, pausedBody := newPausedMultipartZipRequest(t, http.MethodPost, "/api/v1/demos", sid, "解压边界-在途冻结-投稿", inFlightZip)
+	paused := startPausedRequest(t, pausedBody, func(rec *httptest.ResponseRecorder) {
+		h.SubmitDemo(rec, req, api.SubmitDemoParams{})
+	})
+	setUploadSetting(t, pool, demo.UploadPackageSettingKey, "1")
+	setUploadSetting(t, pool, demo.UploadExtractedSettingKey, "1")
+	if rec := paused.resume(t); rec.Code != http.StatusCreated {
+		t.Fatalf("在途投稿应沿用发起时的 4 MiB / 2 MiB 上限完成，实际 = %d（%s）", rec.Code, rec.Body.String())
+	}
+
+	// 之后的新请求才用新设置（1 MiB / 1 MiB）：2 MiB 包被单包上限 413，小包但解压 1 MiB+1 被 422，1 MiB 恰好通过。
+	const afterPausePkgTitle = "解压边界-在途后新请求-包超限"
+	if rec := submitZipThroughHTTP(t, h, sid, afterPausePkgTitle, inFlightZip); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("在途请求完成后新投稿 2 MiB 包 = %d，想要 413（%s）", rec.Code, rec.Body.String())
+	}
+	assertNoDemoWithTitle(t, pool, afterPausePkgTitle)
+	const afterPauseExtractTitle = "解压边界-在途后新请求-解压超限"
+	if rec := submitZipThroughHTTP(t, h, sid, afterPauseExtractTitle, zip1MiBPlus1); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("在途请求完成后新投稿解压 1 MiB+1 = %d，想要 422（%s）", rec.Code, rec.Body.String())
+	}
+	assertNoDemoWithTitle(t, pool, afterPauseExtractTitle)
+	if rec := submitZipThroughHTTP(t, h, sid, "解压边界-在途后新请求-上限内", zip1MiB); rec.Code != http.StatusCreated {
+		t.Fatalf("在途请求完成后新投稿恰好 1 MiB = %d，想要 201（%s）", rec.Code, rec.Body.String())
 	}
 }
 
@@ -446,5 +396,32 @@ func TestIntegrationUpdateDemoUploadLimits(t *testing.T) {
 	okZip := writeZipWithUncompressedSize(t, 1<<20)
 	if rec := updateZipThroughHTTP(t, h, sid, slug, "换包在上限内", okZip); rec.Code != http.StatusOK {
 		t.Fatalf("换包解压恰好 1 MiB = %d，想要 200（%s）", rec.Code, rec.Body.String())
+	}
+
+	// 换包在途冻结：请求已开始读取请求体后暂停，同时调低单包与解压上限。
+	// 在途 ZIP 恰好 2 MiB、累计解压略小于 2 MiB，按发起时快照（4 MiB / 2 MiB）应换包成功；
+	// 若入口与域层重读新设置（1 MiB / 1 MiB）会被 413 或 422 拒绝。
+	setUploadSetting(t, pool, demo.UploadPackageSettingKey, "4")
+	setUploadSetting(t, pool, demo.UploadExtractedSettingKey, "2")
+	inFlightZip := writeZipWithTotalSize(t, 2<<20)
+	req, pausedBody := newPausedMultipartZipRequest(t, http.MethodPut, "/api/v1/demos/"+slug, sid, "换包在途冻结", inFlightZip)
+	paused := startPausedRequest(t, pausedBody, func(rec *httptest.ResponseRecorder) {
+		h.UpdateDemo(rec, req, slug)
+	})
+	setUploadSetting(t, pool, demo.UploadPackageSettingKey, "1")
+	setUploadSetting(t, pool, demo.UploadExtractedSettingKey, "1")
+	if rec := paused.resume(t); rec.Code != http.StatusOK {
+		t.Fatalf("在途换包应沿用发起时的 4 MiB / 2 MiB 上限完成，实际 = %d（%s）", rec.Code, rec.Body.String())
+	}
+
+	// 之后的新换包请求才用新设置（1 MiB / 1 MiB）。
+	if rec := updateZipThroughHTTP(t, h, sid, slug, "换包在途后-包超限", inFlightZip); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("在途换包完成后新换包 2 MiB 包 = %d，想要 413（%s）", rec.Code, rec.Body.String())
+	}
+	if rec := updateZipThroughHTTP(t, h, sid, slug, "换包在途后-解压超限", overExtract); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("在途换包完成后新换包解压 1 MiB+1 = %d，想要 422（%s）", rec.Code, rec.Body.String())
+	}
+	if rec := updateZipThroughHTTP(t, h, sid, slug, "换包在途后-上限内", okZip); rec.Code != http.StatusOK {
+		t.Fatalf("在途换包完成后新换包恰好 1 MiB = %d，想要 200（%s）", rec.Code, rec.Body.String())
 	}
 }

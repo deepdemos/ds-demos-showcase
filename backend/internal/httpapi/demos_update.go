@@ -47,7 +47,10 @@ func (h *Handler) UpdateDemo(w http.ResponseWriter, r *http.Request, slug string
 		}
 	}
 
-	maxBytes := h.maxUploadBytesFor(r.Context())
+	// 按申诉预检之后、读请求体之前一次读取并冻结本次请求的上传上限；
+	// 后续上传、校验与解压都沿用这个快照。
+	uploadLimits := h.uploadLimitsFor(r.Context())
+	maxBytes := uploadLimits.MaxPackageBytes
 	r.Body = http.MaxBytesReader(w, r.Body, multipartBodyLimit(maxBytes))
 
 	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
@@ -121,7 +124,7 @@ func (h *Handler) UpdateDemo(w http.ResponseWriter, r *http.Request, slug string
 	ctx, cancel := context.WithTimeout(r.Context(), demo.SubmitTimeout)
 	defer cancel()
 
-	res, err := h.demos.Update(ctx, in)
+	res, err := h.demos.UpdateWithLimits(ctx, in, uploadLimits)
 	if err != nil {
 		h.writeDemoError(w, err)
 		return

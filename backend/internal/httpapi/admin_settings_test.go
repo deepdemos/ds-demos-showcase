@@ -156,8 +156,10 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		`{"demo.upload_package_mib":0}`,
 		`{"demo.upload_package_mib":-5}`,
 		`{"demo.upload_package_mib":12.5}`,
+		`{"demo.upload_package_mib":1.0000000000000000001}`,
 		`{"demo.upload_package_mib":1e30}`,
 		`{"demo.upload_extracted_mib":0}`,
+		`{"demo.upload_extracted_mib":0.99999999999999999}`,
 		`{"demo.upload_extracted_mib":99999999999999999999}`,
 	} {
 		badReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings", strings.NewReader(body))

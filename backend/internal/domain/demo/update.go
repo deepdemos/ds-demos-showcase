@@ -113,6 +113,11 @@ type UpdateResult struct {
 // 塞进事务会占住连接、阻塞 vacuum，失败时回滚的代价也更高。代价是事务失败会留下
 // 孤儿 blob——归 GC 管（松点 33）。
 func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, error) {
+	return s.UpdateWithLimits(ctx, in, s.EffectiveUploadLimits(ctx))
+}
+
+// UpdateWithLimits 使用调用方在请求开始时已冻结的上传上限追加新版本。
+func (s *Service) UpdateWithLimits(ctx context.Context, in UpdateInput, uploadLimits UploadLimits) (UpdateResult, error) {
 	var out UpdateResult
 
 	if err := validateMeta(in.Title, in.Description, in.DemoType); err != nil {
@@ -121,7 +126,6 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 	if _, err := validateModelProposals(in.ModelProposals); err != nil {
 		return out, err
 	}
-	uploadLimits := s.EffectiveUploadLimits(ctx)
 	if uploadLimits.MaxPackageBytes > 0 && in.PackageSize > uploadLimits.MaxPackageBytes {
 		return out, fmt.Errorf("%w（%d > %d 字节）", ErrPackageTooLarge, in.PackageSize, uploadLimits.MaxPackageBytes)
 	}

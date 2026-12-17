@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,8 +39,12 @@ func TestParseUploadSettingMiB(t *testing.T) {
 		"-1",
 		"12.5",
 		"0.5",
+		"1.0000000000000000001",
+		"0.99999999999999999",
 		strconv.FormatInt(maxUploadSettingMiB+1, 10),
 		"999999999999999999999999999999",
+		"1/2",
+		"0x10",
 	}
 	for _, raw := range badCases {
 		if got, err := parseUploadSettingMiB(raw); err == nil {
@@ -50,25 +55,30 @@ func TestParseUploadSettingMiB(t *testing.T) {
 
 func TestValidateUploadSettingValue(t *testing.T) {
 	for _, key := range []string{UploadPackageSettingKey, UploadExtractedSettingKey} {
-		for _, ok := range []float64{1, 200, float64(maxUploadSettingMiB)} {
-			if err := ValidateUploadSettingValue(key, ok); err != nil {
-				t.Fatalf("%s=%v 应合法，实际 %v", key, ok, err)
+		okCases := []string{"1", "200", "200.0", "2e2", strconv.FormatInt(maxUploadSettingMiB, 10)}
+		for _, raw := range okCases {
+			if err := ValidateUploadSettingValue(key, json.RawMessage(raw)); err != nil {
+				t.Fatalf("%s=%s 应合法，实际 %v", key, raw, err)
 			}
 		}
-		for _, bad := range []float64{0, -1, 12.5, 0.5, 1e30} {
-			if err := ValidateUploadSettingValue(key, bad); err == nil {
-				t.Fatalf("%s=%v 应被拒绝", key, bad)
-			}
+		badCases := []string{
+			"0", "-1", "-200", "12.5", "0.5",
+			// 贴近整数的非整数字面量：float64 会舍入成 1，必须按原始字面量拒绝。
+			"1.0000000000000000001", "0.99999999999999999",
+			"1e30", "99999999999999999999",
+			`"200"`, "true", "null", "abc", "",
 		}
-		if err := ValidateUploadSettingValue(key, "200"); err == nil {
-			t.Fatalf("%s 传字符串应被拒绝", key)
+		for _, raw := range badCases {
+			if err := ValidateUploadSettingValue(key, json.RawMessage(raw)); err == nil {
+				t.Fatalf("%s=%s 应被拒绝", key, raw)
+			}
 		}
 	}
 	// 其它键不走上传上限约束，避免误伤 12.5 这类合法 number。
-	if err := ValidateUploadSettingValue("demo.auto_approve", true); err != nil {
+	if err := ValidateUploadSettingValue("demo.auto_approve", json.RawMessage("true")); err != nil {
 		t.Fatalf("非上传键不该被校验：%v", err)
 	}
-	if err := ValidateUploadSettingValue("collection.max_items", 12.5); err != nil {
+	if err := ValidateUploadSettingValue("collection.max_items", json.RawMessage("12.5")); err != nil {
 		t.Fatalf("非上传键不该被校验：%v", err)
 	}
 }
@@ -118,7 +128,7 @@ func TestResolveUploadLimitsPriority(t *testing.T) {
 }
 
 func TestValidateUploadSettingValueErrorMentionsKeyAndPositiveInteger(t *testing.T) {
-	err := ValidateUploadSettingValue(UploadExtractedSettingKey, 0.0)
+	err := ValidateUploadSettingValue(UploadExtractedSettingKey, json.RawMessage("0"))
 	if err == nil {
 		t.Fatal("0 应被拒绝")
 	}

@@ -29,19 +29,19 @@ const fallbackMaxUploadBytes = 200 << 20
 // 会因为 boundary 被 MaxBytesReader 提前挡成 413。
 const multipartEnvelopeAllowance = 1 << 20
 
-// maxUploadBytesFor 读取本次请求生效的单包大小上限（字节）。
-// 每次请求开始时从设置域读取并与部署上限取小；读不到或非法时回退到部署上限。
-func (h *Handler) maxUploadBytesFor(ctx context.Context) int64 {
-	maxBytes := int64(0)
+// uploadLimitsFor 在请求开始时一次性读取并冻结本次请求生效的单包与累计解压上限。
+// 之后的上传、校验与解压都使用这个快照，不再重读设置；读不到或非法时回退到部署/安全上限。
+func (h *Handler) uploadLimitsFor(ctx context.Context) demo.UploadLimits {
+	var limits demo.UploadLimits
 	if h.demos != nil {
 		qctx, cancel := context.WithTimeout(ctx, queryTimeout)
-		maxBytes = h.demos.EffectivePackageBytes(qctx)
+		limits = h.demos.EffectiveUploadLimits(qctx)
 		cancel()
 	}
-	if maxBytes <= 0 {
-		maxBytes = fallbackMaxUploadBytes
+	if limits.MaxPackageBytes <= 0 {
+		limits.MaxPackageBytes = fallbackMaxUploadBytes
 	}
-	return maxBytes
+	return limits
 }
 
 func multipartBodyLimit(packageLimit int64) int64 {
@@ -72,8 +72,10 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		return
 	}
 
-	// 2) 体积硬闸：Content-Length 可能缺失或撒谎，这里给请求体套一层硬上限。
-	maxBytes := h.maxUploadBytesFor(r.Context())
+	// 2) 体积硬闸：请求开始时一次读取并冻结本次请求的上传上限（单包 + 解压），
+	//    后续上传、校验与解压都沿用这个快照；Content-Length 可能缺失或撒谎，这里套硬上限。
+	uploadLimits := h.uploadLimitsFor(r.Context())
+	maxBytes := uploadLimits.MaxPackageBytes
 	r.Body = http.MaxBytesReader(w, r.Body, multipartBodyLimit(maxBytes))
 
 	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
@@ -173,7 +175,7 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		idemKey = *params.IdempotencyKey
 	}
 
-	res, err := h.demos.Submit(ctx, demo.SubmitInput{
+	res, err := h.demos.SubmitWithLimits(ctx, demo.SubmitInput{
 		EntryPath:           entryPath,
 		AuthorID:            account.UserID,
 		Title:               title,
@@ -188,7 +190,7 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		ModelProposals:      modelProposals,
 		ClassificationSlugs: classificationSlugs,
 		IdempotencyKey:      idemKey,
-	})
+	}, uploadLimits)
 	if err != nil {
 		h.writeDemoError(w, err)
 		return

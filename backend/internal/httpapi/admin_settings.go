@@ -115,7 +115,7 @@ func (h *Handler) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, "设置项值类型不匹配："+key)
 			return
 		}
-		if err := demo.ValidateUploadSettingValue(key, newVal); err != nil {
+		if err := demo.ValidateUploadSettingValue(key, raw); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, err.Error())
 			return
 		}

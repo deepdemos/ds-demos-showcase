@@ -84,7 +84,7 @@ type staged struct {
 	manifest   string
 }
 
-// Submit 处理一次投稿。
+// Submit 处理一次投稿，并在进入域层时读取一次设置、冻结本次请求的上传上限。
 //
 // 顺序：校验元数据 → 暂存（解压/校验）→ 落库（一个短事务）→ 上传文件 → 完成。
 //
@@ -93,12 +93,25 @@ type staged struct {
 // 阻塞 vacuum。折中是**先落库再上传，失败就把这一行删掉**——这一行是同一请求里刚建的、
 // 从未对外可见（`draft` + `pending`），删它不构成数据丢失。
 func (s *Service) Submit(ctx context.Context, in SubmitInput) (SubmitResult, error) {
+	if err := in.validate(); err != nil {
+		return SubmitResult{}, err
+	}
+	return s.submit(ctx, in, s.EffectiveUploadLimits(ctx))
+}
+
+// SubmitWithLimits 处理一次投稿，使用调用方在请求开始时已冻结的上传上限。
+//
+// HTTP 入口在读取请求体之前读取一次设置并传入，保证在途请求沿用发起时的单包与解压上限。
+func (s *Service) SubmitWithLimits(ctx context.Context, in SubmitInput, uploadLimits UploadLimits) (SubmitResult, error) {
+	if err := in.validate(); err != nil {
+		return SubmitResult{}, err
+	}
+	return s.submit(ctx, in, uploadLimits)
+}
+
+func (s *Service) submit(ctx context.Context, in SubmitInput, uploadLimits UploadLimits) (SubmitResult, error) {
 	var out SubmitResult
 
-	if err := in.validate(); err != nil {
-		return out, err
-	}
-	uploadLimits := s.EffectiveUploadLimits(ctx)
 	if uploadLimits.MaxPackageBytes > 0 && in.PackageSize > uploadLimits.MaxPackageBytes {
 		return out, fmt.Errorf("%w（%d > %d 字节）", ErrPackageTooLarge, in.PackageSize, uploadLimits.MaxPackageBytes)
 	}
