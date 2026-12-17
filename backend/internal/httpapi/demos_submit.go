@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -19,6 +20,36 @@ import (
 // 超出部分 net/http 会落到临时文件，所以设小一点没关系——真正的体积闸在
 // MaxBytesReader 与 domain 层，这里只是「别把表单字段也读到内存里」。
 const maxMultipartMemory = 8 << 20
+
+// fallbackMaxUploadBytes 只在作品域未注入/未给出部署上限时兜底，与默认部署上限一致。
+const fallbackMaxUploadBytes = 200 << 20
+
+// multipartEnvelopeAllowance 是 multipart 边界与表单字段允许占用的额外请求体字节。
+// 单包体积仍由 spillToTemp 精确卡在上限；请求体只多给包装开销，否则恰好等于上限的包
+// 会因为 boundary 被 MaxBytesReader 提前挡成 413。
+const multipartEnvelopeAllowance = 1 << 20
+
+// maxUploadBytesFor 读取本次请求生效的单包大小上限（字节）。
+// 每次请求开始时从设置域读取并与部署上限取小；读不到或非法时回退到部署上限。
+func (h *Handler) maxUploadBytesFor(ctx context.Context) int64 {
+	maxBytes := int64(0)
+	if h.demos != nil {
+		qctx, cancel := context.WithTimeout(ctx, queryTimeout)
+		maxBytes = h.demos.EffectivePackageBytes(qctx)
+		cancel()
+	}
+	if maxBytes <= 0 {
+		maxBytes = fallbackMaxUploadBytes
+	}
+	return maxBytes
+}
+
+func multipartBodyLimit(packageLimit int64) int64 {
+	if packageLimit > math.MaxInt64-multipartEnvelopeAllowance {
+		return math.MaxInt64
+	}
+	return packageLimit + multipartEnvelopeAllowance
+}
 
 // SubmitDemo 处理投稿。
 //
@@ -42,11 +73,8 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 	}
 
 	// 2) 体积硬闸：Content-Length 可能缺失或撒谎，这里给请求体套一层硬上限。
-	maxBytes := h.maxUploadBytes
-	if maxBytes <= 0 {
-		maxBytes = 200 << 20
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	maxBytes := h.maxUploadBytesFor(r.Context())
+	r.Body = http.MaxBytesReader(w, r.Body, multipartBodyLimit(maxBytes))
 
 	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
 		// MaxBytesReader 触发时返回的是 *http.MaxBytesError。

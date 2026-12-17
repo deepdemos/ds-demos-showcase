@@ -121,8 +121,9 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 	if _, err := validateModelProposals(in.ModelProposals); err != nil {
 		return out, err
 	}
-	if s.maxPackageBytes > 0 && in.PackageSize > s.maxPackageBytes {
-		return out, fmt.Errorf("%w（%d > %d 字节）", ErrPackageTooLarge, in.PackageSize, s.maxPackageBytes)
+	uploadLimits := s.EffectiveUploadLimits(ctx)
+	if uploadLimits.MaxPackageBytes > 0 && in.PackageSize > uploadLimits.MaxPackageBytes {
+		return out, fmt.Errorf("%w（%d > %d 字节）", ErrPackageTooLarge, in.PackageSize, uploadLimits.MaxPackageBytes)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, submitTimeout)
@@ -192,7 +193,7 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 		if in.DemoType != "" {
 			meta.DemoType = in.DemoType
 		}
-		st, cleanup, err := s.stage(ctx, SubmitInput{
+		st, cleanup, err := s.stageWithLimits(ctx, SubmitInput{
 			EntryPath:   in.EntryPath,
 			Title:       in.Title,
 			Description: in.Description,
@@ -200,7 +201,7 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateResult, err
 			PackagePath: in.PackagePath,
 			PackageName: in.PackageName,
 			PackageSize: in.PackageSize,
-		})
+		}, uploadLimits.Extract)
 		if err != nil {
 			return out, err
 		}

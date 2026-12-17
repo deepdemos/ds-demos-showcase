@@ -47,11 +47,8 @@ func (h *Handler) UpdateDemo(w http.ResponseWriter, r *http.Request, slug string
 		}
 	}
 
-	maxBytes := h.maxUploadBytes
-	if maxBytes <= 0 {
-		maxBytes = 200 << 20
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	maxBytes := h.maxUploadBytesFor(r.Context())
+	r.Body = http.MaxBytesReader(w, r.Body, multipartBodyLimit(maxBytes))
 
 	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
 		var tooLarge *http.MaxBytesError

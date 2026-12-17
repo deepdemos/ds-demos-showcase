@@ -45,9 +45,11 @@ type Service struct {
 	pool  *pgxpool.Pool
 	q     *store.Queries
 	files storage.Store
-	// limits 是解压的四道数值闸，由配置注入（默认值与运行手册一致）。
+	// limits 是解压的四道数值闸，由配置注入（默认值与运行手册一致）；
+	// 其中 MaxUncompressed 是安全硬上限，站点值 demo.upload_extracted_mib 只能在其内收紧。
 	limits storage.Limits
-	// maxPackageBytes 是上传包本身的体积上限。
+	// maxPackageBytes 是部署上限（UPLOAD_MAX_PACKAGE_MIB），站点值 demo.upload_package_mib
+	// 只能在其内收紧。
 	maxPackageBytes int64
 	log             *slog.Logger
 }
@@ -59,9 +61,6 @@ func New(pool *pgxpool.Pool, q *store.Queries, files storage.Store, limits stora
 	}
 	return &Service{pool: pool, q: q, files: files, limits: limits, maxPackageBytes: maxPackageBytes, log: log}
 }
-
-// MaxPackageBytes 返回上传包的体积上限（字节）。
-func (s *Service) MaxPackageBytes() int64 { return s.maxPackageBytes }
 
 // staged 是一次投稿在本地暂存出来的东西。
 type staged struct {
@@ -99,8 +98,9 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (SubmitResult, err
 	if err := in.validate(); err != nil {
 		return out, err
 	}
-	if s.maxPackageBytes > 0 && in.PackageSize > s.maxPackageBytes {
-		return out, fmt.Errorf("%w（%d > %d 字节）", ErrPackageTooLarge, in.PackageSize, s.maxPackageBytes)
+	uploadLimits := s.EffectiveUploadLimits(ctx)
+	if uploadLimits.MaxPackageBytes > 0 && in.PackageSize > uploadLimits.MaxPackageBytes {
+		return out, fmt.Errorf("%w（%d > %d 字节）", ErrPackageTooLarge, in.PackageSize, uploadLimits.MaxPackageBytes)
 	}
 
 	// 幂等键：空串与「没给」是一回事（都表示这次调用不要求幂等）。
@@ -131,7 +131,7 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (SubmitResult, err
 		return s.submitURL(ctx, in)
 	}
 
-	st, cleanup, err := s.stage(ctx, in)
+	st, cleanup, err := s.stageWithLimits(ctx, in, uploadLimits.Extract)
 	if err != nil {
 		return out, err
 	}
@@ -214,8 +214,13 @@ func (s *Service) checkFormat(ctx context.Context, demoType, format string) erro
 		ErrInvalidInput, row.Name, format, strings.Join(row.Formats, "、"))
 }
 
-// stage 把上传包变成一份「即将上传的文件清单」。
-func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup func(), err error) {
+// stage 用服务注入的基准限制暂存（供单测直接验证 stage 的成员/清理行为）。
+func (s *Service) stage(ctx context.Context, in SubmitInput) (staged, func(), error) {
+	return s.stageWithLimits(ctx, in, s.limits)
+}
+
+// stageWithLimits 把上传包变成一份「即将上传的文件清单」。
+func (s *Service) stageWithLimits(ctx context.Context, in SubmitInput, limits storage.Limits) (st staged, cleanup func(), err error) {
 	dir, err := os.MkdirTemp("", "demo-submit-*")
 	if err != nil {
 		return st, func() {}, fmt.Errorf("demo: 创建暂存目录失败: %w", err)
@@ -234,9 +239,9 @@ func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup
 		defer func() { _ = zr.Close() }()
 		contentDir := filepath.Join(dir, "content")
 		st.contentDir = contentDir
-		stats, exErr := storage.ExtractZip(ctx, &zr.Reader, contentDir, s.limits)
+		stats, exErr := storage.ExtractZip(ctx, &zr.Reader, contentDir, limits)
 		if exErr != nil {
-			return st, cleanup, mapExtractError(exErr, s.limits)
+			return st, cleanup, mapExtractError(exErr, limits)
 		}
 		st.totalBytes = stats.Uncompressed
 		if err := s.collect(contentDir, &st); err != nil {
