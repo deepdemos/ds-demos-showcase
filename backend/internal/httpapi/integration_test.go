@@ -109,7 +109,7 @@ func integrationIdentity(t *testing.T, pool *pgxpool.Pool) *identity.Service {
 	t.Helper()
 	q := store.New(pool)
 	verif := verification.New(q, []byte("test-verification-secret"))
-	return identity.New(pool, []byte("test-ip-secret"), verif)
+	return identity.New(pool, []byte("test-ip-secret"), []byte("test-email-hmac-secret"), verif)
 }
 
 func TestIntegrationListAndDetail(t *testing.T) {

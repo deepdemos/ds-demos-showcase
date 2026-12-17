@@ -11,8 +11,8 @@
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
- * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份、
+ * 共 110 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -50,6 +50,8 @@ import type {
   ListUserCollectionsParams,
   LoginRequest,
   Me,
+  MeDeletionRequest,
+  MeDeletionResult,
   NotificationList,
   PasswordResetCodeRequest,
   PasswordResetRequest,
@@ -744,6 +746,100 @@ export const getMe = async ( options?: RequestInit): Promise<getMeResponse> => {
 
   const data: getMeResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getMeResponse
+}
+
+
+export type deleteMeResponse200 = {
+  data: MeDeletionResult
+  status: 200
+}
+
+export type deleteMeResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type deleteMeResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type deleteMeResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type deleteMeResponse422 = {
+  data: Error
+  status: 422
+}
+
+export type deleteMeResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type deleteMeResponseSuccess = (deleteMeResponse200) & {
+  headers: Headers;
+};
+export type deleteMeResponseError = (deleteMeResponse400 | deleteMeResponse401 | deleteMeResponse403 | deleteMeResponse422 | deleteMeResponse503) & {
+  headers: Headers;
+};
+
+export type deleteMeResponse = (deleteMeResponseSuccess | deleteMeResponseError)
+
+export const getDeleteMeUrl = () => {
+
+
+
+
+  return `/api/v1/me/delete`
+}
+
+/**
+ * 本人注销，**不可逆**。请求体必须逐字带 `confirm: "DELETE"`——这是唯一一个
+ * 「删掉的是自己」的危险动作，字符串二次确认让误触在最后一步停住。
+ *
+ * 事务内完成：账号转 `deleted` 并写 `closed_at`、主邮箱的键控哈希写入
+ * `accounts.email_hmac`（注销后申请擦除时验明本人）、档案匿名化、邮箱/凭据/
+ * 头衔/头像/组关系清理、`sessions` 与 `web_sessions` 全部失效、
+ * `external_links.external_email` 清空、写 `account.deleted` outbox 事件与审计。
+ *
+ * 作品与用户名历史保留：前者作者显示「已注销」，后者保证用户名永久占位。
+ * 注销后 `account_emails` 全删，同邮箱再次注册会被 `accounts.email_hmac`
+ * 拦下（IDN-018）；只有该账号完成擦除核验、哈希被清空后，同邮箱才能重新注册。
+ * @summary 注销账号
+ */
+export const deleteMe = async (meDeletionRequest: MeDeletionRequest, options?: RequestInit): Promise<deleteMeResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getDeleteMeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(meDeletionRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: deleteMeResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as deleteMeResponse
 }
 
 

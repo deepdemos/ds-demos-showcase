@@ -23,6 +23,53 @@ func (q *Queries) ActivatePendingAccount(ctx context.Context, id int64) error {
 	return err
 }
 
+const anonymizeDeletedProfile = `-- name: AnonymizeDeletedProfile :execrows
+UPDATE profiles
+SET display_name = '已注销用户',
+    bio          = '',
+    updated_at   = now()
+WHERE account_id = $1
+`
+
+// 保留 username（永久占位防冒充），只清可展示的身份信息；locale / timezone 是偏好不是内容，保留。
+func (q *Queries) AnonymizeDeletedProfile(ctx context.Context, accountID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, anonymizeDeletedProfile, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const clearEmailHmac = `-- name: ClearEmailHmac :exec
+UPDATE accounts
+SET email_hmac = NULL
+WHERE email_hmac = $1::text
+`
+
+// 注销时先释放同邮箱上一轮留下的哈希：唯一索引不允许两行同时持有同一个邮箱键。
+// 正常情况下最多命中一行（前一个已注销账号，尚未做擦除核验）。
+func (q *Queries) ClearEmailHmac(ctx context.Context, emailHmac string) error {
+	_, err := q.db.Exec(ctx, clearEmailHmac, emailHmac)
+	return err
+}
+
+const clearExternalLinkEmails = `-- name: ClearExternalLinkEmails :execrows
+UPDATE external_links
+SET external_email = ''
+WHERE account_id = $1
+  AND external_email <> ''
+`
+
+// external_links 行保留：下游的 external_id 还活着，删了这条映射下次登录会重复建号。
+// 只清 external_email——那是我们额外存的一份邮箱快照，没有下游用途。
+func (q *Queries) ClearExternalLinkEmails(ctx context.Context, accountID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, clearExternalLinkEmails, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countEmailCodeSends = `-- name: CountEmailCodeSends :one
 SELECT count(*)::int AS sends
 FROM login_attempts
@@ -237,6 +284,120 @@ func (q *Queries) CreateWebSession(ctx context.Context, arg CreateWebSessionPara
 	return err
 }
 
+const deleteAccountAvatar = `-- name: DeleteAccountAvatar :execrows
+DELETE FROM avatars WHERE account_id = $1
+`
+
+func (q *Queries) DeleteAccountAvatar(ctx context.Context, accountID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAccountAvatar, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteAccountCredentials = `-- name: DeleteAccountCredentials :execrows
+DELETE FROM credentials WHERE account_id = $1
+`
+
+func (q *Queries) DeleteAccountCredentials(ctx context.Context, accountID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAccountCredentials, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteAccountEmails = `-- name: DeleteAccountEmails :execrows
+DELETE FROM account_emails WHERE account_id = $1
+`
+
+func (q *Queries) DeleteAccountEmails(ctx context.Context, accountID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAccountEmails, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteAccountMarks = `-- name: DeleteAccountMarks :execrows
+DELETE FROM account_marks WHERE account_id = $1
+`
+
+func (q *Queries) DeleteAccountMarks(ctx context.Context, accountID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAccountMarks, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteGroupMemberships = `-- name: DeleteGroupMemberships :execrows
+DELETE FROM group_members WHERE account_id = $1
+`
+
+func (q *Queries) DeleteGroupMemberships(ctx context.Context, accountID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteGroupMemberships, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteWebSessions = `-- name: DeleteWebSessions :execrows
+DELETE FROM web_sessions WHERE account_sub = $1
+`
+
+// demo 站自己的 cookie 会话投影。只撤 sessions 不删它，浏览器里那个 cookie 还能接着用。
+func (q *Queries) DeleteWebSessions(ctx context.Context, accountSub string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWebSessions, accountSub)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const emailHmacTaken = `-- name: EmailHmacTaken :one
+SELECT EXISTS (
+    SELECT 1 FROM accounts WHERE email_hmac = $1::text
+)::bool AS taken
+`
+
+// 只可能是「已注销且哈希尚未被擦除核验清空」的账号。active 账号平时不写
+// email_hmac，同邮箱的重复注册由 account_emails 的唯一索引挡。
+func (q *Queries) EmailHmacTaken(ctx context.Context, emailHmac string) (bool, error) {
+	row := q.db.QueryRow(ctx, emailHmacTaken, emailHmac)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
+const enqueueAvatarGc = `-- name: EnqueueAvatarGc :exec
+INSERT INTO gc_queue (kind, object_key, entity_type, entity_id, reason, purge_after)
+VALUES ('oss_object', $1::text, 'account', $2, 'delete',
+        now() + interval '30 days')
+ON CONFLICT (kind, object_key) DO UPDATE
+SET purge_after  = LEAST(gc_queue.purge_after, EXCLUDED.purge_after),
+    entity_type  = EXCLUDED.entity_type,
+    entity_id    = EXCLUDED.entity_id,
+    reason       = EXCLUDED.reason,
+    purged_at    = NULL,
+    abandoned_at = NULL,
+    last_error   = NULL
+`
+
+type EnqueueAvatarGcParams struct {
+	ObjectKey string
+	EntityID  pgtype.Int8
+}
+
+// 头像行删掉之后文件还要有人清。purge_after 与内容软删共用 30 天缓冲，
+// 不是留给「撤回注销」的（注销不可逆），而是给误操作与客服介入留窗口。
+func (q *Queries) EnqueueAvatarGc(ctx context.Context, arg EnqueueAvatarGcParams) error {
+	_, err := q.db.Exec(ctx, enqueueAvatarGc, arg.ObjectKey, arg.EntityID)
+	return err
+}
+
 const getAccountByEmail = `-- name: GetAccountByEmail :one
 SELECT a.id, a.sub, a.role, a.status, p.username, p.display_name
 FROM accounts a
@@ -268,6 +429,51 @@ func (q *Queries) GetAccountByEmail(ctx context.Context, email string) (GetAccou
 		&i.Status,
 		&i.Username,
 		&i.DisplayName,
+	)
+	return i, err
+}
+
+const getAccountForSelfDeletion = `-- name: GetAccountForSelfDeletion :one
+SELECT a.id,
+       a.sub,
+       a.status,
+       a.role,
+       COALESCE((SELECT e.email
+                 FROM account_emails e
+                 WHERE e.account_id = a.id
+                 ORDER BY e.is_primary DESC, e.id
+                 LIMIT 1), '')::text AS email,
+       COALESCE((SELECT av.url FROM avatars av WHERE av.account_id = a.id), '')::text AS avatar_url
+FROM web_sessions ws
+JOIN accounts a ON a.sub = ws.account_sub
+WHERE ws.id = $1::text
+  AND ws.revoked_at IS NULL
+  AND ws.expires_at > now()
+FOR UPDATE OF a
+`
+
+type GetAccountForSelfDeletionRow struct {
+	ID        int64
+	Sub       string
+	Status    string
+	Role      string
+	Email     string
+	AvatarUrl string
+}
+
+// 会话有效性一次判完；返回 primary 邮箱与头像 URL 供同一事务后续使用。
+// 邮箱取 `is_primary DESC` 而不是 JOIN primary：历史数据缺 primary 时也该能注销。
+// `FOR UPDATE OF a` 只锁账号行，不锁会话——注销期间并发的登出不该被阻塞。
+func (q *Queries) GetAccountForSelfDeletion(ctx context.Context, sessionID string) (GetAccountForSelfDeletionRow, error) {
+	row := q.db.QueryRow(ctx, getAccountForSelfDeletion, sessionID)
+	var i GetAccountForSelfDeletionRow
+	err := row.Scan(
+		&i.ID,
+		&i.Sub,
+		&i.Status,
+		&i.Role,
+		&i.Email,
+		&i.AvatarUrl,
 	)
 	return i, err
 }
@@ -496,6 +702,23 @@ func (q *Queries) GetPasswordResetTarget(ctx context.Context, lower string) (Get
 	return i, err
 }
 
+const insertAccountDeletedOutbox = `-- name: InsertAccountDeletedOutbox :exec
+INSERT INTO outbox_events (account_id, event_type, payload)
+VALUES ($1, 'account.deleted',
+        jsonb_build_object('sub', $2::text, 'closed_at', now()))
+`
+
+type InsertAccountDeletedOutboxParams struct {
+	AccountID  int64
+	AccountSub string
+}
+
+// 与注销同一个事务：事件写不出去，整个注销回滚——否则下游永远收不到。
+func (q *Queries) InsertAccountDeletedOutbox(ctx context.Context, arg InsertAccountDeletedOutboxParams) error {
+	_, err := q.db.Exec(ctx, insertAccountDeletedOutbox, arg.AccountID, arg.AccountSub)
+	return err
+}
+
 const insertRoleSetAudit = `-- name: InsertRoleSetAudit :exec
 
 INSERT INTO audit_log (actor_type, actor_id, actor_role, action,
@@ -556,6 +779,46 @@ func (q *Queries) ListPermissionsByRole(ctx context.Context, roleKey string) ([]
 	return items, nil
 }
 
+const lockEmailHmac = `-- name: LockEmailHmac :exec
+
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// ===== 注销账号（治理域 §7.3 / 数据生命周期 §5.2）=====
+// 注销与注册在同一把 advisory lock 上排队：否则「清掉旧哈希」与「检查哈希是否已占用」
+// 会交错，同一邮箱能在前一秒注销、后一秒重新建号，而旧哈希的擦除核验对象已经错位。
+// 键用 email_hmac 而不是明文邮箱——锁的名字也不该带 PII。
+func (q *Queries) LockEmailHmac(ctx context.Context, emailHmac string) error {
+	_, err := q.db.Exec(ctx, lockEmailHmac, emailHmac)
+	return err
+}
+
+const markAccountDeleted = `-- name: MarkAccountDeleted :execrows
+UPDATE accounts
+SET status          = 'deleted',
+    previous_status = NULL,
+    closed_at       = now(),
+    email_hmac      = $1::text,
+    updated_at      = now()
+WHERE id = $2
+  AND status = 'active'
+`
+
+type MarkAccountDeletedParams struct {
+	EmailHmac string
+	ID        int64
+}
+
+// 只允许 active → deleted（标准对象 §ST-1 第 6 条边）。状态不是 active 时
+// 影响行数为 0，调用方据此回滚，不能把 banned 的人「注销」成 deleted。
+func (q *Queries) MarkAccountDeleted(ctx context.Context, arg MarkAccountDeletedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markAccountDeleted, arg.EmailHmac, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markEmailVerified = `-- name: MarkEmailVerified :exec
 UPDATE account_emails
 SET verified_at = now()
@@ -572,6 +835,22 @@ type MarkEmailVerifiedParams struct {
 func (q *Queries) MarkEmailVerified(ctx context.Context, arg MarkEmailVerifiedParams) error {
 	_, err := q.db.Exec(ctx, markEmailVerified, arg.AccountID, arg.Email)
 	return err
+}
+
+const markUserDeleted = `-- name: MarkUserDeleted :execrows
+UPDATE users
+SET deleted_at = now()
+WHERE sub = $1
+  AND deleted_at IS NULL
+`
+
+// 治理域 §7.3：账号软删同步 demo 站投影。用户名仍在 profiles，作品外键不受影响。
+func (q *Queries) MarkUserDeleted(ctx context.Context, sub string) (int64, error) {
+	result, err := q.db.Exec(ctx, markUserDeleted, sub)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const purgeLoginAttempts = `-- name: PurgeLoginAttempts :exec
@@ -610,6 +889,36 @@ func (q *Queries) RecordLoginAttempt(ctx context.Context, arg RecordLoginAttempt
 		arg.Kind,
 	)
 	return err
+}
+
+const revokeAccountConsents = `-- name: RevokeAccountConsents :execrows
+UPDATE consents
+SET revoked_at = now()
+WHERE account_id = $1
+  AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeAccountConsents(ctx context.Context, accountID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeAccountConsents, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeAccountSessions = `-- name: RevokeAccountSessions :execrows
+UPDATE sessions
+SET revoked_at = now()
+WHERE account_id = $1
+  AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeAccountSessions(ctx context.Context, accountID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeAccountSessions, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const revokeSessionsBefore = `-- name: RevokeSessionsBefore :execrows

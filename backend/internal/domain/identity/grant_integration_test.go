@@ -228,7 +228,7 @@ func TestIntegrationGrantRoleRefusesBannedAccount(t *testing.T) {
 // TestIntegrationGrantCreatesAccountWithoutVerification 钉住「运维命令不发验证信」。
 //
 // 之前 `createThenPromote` 复用 `Register`，而 `cmd/admin-grant` 传的是
-// `identity.New(pool, nil, nil)`——没有 verification 服务。CI 上直接段错误：
+// `identity.New(pool, nil, nil, nil)`——没有 verification 服务。CI 上直接段错误：
 //
 //	panic: runtime error: invalid memory address or nil pointer dereference
 //	verification.(*Service).hash(...) → identifierKey(...) → Issue(...) → Register(...)
@@ -238,7 +238,7 @@ func TestIntegrationGrantRoleRefusesBannedAccount(t *testing.T) {
 func TestIntegrationGrantCreatesAccountWithoutVerification(t *testing.T) {
 	pool := testPool(t)
 	// 故意不传 verification：这正是 cmd/admin-grant 的构造方式。
-	s := New(pool, nil, nil)
+	s := New(pool, nil, nil, nil)
 
 	const email = "it-grant-noverify@example.com"
 	const username = "it-grant-noverify"
