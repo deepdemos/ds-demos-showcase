@@ -34,7 +34,10 @@ function runPrGuard({ title, body, files = ['backend/main.go'], additions = 1, d
         pull_request: { title, body, additions, deletions, changed_files: files.length },
       }),
     );
-    fs.writeFileSync(listPath, files.join('\n'));
+    fs.writeFileSync(
+      listPath,
+      files.length > 0 ? `${files.map((file) => JSON.stringify(file)).join('\n')}\n` : '',
+    );
     return spawnSync(process.execPath, [PR_SCRIPT], {
       cwd: ROOT,
       encoding: 'utf8',
@@ -309,26 +312,30 @@ test('file-size 跳过生成目录，但仍管上游手写文件', () => {
   }
 });
 
-test('parseChangedFiles：清单带不带行数都接受', () => {
+test('parseChangedFiles：按 JSON 行读取并保留换行、竖线与首尾空格', () => {
   const nl = String.fromCharCode(10);
-  assert.deepEqual(parseChangedFiles(`api/openapi.yaml|80|1${nl}backend/main.go|5|0${nl}`), [
+  const paths = [
     'api/openapi.yaml',
-    'backend/main.go',
-  ]);
-  assert.deepEqual(parseChangedFiles(`api/openapi.yaml${nl}backend/main.go${nl}`), [
-    'api/openapi.yaml',
-    'backend/main.go',
-  ]);
+    'backend/line\nbreak.go',
+    'backend/pipe|name.go',
+    'docs/带 空格.md',
+    ' backend/leading-space.go',
+  ];
+  const manifest = paths.map((file) => JSON.stringify(file)).join(nl) + nl;
+  assert.deepEqual(parseChangedFiles(manifest), paths);
+  assert.throws(() => parseChangedFiles(`api/openapi.yaml${nl}`), /JSON/);
+  assert.throws(() => parseChangedFiles(`["backend/main.go"]${nl}`), /JSON|字符串/);
 });
 
 test('parseChangedFiles：gh 清单只给路径，symlink/二进制没有额外状态位', () => {
-  // 生产者是 ci.yml 的 `gh api --paginate ... --jq '.[].filename'`：每行一个路径。
+  // 生产者是 ci.yml 的 `gh api --paginate ... --jq '.[].filename | @json'`：每行一个 JSON 字符串。
   // `git diff --name-status` 对 symlink 也只给 A/M（120000 只在 --raw 里出现），
   // 二进制只在 --numstat 里表现为 "-"；两者都不会进入这份清单。因此这里没有
-  // 可分支的 symlink/二进制格式，最接近真实输入就是普通路径行。
+  // 可分支的 symlink/二进制格式，最接近真实输入就是普通路径的 JSON 行。
   const nl = String.fromCharCode(10);
   const paths = ['assets/logo.bin', 'scripts/legacy-link', 'docs/带 空格.md'];
-  assert.deepEqual(parseChangedFiles(paths.join(nl)), paths);
+  const manifest = paths.map((file) => JSON.stringify(file)).join(nl) + nl;
+  assert.deepEqual(parseChangedFiles(manifest), paths);
   assert.equal(handwrittenFiles(paths).files, 3);
 });
 

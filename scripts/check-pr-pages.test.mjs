@@ -5,10 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { handwrittenFiles, validatePullRequest } from './check-pr.mjs';
+import { handwrittenFiles, parseChangedFiles, validatePullRequest } from './check-pr.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PR_SCRIPT = path.join(ROOT, 'scripts', 'check-pr.mjs');
+
+/** 按 CI 生产者的格式写清单：`gh api --jq '.[].filename | @json'` 每行一个 JSON 字符串。 */
+function buildManifest(files) {
+  return files.length > 0 ? `${files.map((file) => JSON.stringify(file)).join('\n')}\n` : '';
+}
 
 /** 跑真实的 check-pr.mjs 子进程：事件与清单走 main() 实际读取的两个环境变量。 */
 function runPrGuard({
@@ -18,6 +23,7 @@ function runPrGuard({
   additions = 1,
   deletions = 1,
   changedFiles = files.length,
+  manifest = buildManifest(files),
   writeManifest = true,
 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-guard-pages-'));
@@ -30,7 +36,7 @@ function runPrGuard({
         pull_request: { title, body, additions, deletions, changed_files: changedFiles },
       }),
     );
-    if (writeManifest) fs.writeFileSync(listPath, files.join('\n'));
+    if (writeManifest) fs.writeFileSync(listPath, manifest);
     return spawnSync(process.execPath, [PR_SCRIPT], {
       cwd: ROOT,
       encoding: 'utf8',
@@ -229,4 +235,76 @@ test('PR 门禁：纯文档完整分页豁免规模上限，但清单截断仍�
   assert.equal(truncated.status, 1, truncated.stdout + truncated.stderr);
   assert.match(truncated.stdout, /::error::.*清单/);
   assert.doesNotMatch(truncated.stdout, /pr-guard ok/);
+});
+
+test('PR 门禁：changed_files 缺失或非整数输入必须失败', () => {
+  const base = { title: 'feat: 描述', body: 'Closes #47', files: ['backend/main.go'] };
+  const invalidInputs = [
+    ['缺失', undefined],
+    ['null', null],
+    ['字符串数字', '1'],
+    ['小数', 1.5],
+    ['NaN', NaN],
+    ['Infinity', Infinity],
+    ['负数', -1],
+  ];
+  for (const [label, changedFiles] of invalidInputs) {
+    const pr =
+      changedFiles === undefined ? base : { ...base, changed_files: changedFiles };
+    const errors = validatePullRequest(pr);
+    assert.ok(
+      errors.some((error) => error.includes('changed_files')),
+      `${label}: ${errors.join('; ')}`,
+    );
+  }
+  assert.deepEqual(validatePullRequest({ ...base, changed_files: 1 }), []);
+});
+
+test('PR 门禁：文件名含换行、竖线或首尾空格时按 JSON 行完整保留', () => {
+  const files = [
+    'backend/line\nbreak.go',
+    'backend/pipe|name.go',
+    'web/public/archive/fonts/foo.woff2|not-a-shard.txt',
+    'docs/带 空格.md',
+    ' backend/leading-space.go',
+  ];
+  const manifest = buildManifest(files);
+  assert.deepEqual(parseChangedFiles(manifest), files);
+  const size = handwrittenFiles(files);
+  assert.equal(size.files, files.length);
+  assert.equal(size.skipped.length, 0);
+
+  const malformed = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+    manifest: files.join('\n'),
+  });
+  assert.equal(malformed.status, 1, malformed.stdout + malformed.stderr);
+  assert.match(malformed.stdout, /::error::.*清单/);
+  assert.doesNotMatch(malformed.stdout, /pr-guard ok/);
+});
+
+test('PR 门禁：含换行与竖线的文件名仍计入手写文件并受上限约束', () => {
+  const files = [
+    ...Array.from({ length: 19 }, (_, i) => `backend/f${i}.go`),
+    'backend/line\nbreak.go',
+    'web/public/archive/fonts/foo.woff2|not-a-shard.txt',
+  ];
+  const result = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+  });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /手写部分改动 21 个文件/);
+  assert.doesNotMatch(result.stdout, /清单不完整/);
+
+  const ok = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files: ['backend/line\nbreak.go', 'backend/pipe|name.go'],
+  });
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /pr-guard ok/);
 });
