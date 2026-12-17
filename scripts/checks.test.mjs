@@ -323,7 +323,7 @@ test('parseChangedFiles：清单带不带行数都接受', () => {
 });
 
 test('parseChangedFiles：gh 清单只给路径，symlink/二进制没有额外状态位', () => {
-  // 生产者是 ci.yml 的 `gh pr view --json files --jq '.files[].path'`：每行一个路径。
+  // 生产者是 ci.yml 的 `gh api --paginate ... --jq '.[].filename'`：每行一个路径。
   // `git diff --name-status` 对 symlink 也只给 A/M（120000 只在 --raw 里出现），
   // 二进制只在 --numstat 里表现为 "-"；两者都不会进入这份清单。因此这里没有
   // 可分支的 symlink/二进制格式，最接近真实输入就是普通路径行。
