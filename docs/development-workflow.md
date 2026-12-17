@@ -31,7 +31,7 @@
 - PR 标题必须是单一 Conventional Commit 类型（scope 允许字母/数字/点/连字符，可用 !）。
 - 一个 PR 只允许一类修改：功能、重构、格式化、文档不能混在一起；review 必须确认。
 - pr-guard 只限**改动文件数**：**手写部分** ≤20 个文件；超过直接打回，按“一类一 PR”拆分。
-- **改动文件清单按完整分页核对**：CI 用 `gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename'` 拉全量文件名；`gh pr view --json files` 只返回第一页（最多 100 个），不能当完整清单。`pr-guard` 在任何豁免之前核对清单条数与 PR payload 的 `changed_files`：读取失败、请求失败、截断或数量不一致一律直接失败，不按部分结果放行，也不退回 `changed_files` 估算。纯文档豁免与生成目录/字体分片规则只在清单完整核对通过后生效。
+- **改动文件清单按完整分页核对**：CI 用 `gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename | @json'` 拉全量文件名（每行一个 JSON 字符串，文件名里的换行、竖线、首尾空格等由 JSON 转义，避免被逐行或按竖线切分误读）；`gh pr view --json files` 只返回第一页（最多 100 个），不能当完整清单。`pr-guard` 在任何豁免之前核对清单条数与 PR payload 的 `changed_files`：清单格式非法、读取失败、请求失败、截断或数量不一致一律直接失败，不按部分结果放行，也不退回 `changed_files` 估算。纯文档豁免与生成目录/字体分片规则只在清单完整核对通过后生效。
 - **pr-guard 不限行数**。行数曾是「可 review 性」的代理，但在本仓库被生成物证明不可靠——一次契约改动会连带重生成上百行机器产物，按总量卡只会逼人砍测试。**单个文件多大由 `file-size` 管**（>500 行警告，>800 行失败），那才是「读不动」的直接判据。
 - **生成物不计入文件数**：`backend/internal/api/`（oapi-codegen）、`backend/internal/store/`（sqlc）、`web/src/api/gen/`（orval）三个目录下的文件不参与统计。它们不靠人眼 review，而是由 `contract` job「重新生成后 `git diff --exit-code`」校验，那道门禁比任何行数规则都可靠。往这份白名单加路径 = 声明该目录不再手写，需在 PR 说明里讲清；要放的是手写文件，正确做法是把它挪出去。当前 default（classic）的源码在 `web/`；其余前端源码由 `frontends.json.sources` 决定（目标态），每套前端有各自的生成目录，分别按同一规则校验。
 - **纯文档 PR 豁免规模上限**：改动全部位于 `docs/` 下时只校验标题类型与 issue 关联，不校验行数与文件数——设计文档天然上千行，按 500 行切会把一份连贯的设计切碎。混入任何非 `docs/` 文件即恢复规模校验（fail-closed）。
@@ -214,11 +214,14 @@ review 正文里必须有一段 `## 结论落地`：
 ### 盲审（agent 可派发子 agent）
 
 1. 派发一个不继承作者上下文的子 agent，只给仓库、PR 编号、AGENTS.md 和本文件。
-2. 审阅者执行：
+2. 审阅者执行（改动文件必须按完整分页拉取；`gh pr view --json files` 只返回第一页、最多 100 个，不能作为完整改动清单）：
 
-       gh pr view <PR> --json title,body,files,additions,deletions
+       gh pr view <PR> --json title,body,additions,deletions,changedFiles
+       gh api --paginate "repos/{owner}/{repo}/pulls/<PR>/files?per_page=100" --jq '.[].filename | @json'
        gh pr diff <PR>
        gh pr checks <PR>
+
+   分页拉到的文件名条数必须等于 `changedFiles`；按完整列表核对改动文件数与内容，不以第一页代替全量。
 
 3. 按清单逐条给结论，不允许只写 LGTM。
 4. 只要发现潜在问题就 request changes：
