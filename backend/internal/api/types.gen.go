@@ -78,6 +78,12 @@ const (
 	Table BenchmarkSummaryDisplayTier = "table"
 )
 
+// Defines values for ChannelMasterStatus.
+const (
+	ChannelActive     ChannelMasterStatus = "active"
+	ChannelDeprecated ChannelMasterStatus = "deprecated"
+)
+
 // Defines values for ClassificationDimension.
 const (
 	ClassificationDimensionGenre     ClassificationDimension = "genre"
@@ -1069,6 +1075,28 @@ type BenchmarkVersionSummary struct {
 	SourceType string  `json:"sourceType"`
 	SourceUrl  *string `json:"sourceUrl,omitempty"`
 	Version    string  `json:"version"`
+}
+
+// ChannelMaster defines model for ChannelMaster.
+type ChannelMaster struct {
+	// Code 渠道 code（`channels.code`），与 `demo_channels.channel` 外键一致
+	Code string `json:"code"`
+
+	// Name 渠道展示名（`channels.name`）
+	Name string `json:"name"`
+
+	// Status `active` 是当前可选渠道；`deprecated` 已停用，不能新发布或新上架，
+	// 仍返回供已发布渠道展示名字。
+	Status ChannelMasterStatus `json:"status"`
+}
+
+// ChannelMasterStatus `active` 是当前可选渠道；`deprecated` 已停用，不能新发布或新上架，
+// 仍返回供已发布渠道展示名字。
+type ChannelMasterStatus string
+
+// ChannelMasterList defines model for ChannelMasterList.
+type ChannelMasterList struct {
+	Items []ChannelMaster `json:"items"`
 }
 
 // Classification defines model for Classification.

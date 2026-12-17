@@ -938,6 +938,26 @@
         "optional": false
       }
     },
+    "ChannelMaster": {
+      "code": {
+        "type": "string",
+        "optional": false
+      },
+      "name": {
+        "type": "string",
+        "optional": false
+      },
+      "status": {
+        "type": "ChannelMasterStatus",
+        "optional": false
+      }
+    },
+    "ChannelMasterList": {
+      "items": {
+        "type": "[]ChannelMaster",
+        "optional": false
+      }
+    },
     "Classification": {
       "aliases": {
         "type": "[]string",
@@ -3374,6 +3394,10 @@
       "link",
       "table"
     ],
+    "ChannelMasterStatus": [
+      "active",
+      "deprecated"
+    ],
     "ClassificationDimension": [
       "genre",
       "subject",
@@ -3705,6 +3729,11 @@
     },
     "POST /api/v1/admin/benchmarks/import": {
       "method": "ImportBenchmarks",
+      "pathParams": 0,
+      "params": null
+    },
+    "GET /api/v1/admin/channels": {
+      "method": "ListAdminChannels",
       "pathParams": 0,
       "params": null
     },

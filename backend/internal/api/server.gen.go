@@ -26,6 +26,9 @@ type ServerInterface interface {
 	// 导入一份第三方基准快照
 	// (POST /api/v1/admin/benchmarks/import)
 	ImportBenchmarks(w http.ResponseWriter, r *http.Request)
+	// 渠道主数据（可选渠道与已停用渠道）
+	// (GET /api/v1/admin/channels)
+	ListAdminChannels(w http.ResponseWriter, r *http.Request)
 	// 管理端分类词表（含退役态与引用计数）
 	// (GET /api/v1/admin/classifications)
 	ListAdminClassifications(w http.ResponseWriter, r *http.Request)
@@ -368,6 +371,12 @@ func (_ Unimplemented) ListAdminAudit(w http.ResponseWriter, r *http.Request, pa
 // 导入一份第三方基准快照
 // (POST /api/v1/admin/benchmarks/import)
 func (_ Unimplemented) ImportBenchmarks(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 渠道主数据（可选渠道与已停用渠道）
+// (GET /api/v1/admin/channels)
+func (_ Unimplemented) ListAdminChannels(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1206,6 +1215,26 @@ func (siw *ServerInterfaceWrapper) ImportBenchmarks(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ImportBenchmarks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminChannels operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminChannels(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminChannels(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4349,6 +4378,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/admin/benchmarks/import", wrapper.ImportBenchmarks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/channels", wrapper.ListAdminChannels)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/admin/classifications", wrapper.ListAdminClassifications)
