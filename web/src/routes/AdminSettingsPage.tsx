@@ -90,6 +90,13 @@ function valuesEqual(item: SiteSettingItem, current: unknown, next: unknown): bo
   return current === next;
 }
 
+const UPLOAD_SETTING_HINTS: Record<string, string> = {
+  'demo.upload_package_mib':
+    '生效范围：仅影响之后发起的投稿与换包请求，不回写历史作品。生效时机：保存成功后，新请求开始时读取；已在处理的请求沿用发起时的上限。实际生效值取本站点值与部署上限（UPLOAD_MAX_PACKAGE_MIB）中的较小值，站点值只能收紧不能突破；未覆盖时用默认值再与部署上限取小，必须是正整数（MiB）。',
+  'demo.upload_extracted_mib':
+    '生效范围：仅影响之后发起的投稿与换包请求，不回写历史作品。生效时机：保存成功后，新请求开始时读取；已在处理的请求沿用发起时的上限。实际生效值取本站点值与解压安全硬上限中的较小值，站点值只能收紧不能突破；未覆盖时用默认值再与安全硬上限取小，必须是正整数（MiB）。',
+};
+
 function matchesDeepLink(item: SiteSettingItem, target: string | undefined): boolean {
   if (!target) return false;
   if (item.key === target) return true;
@@ -292,6 +299,11 @@ export function AdminSettingsPage() {
                         </span>
                       </div>
                       <p className="m-0 mt-1 text-sm text-gray-700">{item.description}</p>
+                      {item.key in UPLOAD_SETTING_HINTS ? (
+                        <p className="m-0 mt-1 text-xs text-gray-600">
+                          {UPLOAD_SETTING_HINTS[item.key]}
+                        </p>
+                      ) : null}
                       <p className="m-0 mt-1 text-xs text-gray-500">
                         当前值：{formatDisplayValue(item.value)} · 默认值：
                         {formatDisplayValue(item.defaultValue)}
