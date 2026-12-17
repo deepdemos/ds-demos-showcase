@@ -75,9 +75,6 @@ type Handler struct {
 	models      *model.Service       // nil 表示模型域未接线
 	demoRuntime *demo.Runtime
 
-	// maxUploadBytes 是上传包的体积硬上限，用来给请求体套 MaxBytesReader。
-	maxUploadBytes int64
-
 	// publicStatsCache 让公开概况不必每个请求都 count 一遍公开作品。
 	// 30 秒的滞后对这个页面是可见但可接受的；详情见 stats.go。
 	publicStatsCache publicStatsCache
@@ -89,11 +86,7 @@ func New(pinger Pinger, queries *store.Queries, identitySvc *identity.Service, m
 	if identitySvc != nil {
 		authz = identity.NewAuthorizer(identitySvc, identity.NewStorePermissionChecker(queries))
 	}
-	h := &Handler{pinger: pinger, queries: queries, identity: identitySvc, authz: authz, mailer: m, demos: demos}
-	if demos != nil {
-		h.maxUploadBytes = demos.MaxPackageBytes()
-	}
-	return h
+	return &Handler{pinger: pinger, queries: queries, identity: identitySvc, authz: authz, mailer: m, demos: demos}
 }
 
 // WithModels 注入模型域服务，返回自身以便链式组装。

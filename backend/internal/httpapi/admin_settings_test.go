@@ -193,8 +193,20 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		t.Fatalf("user PUT: expected 403, got %d", rec.Code)
 	}
 
-	// 空对象 / 未知键 / 类型不匹配均返回 422。
-	for _, body := range []string{`{}`, `{"no.such_key":true}`, `{"demo.auto_approve":"yes"}`} {
+	// 空对象 / 未知键 / 类型不匹配 / 上传上限非法值（非正数、非整数、溢出）均返回 422。
+	for _, body := range []string{
+		`{}`,
+		`{"no.such_key":true}`,
+		`{"demo.auto_approve":"yes"}`,
+		`{"demo.upload_package_mib":0}`,
+		`{"demo.upload_package_mib":-5}`,
+		`{"demo.upload_package_mib":12.5}`,
+		`{"demo.upload_package_mib":1.0000000000000000001}`,
+		`{"demo.upload_package_mib":1e30}`,
+		`{"demo.upload_extracted_mib":0}`,
+		`{"demo.upload_extracted_mib":0.99999999999999999}`,
+		`{"demo.upload_extracted_mib":99999999999999999999}`,
+	} {
 		badReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings", strings.NewReader(body))
 		badReq.AddCookie(adminCookie)
 		rec = httptest.NewRecorder()
@@ -202,6 +214,13 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("PUT %s: expected 422, got %d (%s)", body, rec.Code, rec.Body.String())
 		}
+	}
+	var badRows int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM site_settings WHERE key IN ('demo.upload_package_mib','demo.upload_extracted_mib')`).Scan(&badRows); err != nil {
+		t.Fatalf("count invalid setting rows: %v", err)
+	}
+	if badRows != 0 {
+		t.Fatalf("非法上传上限不应写入 site_settings，实际 %d 行", badRows)
 	}
 
 	// #800：对停用键发合法值也必须 422，且不能覆盖已有值行、不能落审计。

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
@@ -112,6 +113,10 @@ func (h *Handler) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 		newVal, ok := validateSettingValue(meta.ValueType, raw)
 		if !ok {
 			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, "设置项值类型不匹配："+key)
+			return
+		}
+		if err := demo.ValidateUploadSettingValue(key, raw); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, err.Error())
 			return
 		}
 
