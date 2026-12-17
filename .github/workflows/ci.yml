@@ -421,11 +421,11 @@ jobs:
         env:
           CHANGED_FILES_PATH: changed-files.txt
         run: node scripts/check-pr.mjs
-      - name: PR 必须有晚于最新 commit 的 review 评论
+      - name: PR 必须有晚于最新 commit 的非作者独立 review 评论
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/check-review.mjs
       - name: 失败处理指引
         if: failure()
-        run: echo "::error title=CI 门禁::PR 门禁失败。先读 docs/development-workflow.md：PR 必须关联 issue、单一类型、**手写部分**改动文件数不超限（生成物不计入，行数不限）、改动清单必须完整且与 GitHub changed_files 一致（分页失败/截断/不一致直接失败）、review 评论必须晚于最新 commit；CI 红或发现 bug 必须先建 issue；不确定的问题先 ask。"
+        run: echo "::error title=CI 门禁::PR 门禁失败。先读 docs/development-workflow.md：PR 必须关联 issue、单一类型、**手写部分**改动文件数不超限（生成物不计入，行数不限）、改动清单必须完整且与 GitHub changed_files 一致（分页失败/截断/不一致直接失败）、必须有晚于最新 commit 且由非 PR 作者提交且结论落地的有效 review 评论（作者自评、已撤销或身份无法确认的不算）；CI 红或发现 bug 必须先建 issue；不确定的问题先 ask。"
