@@ -6,11 +6,11 @@
 
 - 所有改动走 PR，禁止直接 push dev / main / release。
 - 每个 PR 必须关联 issue；没有 issue 不允许合并。
-- 每个 PR 必须经过独立 review，并在 PR 上留下晚于最新 commit 的 review 评论；有潜在问题禁止合并。
+- 每个 PR 必须经过独立 review（由非 PR 作者提交），并在 PR 上留下晚于最新 commit 的 review 评论；有潜在问题禁止合并。
 - 不确定先 ask：需求、边界、选型、数据、安全等任何不确定问题，都必须先问用户/负责人，不得自行假设。
 - 一个 PR 只做一类修改；规模过大直接打回拆分。
 - CI 红或发现 bug：先建 issue，再修复，PR 关联该 issue。
-- review 锁：只能经 PR 合并 + required checks + 对话解决 + review 结论；不强制其他 owner approve，作者可在 review 无阻断后自行合并。
+- review 锁：独立评审必须由非 PR 作者提交；只能经 PR 合并 + required checks + 对话解决 + review 结论；不强制其他 owner approve，作者可在 review 无阻断后自行合并。
 - 不允许绕过 review 流程、CI/ruleset、删除或弱化门禁。
 
 ## 1. Issue first
@@ -177,8 +177,9 @@ SQL（`backend/db/queries/demos.sql`）、Go（`backend/internal/httpapi/publish
 
 - dev / main / release 保留 PR 锁：只能经 PR 合并，required checks + 对话解决必须通过；不强制其他 owner approve。
 - 所有 review 结论必须用 gh pr review 提交到 PR（--comment / --request-changes；本地查看分支可用 SSH git fetch），普通 issue comment 不算，不能只在聊天里说“看过了”；作者可在无阻断项后自行合并。
-- review 评论必须晚于最新 commit；push 后旧 review 失效，必须重新 review。review 提交后重跑 pr-guard（gh run rerun <run-id> --failed）或等下一次 CI，避免旧红色结果留在 required check 上。
-- CI 的 pr-guard 会检查 PR 上有晚于最新 commit、body ≥10 字符的 review 评论；不足直接红。
+- 独立评审必须由非 PR 作者（GitHub 登录名与 PR 作者不同，大小写不敏感）提交；作者自己的 COMMENTED / APPROVED 不能充当独立评审。不强制 APPROVE 门槛，独立评审提交 CHANGES_REQUESTED 时仍由分支规则阻止合并。
+- review 评论必须晚于最新 commit；push 后旧 review 失效，必须重新 review。已撤销（DISMISSED）、待提交（PENDING）或身份无法确认（缺少 user.login）的 review 不能充当独立评审。review 提交后重跑 pr-guard（gh run rerun <run-id> --failed）或等下一次 CI，避免旧红色结果留在 required check 上。
+- CI 的 pr-guard 会分页读取全部 review，要求 PR 上至少有一条非 PR 作者、晚于最新 commit、body ≥10 字符的有效 review，并校验最新有效独立 review 的结论落地；只有作者自评、评审过期、已撤销或缺身份记录都会直接红。作者随后提交的评论不会覆盖独立评审的结论。
 - review 中遇到不确定的问题，必须要求作者先 ask 用户/负责人并记录结论；未经确认的假设视为潜在问题，禁止合并。
 
 ### review 结论落地（`check-review.mjs` 会校验）
@@ -234,7 +235,7 @@ review 正文里必须有一段 `## 结论落地`：
 - [ ] 手写部分改动 ≤20 个文件（三个生成目录不计入）；改动清单已按完整分页核对且与 GitHub `changed_files` 一致；行数不限，但单文件 >500 行会告警，>800 行直接失败。
 - [ ] file-size 警告文件是否被触碰；>800 行是否拆分。
 - [ ] CI 全绿：backend / frontend / ui-contract / file-size / contract / pr-guard / e2e（e2e 也是 required check）。
-- [ ] review 评论晚于最新 commit；push 后已重新 review。
+- [ ] review 评论晚于最新 commit、由非 PR 作者提交；push 后已重新独立 review。
 - [ ] 不确定的问题已 ask 并记录；没有未经确认的假设。
 - [ ] 有测试；bug 修复有复现测试；无占位/未使用代码。
 - [ ] 输入/上传/鉴权/SQL/密钥等安全边界无缺口。
@@ -250,7 +251,7 @@ review 正文里必须有一段 `## 结论落地`：
 | ui-contract | 控件库、Dev Room、注册名、接线检查（按变种/每套前端分别跑） |
 | file-size | 单文件 >500 警告，>800 失败；脚本自检 |
 | contract | 契约（目录表引用一致）、表结构静态检查、可变常量锚点、迁移门禁、**契约兼容**、**真库校验** |
-| pr-guard | issue 关联、单一标题、完整分页改动清单核对（与 `changed_files` 一致，失败/截断/不一致直接红）、手写部分 ≤20 文件（生成物不计，行数不限）、必须存在晚于最新 commit 的 review 评论 |
+| pr-guard | issue 关联、单一标题、完整分页改动清单核对（与 `changed_files` 一致，失败/截断/不一致直接红）、手写部分 ≤20 文件（生成物不计，行数不限）、必须存在晚于最新 commit、由非 PR 作者提交且结论落地的有效 review 评论（分页读取） |
 | e2e | 浏览器用例（真 Chromium + 真 API + 真 PG）：六个页面能打开、跳转落点对、代理没漏配，以及投稿→审核→发布→公开可见整条闭环。**required check** |
 
 - required checks：backend、frontend、ui-contract、file-size、contract、pr-guard、e2e（三个长期分支都启用）。`contract` 自 2026-11-01 起加入（ruleset `protect-dev` / `protect-main-release` 同步更新）。
