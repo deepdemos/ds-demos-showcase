@@ -184,50 +184,33 @@ function scanReferencesInto(relWithinWork, text, found) {
   }
 }
 
-const DELIMITERS = ' \t\r\n"\'`<>),;[]';
-const MAX_CARRY_CHARS = 64 * 1024;
+// 跨块重叠窗口：每次把上一块尾部与当前块拼接后再扫描，属性/函数前缀（如 src="、fetch('）
+// 落在上一块末尾、值落在下一块时仍能完整匹配；窗口大于读块与常见引用全长。
+const SCAN_OVERLAP_CHARS = 128 * 1024;
 
 /**
- * 流式越界引用扫描器：按块喂入文本，只保留最后一小段未闭合文本跨块检查，
- * 因此 >2 MiB 的 HTML/JS/CSS/JSON 也不会因大小被静默跳过。
+ * 流式越界引用扫描器：按块喂入文本并保留最近窗口跨块重叠扫描，
+ * 因此 >2 MiB 的 HTML/JS/CSS/JSON 与 URI 编码引用（如 src="%2e%2e/..."）都不会被漏掉。
  */
 export function createOutOfBoundsScanner(relWithinWork) {
   const found = new Set();
-  let carry = '';
-  const remember = (text) => {
-    scanReferencesInto(relWithinWork, text, found);
-    if (found.size >= 10) carry = '';
-  };
+  let overlap = '';
   return {
     update(chunk) {
-      if (!chunk) return;
-      const data = carry + chunk;
-      let cut = -1;
-      for (let i = data.length - 1; i >= 0; i -= 1) {
-        if (DELIMITERS.includes(data[i])) {
-          cut = i + 1;
-          break;
-        }
-      }
-      if (cut === -1) {
-        if (data.length > MAX_CARRY_CHARS) {
-          remember(data);
-          carry = '';
-        } else {
-          carry = data;
-        }
+      if (!chunk || found.size >= 10) return;
+      const combined = overlap + chunk;
+      scanReferencesInto(relWithinWork, combined, found);
+      if (found.size >= 10) {
+        overlap = '';
         return;
       }
-      remember(data.slice(0, cut));
-      carry = found.size >= 10 ? '' : data.slice(cut);
-      if (carry.length > MAX_CARRY_CHARS) {
-        remember(carry);
-        carry = '';
-      }
+      overlap =
+        combined.length > SCAN_OVERLAP_CHARS
+          ? combined.slice(-SCAN_OVERLAP_CHARS)
+          : combined;
     },
     finish() {
-      if (carry) remember(carry);
-      carry = '';
+      overlap = '';
       return [...found].slice(0, 10);
     },
   };

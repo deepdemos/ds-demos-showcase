@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { cli } from './legacy-export.mjs';
 import { extractPackage } from './legacy-export/bundle.mjs';
 import { runExport } from './legacy-export/export.mjs';
+import { findOutOfBoundsReferences } from './legacy-export/file-rules.mjs';
 import {
   SENTINELS,
   createSyntheticLegacySite,
@@ -70,6 +71,9 @@ const ALLOWED_FILES = [
   'demos/public-web/files/index.html',
   'demos/public-zip/files/index.html',
   'demos/public-zip/files/level.js',
+  'demos/raw-zip/files/data/notes.json',
+  'demos/raw-zip/files/pkg/content.txt',
+  'media/covers/public-image.png',
   'media/covers/public-link.webp',
   'media/covers/public-web-thumb.webp',
   'media/covers/public-web.webp',
@@ -155,7 +159,7 @@ test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字�
 
   // 旧栈 demos 白名单字段 + 公开范围（approved 且 sites 含 deep；Astra 独占/待审/驳回排除）。
   const demos = jsonl(path.join(env.equipment, 'data', 'demos.jsonl'));
-  assert.deepEqual(demos.map((row) => row.id), [1, 2, 3]);
+  assert.deepEqual(demos.map((row) => row.id), [1, 2, 3, 7, 8]);
   assert.deepEqual(Object.keys(demos[0]).sort(), [
     'author_id',
     'cover_thumb_url',
@@ -188,6 +192,11 @@ test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字�
   assert.equal(demos[2].demo_type, 'link');
   assert.equal(demos[2].external_url, 'https://example.com/demo-link');
   assert.equal(demos[2].cover_url, '/media/covers/public-link.webp');
+  assert.equal(demos[3].demo_type, 'image');
+  assert.equal(demos[3].cover_url, '/media/covers/public-image.png');
+  assert.equal(demos[3].cover_thumb_url, '/media/covers/public-image-missing-thumb.webp');
+  assert.equal(demos[4].demo_type, 'zip');
+  assert.equal(demos[4].external_url, null);
   const demosText = fsSync.readFileSync(path.join(env.equipment, 'data', 'demos.jsonl'), 'utf8');
   assert.ok(!demosText.includes(SENTINELS.idempotencyKey));
   assert.ok(!demosText.includes(SENTINELS.internalContentHash));
@@ -235,7 +244,7 @@ test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字�
   // 文件：公开作品所需文件 + 引用到的旧栈 cover_url/cover_thumb_url；不复制整卷。
   const filePaths = manifest.files.entries.map((entry) => entry.path);
   assert.deepEqual([...filePaths].sort(), ALLOWED_FILES);
-  assert.equal(manifest.files.count, 11);
+  assert.equal(manifest.files.count, 14);
   assert.equal(manifest.files.bytes, manifest.files.entries.reduce((sum, item) => sum + item.size, 0));
   assert.deepEqual(listFilesRecursive(path.join(env.equipment, 'files')), filePaths);
   for (const entry of manifest.files.entries) {
@@ -243,6 +252,21 @@ test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字�
     assert.equal(entry.archivePath, `files/${entry.path}`);
   }
   assert.ok(filePaths.some((item) => item === 'media/covers/public-link.webp'));
+  // F7：无根 index 的任意 zip 全部文件进入公开载荷；F8：image 无 files/ 目录，仅封面进入载荷并记录缺失缩略图。
+  assert.equal(readExtracted(env, 'files/demos/raw-zip/files/pkg/content.txt'), 'ZIP_ARBITRARY_CONTENT');
+  assert.equal(readExtracted(env, 'files/demos/raw-zip/files/data/notes.json'), '{"zip":true}');
+  assert.equal(readExtracted(env, 'files/media/covers/public-image.png'), 'COVER_IMAGE_OK');
+  assert.ok(!fsSync.existsSync(path.join(env.site.worksRoot, 'demos/public-image')));
+  assert.equal(manifest.summary.missingFiles, 1);
+  assert.deepEqual(manifest.missingFiles, [
+    {
+      path: 'media/covers/public-image-missing-thumb.webp',
+      role: 'thumbnail',
+      reason: 'missing-thumbnail',
+      workId: 7,
+      slug: 'public-image',
+    },
+  ]);
 
   // 隔离项：日志、可执行、敏感配置、越界引用、入口缺失工作、非法 slug 候选。
   const quarantineByPath = new Map(manifest.quarantine.entries.map((item) => [item.path, item]));
@@ -273,8 +297,8 @@ test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字�
   assert.ok(!blobText.includes(SENTINELS.outside), '越界引用的目标文件本身不能被复制');
 
   // 跳过原因与每个候选作品唯一结果。
-  assert.equal(manifest.summary.candidateWorks, 5);
-  assert.equal(manifest.summary.exportedWorks, 3);
+  assert.equal(manifest.summary.candidateWorks, 7);
+  assert.equal(manifest.summary.exportedWorks, 5);
   assert.equal(manifest.summary.quarantinedWorks, 2);
   assert.equal(manifest.summary.excludedDemos, 3);
   for (const reason of ['temp-download', 'backup', 'session-trail', 'unrelated', 'status-pending', 'non-main-channel', 'status-rejected']) {
@@ -302,7 +326,7 @@ test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字�
   assert.equal(bundle.format, 'legacy-export-bundle/v1');
   assert.equal(bundle.chunkSize, 256 * 1024);
   assert.equal(bundle.report.cleanup.removed, true);
-  assert.equal(bundle.report.summary.files.count, 11);
+  assert.equal(bundle.report.summary.files.count, 14);
   assert.equal(bundle.report.summary.quarantine.count, 7);
   assert.equal(bundle.report.summary.skipped.byReason['temp-download'] >= 1, true);
 });
@@ -325,8 +349,8 @@ test('只读盘点模式不生成批次包，仍记录源时间、文件数量�
   assert.equal(result.manifest.source.second, null);
   assert.equal(result.manifest.source.journalMode, 'wal');
   assert.match(result.manifest.source.capturedAt, /^\d{4}-\d{2}-\d{2}T/);
-  assert.equal(result.manifest.summary.exportedWorks, 3);
-  assert.equal(result.manifest.summary.files.count, 11);
+  assert.equal(result.manifest.summary.exportedWorks, 5);
+  assert.equal(result.manifest.summary.files.count, 14);
   assert.equal(
     result.manifest.summary.files.bytes,
     result.manifest.files.entries.reduce((sum, item) => sum + item.size, 0),
@@ -359,6 +383,18 @@ test('>2 MiB 文本与 .vue/.ts/.yaml 流式扫描越界引用，大文本安全
   env.site.writeStorage('demos/public-web/files/App.vue', '<template><img src="../../../../outside.txt"></template>');
   env.site.writeStorage('demos/public-web/files/main.ts', "const r = fetch('../../../outside.txt');");
   env.site.writeStorage('demos/public-web/files/config.yaml', 'path: "../../../outside.txt"');
+  // F9：URI 编码越界引用小文本命中，且 src=" 前缀落在 64 KiB 块末尾、编码值在下一块时仍命中。
+  const encodedRef = '%2e%2e/%2e%2e/secret.txt';
+  assert.equal(
+    findOutOfBoundsReferences('index.html', `<img src="${encodedRef}">`).length,
+    1,
+  );
+  env.site.writeStorage('demos/public-web/files/encoded-small.html', `<img src="${encodedRef}">`);
+  const crossPrefix = 'x'.repeat(64 * 1024 - '<img src="'.length);
+  env.site.writeStorage(
+    'demos/public-web/files/encoded-cross.html',
+    `${crossPrefix}<img src="${encodedRef}">`,
+  );
   const { manifest } = await exportAndExtract(env);
   const byPath = new Map(manifest.quarantine.entries.map((item) => [item.path, item]));
   for (const rel of [
@@ -366,6 +402,8 @@ test('>2 MiB 文本与 .vue/.ts/.yaml 流式扫描越界引用，大文本安全
     'demos/public-web/files/App.vue',
     'demos/public-web/files/main.ts',
     'demos/public-web/files/config.yaml',
+    'demos/public-web/files/encoded-small.html',
+    'demos/public-web/files/encoded-cross.html',
   ]) {
     assert.equal(byPath.get(rel)?.kind, 'out-of-bounds', rel);
     assert.equal(byPath.get(rel)?.reason, 'out-of-bounds-reference', rel);
@@ -381,7 +419,7 @@ test('>2 MiB 文本与 .vue/.ts/.yaml 流式扫描越界引用，大文本安全
     createHash('sha256').update(largeSafe).digest('hex'),
   );
   assert.equal(readExtracted(env, 'files/demos/public-zip/files/large-safe.html'), largeSafe);
-  assert.equal(manifest.summary.files.count, 12);
+  assert.equal(manifest.summary.files.count, 15);
 });
 
 test('CLI inventory/export 参数接线与密钥文件加载可用', async (t) => {
@@ -410,8 +448,8 @@ test('CLI inventory/export 参数接线与密钥文件加载可用', async (t) =
   assert.equal(inventory.err, '');
   const inventoryJson = JSON.parse(inventory.out);
   assert.equal(inventoryJson.status, 'inventory');
-  assert.equal(inventoryJson.summary.exportedWorks, 3);
-  assert.equal(inventoryJson.summary.files.count, 11);
+  assert.equal(inventoryJson.summary.exportedWorks, 5);
+  assert.equal(inventoryJson.summary.files.count, 14);
   assert.equal(inventoryJson.cleanup.removed, true);
 
   const keyFile = path.join(env.base, 'export.key');

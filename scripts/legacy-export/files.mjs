@@ -114,7 +114,7 @@ async function ensureEntryAllowed(state, demo, stageDir) {
   );
   const detail =
     hit?.relWithinWork ??
-    (requirement.kind === 'candidates' ? requirement.candidates[0] : 'image-file');
+    (requirement.kind === 'candidates' ? requirement.candidates[0] : 'work-file');
   await demoteWorkToQuarantine(state, stageDir, {
     kind: hit?.kind === 'out-of-bounds' ? 'out-of-bounds' : 'work-quarantined',
     reason: hit
@@ -202,6 +202,11 @@ export async function collectWorkState({
       };
       return state;
     }
+    await collectMedia(state, demo, { worksRoot, stageDir, hooks, maxRetries });
+    return state;
+  }
+  // 旧栈 image 图即作品，不创建 demos/<slug>/files/；只按封面/缩略图等媒体路径收集并记录缺失。
+  if (demo.demo_type === 'image') {
     await collectMedia(state, demo, { worksRoot, stageDir, hooks, maxRetries });
     return state;
   }
@@ -346,7 +351,7 @@ export async function refreshWorkState({
 }) {
   const changes = [];
   if (state.workQuarantine) return { state, changes };
-  if (demo.demo_type === 'link') {
+  if (demo.demo_type === 'link' || demo.demo_type === 'image') {
     await refreshMedia(state, demo, { worksRoot, stageDir, hooks, maxRetries }, changes);
     return { state, changes };
   }

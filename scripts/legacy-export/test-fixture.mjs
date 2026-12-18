@@ -181,6 +181,8 @@ export function createSyntheticLegacySite(rootDir) {
       (4,'pending-work','待审作品','',NULL,NULL,'web',NULL,'${SENTINELS.pendingPrompt}',NULL,'pending',999,99,1,NULL,NULL,NULL,NULL,3,NULL,NULL,NULL,NULL,'deep','zh',0,0,0,0,0,0,0,'2026-03-01T00:00:00Z','2026-03-01T00:00:00Z'),
       (5,'astra-work','Astra 独占作品','',NULL,NULL,'web',NULL,NULL,NULL,'approved',5,0,2,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'astra','en',0,0,0,0,0,0,0,'2026-03-02T00:00:00Z','2026-03-02T00:00:00Z'),
       (6,'rejected-work','已驳回作品','',NULL,NULL,'web',NULL,'${SENTINELS.rejectedPrompt}',NULL,'rejected',0,0,1,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'deep','zh',0,0,0,0,0,0,0,'2026-03-03T00:00:00Z','2026-03-03T00:00:00Z'),
+      (7,'public-image','公开图片作品','可公开的图片作品','/media/covers/public-image.png','/media/covers/public-image-missing-thumb.webp','image',NULL,NULL,NULL,'approved',3,0,1,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'deep','zh',0,0,0,0,0,0,0,'2026-02-20T00:00:00Z','2026-02-20T00:00:00Z'),
+      (8,'raw-zip','公开无入口压缩包','任意 zip 无根 index',NULL,NULL,'zip',NULL,NULL,NULL,'approved',4,1,2,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'deep','zh',0,0,0,0,0,0,0,'2026-02-25T00:00:00Z','2026-02-25T00:00:00Z'),
       (10,'missing-entry','入口缺失作品','',NULL,NULL,'web',NULL,NULL,NULL,'approved',5,1,1,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'deep','zh',0,0,0,0,0,0,0,'2026-03-05T00:00:00Z','2026-03-05T00:00:00Z'),
       (11,'../escape','非法 slug 作品','',NULL,NULL,'web',NULL,NULL,NULL,'approved',1,0,1,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'deep','zh',0,0,0,0,0,0,0,'2026-03-06T00:00:00Z','2026-03-06T00:00:00Z');
     INSERT INTO models VALUES
@@ -229,6 +231,9 @@ export function createSyntheticLegacySite(rootDir) {
 
   writeStorage('demos/public-zip/files/index.html', '<h1>zip game</h1><script src="level.js"></script>');
   writeStorage('demos/public-zip/files/level.js', 'console.log(1);');
+  // 任意 zip：没有根 index.html / index.svg，全部文件与数据行都必须进入公开载荷。
+  writeStorage('demos/raw-zip/files/pkg/content.txt', 'ZIP_ARBITRARY_CONTENT');
+  writeStorage('demos/raw-zip/files/data/notes.json', '{"zip":true}');
   writeStorage('demos/pending-work/files/index.html', SENTINELS.pending);
   writeStorage('demos/astra-work/files/index.html', SENTINELS.astra);
   writeStorage('demos/rejected-work/files/index.html', SENTINELS.rejected);
@@ -238,6 +243,8 @@ export function createSyntheticLegacySite(rootDir) {
   writeStorage('media/covers/public-web-thumb.webp', 'THUMB_WEB_OK');
   writeStorage('media/covers/public-zip.png', 'COVER_ZIP_OK');
   writeStorage('media/covers/public-link.webp', 'COVER_LINK_OK');
+  // image 作品不创建 demos/<slug>/files/，只有封面媒体；cover_thumb_url 指向缺失文件以验证缺失记录。
+  writeStorage('media/covers/public-image.png', 'COVER_IMAGE_OK');
   writeStorage('media/covers/unused.webp', SENTINELS.unreferencedMedia);
 
   writeStorage('downloads/old-download.zip', SENTINELS.excludedDownload);

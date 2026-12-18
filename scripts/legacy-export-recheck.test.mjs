@@ -133,14 +133,17 @@ test('导出窗口内编辑/撤回/删除/新增与文件变化会识别变化�
   assert.equal(changeKinds['demos/files-target/files/new.txt'], 'added');
   assert.equal(changeKinds['demos/files-target/files/temp-delete.txt'], 'removed');
 
-  // 重核后以第二次快照为准；link 作品保留 external_url，撤回/删除/新增中作品不进入载荷。
+  // 重核后以第二次快照为准；link/image/任意 zip 保留，撤回/删除/新增中作品不进入载荷。
   const demos = jsonl(path.join(env.extractedDir, 'data', 'demos.jsonl'));
-  assert.deepEqual(demos.map((row) => row.id), [1, 3, 22]);
+  assert.deepEqual(demos.map((row) => row.id), [1, 3, 7, 8, 22]);
   assert.equal(demos[0].title, '编辑后的标题');
   assert.equal(demos[0].description, 'changed-during-export');
   assert.equal(demos[1].demo_type, 'link');
   assert.equal(demos[1].external_url, 'https://example.com/demo-link');
-  assert.equal(demos[2].title, '只改文件不改数据行');
+  assert.equal(demos[2].demo_type, 'image');
+  assert.equal(demos[2].cover_url, '/media/covers/public-image.png');
+  assert.equal(demos[3].demo_type, 'zip');
+  assert.equal(demos[4].title, '只改文件不改数据行');
   assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'users.jsonl')), [
     { id: 1, username: 'alice', display_name: 'Alice 公开' },
     { id: 2, username: 'bob', display_name: 'Bob 公开' },
@@ -162,6 +165,9 @@ test('导出窗口内编辑/撤回/删除/新增与文件变化会识别变化�
     'demos/public-web/files/data/info.json',
     'demos/public-web/files/index.html',
     'demos/public-web/files/new.txt',
+    'demos/raw-zip/files/data/notes.json',
+    'demos/raw-zip/files/pkg/content.txt',
+    'media/covers/public-image.png',
     'media/covers/public-link.webp',
     'media/covers/public-web-thumb.webp',
     'media/covers/public-web.webp',
@@ -230,7 +236,7 @@ test('读取中变化的文件重试 2 次；稳定后采用新内容，持续�
   assert.equal(flappingEntry.reason, 'changed-during-export');
   assert.equal(flappingEntry.blob, null);
   assert.ok(!manifest.files.entries.some((item) => item.path.includes('flapping.txt')));
-  assert.equal(manifest.summary.files.count, 12);
+  assert.equal(manifest.summary.files.count, 15);
   assert.equal(
     manifest.summary.files.bytes,
     manifest.files.entries.reduce((sum, item) => sum + item.size, 0),

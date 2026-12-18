@@ -8,13 +8,14 @@ import {
 } from './file-rules.mjs';
 
 /**
- * 旧栈 demos 没有 entry_file 列：按旧栈存储约定推断入口要求。
- * web/zip 以 files/ 根下的 index.html 为标准入口（single_file=svg 时优先 index.svg）；
- * link 无本地文件，image 只要求 files/ 下至少有一个可导出文件。
+ * 旧栈 demos 没有 entry_file 列：按旧栈文档 Demo域类图与数据结构.md §4.2 推断入口要求。
+ * 只有 web 要求 files/ 根下 index.html（single_file=svg 时优先 index.svg）；
+ * zip 是任意 zip、不要求根 index（只要求至少一个可导出文件）；
+ * link 与 image 不创建 files/ 目录（link 导出 external_url，image 按封面媒体收集）。
  */
 export function entryRequirement(demo) {
-  if (demo.demo_type === 'link') return { kind: 'none' };
-  if (demo.demo_type === 'image') return { kind: 'any-file' };
+  if (demo.demo_type === 'link' || demo.demo_type === 'image') return { kind: 'none' };
+  if (demo.demo_type === 'zip') return { kind: 'any-file' };
   return {
     kind: 'candidates',
     candidates: demo.single_file === 'svg' ? ['index.svg', 'index.html'] : ['index.html', 'index.svg'],
