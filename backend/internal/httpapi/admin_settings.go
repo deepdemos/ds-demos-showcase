@@ -131,7 +131,7 @@ func (h *Handler) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 			unavailable(w, err)
 			return
 		}
-		if reflect.DeepEqual(oldVal, newVal) {
+		if settingValueUnchanged(meta.ValueType, meta.CurrentValue, raw, oldVal, newVal) {
 			// 设置域设计 §5.3：值没变的键不写审计。
 			continue
 		}
@@ -236,6 +236,21 @@ func mapSiteSettingItems(rows []store.ListActiveSiteSettingsRow) ([]api.SiteSett
 		})
 	}
 	return items, nil
+}
+
+// settingValueUnchanged 判断本次提交的值与当前生效值是否相同。
+// number 类型按原始 JSON 数字字面量做精确比较（big.Rat），不能用 float64 解码结果：
+// json.Unmarshal 会把 180.0000000000000001 舍入成 180，与提交的 180 相等而跳过写入，
+// 数据库继续保留历史非法小数，读取侧回退默认 90 天并可能提前清理通知（#796）。
+func settingValueUnchanged(valueType string, currentRaw, nextRaw []byte, oldVal, newVal any) bool {
+	if valueType == "number" {
+		oldRat, oldOK := new(big.Rat).SetString(string(bytes.TrimSpace(currentRaw)))
+		newRat, newOK := new(big.Rat).SetString(string(bytes.TrimSpace(nextRaw)))
+		if oldOK && newOK {
+			return oldRat.Cmp(newRat) == 0
+		}
+	}
+	return reflect.DeepEqual(oldVal, newVal)
 }
 
 // validateSettingValue 按 setting_keys.value_type 校验原始 JSON 值类型，与 15-settings.sql 的 CHECK 同口径。

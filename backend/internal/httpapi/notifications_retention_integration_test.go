@@ -443,6 +443,10 @@ VALUES ($1, 'notify.retention_days', 'number', '0'::jsonb)`, userAccount.ID); er
 		assertRemainingNotificationKeys(t, pool, userAccount.ID, "fresh-legacy-user")
 	})
 
+	t.Run("历史高精度站点值修正为整数后清理期限生效", func(t *testing.T) {
+		testLegacyHighPrecisionSiteRetention(t, h, pool, adminSID, idSvc)
+	})
+
 	t.Run("账号隔离", func(t *testing.T) {
 		resetSiteRetention()
 		setSiteSettingForTest(t, h, adminSID, `{"notify.retention_days":30}`)
