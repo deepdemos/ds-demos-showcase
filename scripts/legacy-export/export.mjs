@@ -7,38 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { extractAllowedDataset, workFingerprints } from './allowlist.mjs';
 import { ARCHIVE_MAGIC, DEFAULT_CHUNK_SIZE, PackageWriter, isValidBatchId } from './bundle.mjs';
+import { assertPrivateLocation } from './file-rules.mjs';
 import { DEFAULT_COPY_RETRIES, collectWorkState, listTopLevelSkipped, refreshWorkState } from './files.mjs';
 import { buildArtifacts } from './manifest.mjs';
 import { captureSnapshot } from './snapshot.mjs';
 
 function idKey(value) {
   return value === null || value === undefined ? null : String(value);
-}
-
-function isSameOrInside(parent, child) {
-  const rel = path.relative(path.resolve(parent), path.resolve(child));
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
-
-function assertPrivateStaging({ outDir, worksRoot, sqlitePath, label }) {
-  const resolved = path.resolve(outDir);
-  if (isSameOrInside(worksRoot, resolved)) {
-    throw new Error(`${label}不能位于旧站存储目录内（不得把导出写进旧站/公开目录）`);
-  }
-  const dbDir = path.dirname(path.resolve(sqlitePath));
-  if (isSameOrInside(dbDir, resolved)) {
-    throw new Error(`${label}不能位于旧站数据库目录内`);
-  }
-  const segments = resolved.toLowerCase().split(/[\\/]+/).filter(Boolean);
-  const hasPublic = segments.some(
-    (segment, index) =>
-      segment === '.git' ||
-      (index > 0 && segment === 'web' && (segments[index + 1] === 'public' || segments[index + 1] === 'dist')),
-  );
-  if (hasPublic) {
-    throw new Error(`${label}不能位于仓库/公开静态目录（web/public、web/dist、.git 等）`);
-  }
-  return resolved;
 }
 
 async function exists(target) {
@@ -81,12 +56,19 @@ export async function runExport(options) {
   if (!inventoryOnly) {
     if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('导出需要 32 字节密钥');
     if (!outDir) throw new Error('导出需要 --out 私有输出去向');
-    resolvedOut = assertPrivateStaging({ outDir, worksRoot: resolvedWorks, sqlitePath: resolvedSqlite, label: '导出输出目录' });
+    resolvedOut = await assertPrivateLocation({
+      target: outDir,
+      label: '导出输出目录',
+      worksRoot: resolvedWorks,
+      sqlitePath: resolvedSqlite,
+    });
   }
-  const tempBase = path.resolve(tempRoot ?? os.tmpdir());
-  if (isSameOrInside(resolvedWorks, tempBase) || isSameOrInside(path.dirname(resolvedSqlite), tempBase)) {
-    throw new Error('临时工作区不能位于旧站目录内');
-  }
+  const tempBase = await assertPrivateLocation({
+    target: tempRoot ?? os.tmpdir(),
+    label: '临时工作区',
+    worksRoot: resolvedWorks,
+    sqlitePath: resolvedSqlite,
+  });
   if (tempBase === path.parse(tempBase).root) throw new Error('临时工作区不能直接使用磁盘根目录');
 
   await fs.mkdir(tempBase, { recursive: true, mode: 0o700 });

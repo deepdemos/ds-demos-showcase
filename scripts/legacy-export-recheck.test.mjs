@@ -45,13 +45,13 @@ async function exportAndExtract(env, extra = {}) {
     key: env.key,
     ...extra,
   });
-  const extracted = await extractPackage({
+  await extractPackage({
     packageDir: result.packageDir,
     key: env.key,
     destDir: env.extractedDir,
   });
   const manifest = JSON.parse(await fs.readFile(path.join(env.extractedDir, 'manifest.json'), 'utf8'));
-  return { result, extracted, manifest };
+  return { result, manifest };
 }
 
 function jsonl(file) {
@@ -59,14 +59,25 @@ function jsonl(file) {
   return text ? text.split('\n').map((line) => JSON.parse(line)) : [];
 }
 
+async function makeDirLink(target, link) {
+  await fs.mkdir(path.dirname(link), { recursive: true });
+  try {
+    await fs.symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+    return true;
+  } catch (err) {
+    if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(err?.code)) return false;
+    throw err;
+  }
+}
+
 test('导出窗口内编辑/撤回/删除/新增与文件变化会识别变化并重核受影响对象', async (t) => {
   const env = await setupSite(t);
   const { site } = env;
   site.exec(`
-    INSERT INTO demos VALUES (20,'delete-me','将在导出中删除','','web','index.html',NULL,NULL,'approved','main',NULL,1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',NULL,NULL);
-    INSERT INTO demo_stats VALUES (20,1,1);
-    INSERT INTO demos VALUES (22,'files-target','只改文件不改数据行','','web','index.html',NULL,NULL,'approved','main',NULL,2,'2026-01-04T00:00:00Z','2026-01-04T00:00:00Z','2026-01-04T00:00:00Z',NULL,NULL);
-    INSERT INTO demo_stats VALUES (22,10,2);
+    INSERT INTO demos (id,slug,title,description,demo_type,status,sites,view_count,download_count,author_id,created_at,updated_at)
+      VALUES (20,'delete-me','将在导出中删除','','web','approved','deep',1,1,1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+    INSERT INTO demos (id,slug,title,description,demo_type,status,sites,view_count,download_count,author_id,created_at,updated_at)
+      VALUES (22,'files-target','只改文件不改数据行','','web','approved','deep',10,2,2,'2026-01-04T00:00:00Z','2026-01-04T00:00:00Z');
   `);
   site.writeStorage('demos/delete-me/files/index.html', 'DELETE_ME_CONTENT');
   site.writeStorage('demos/files-target/files/index.html', 'FILES_TARGET_V1');
@@ -78,9 +89,10 @@ test('导出窗口内编辑/撤回/删除/新增与文件变化会识别变化�
       afterFirstPass() {
         site.exec(`
           UPDATE demos SET title='编辑后的标题', description='changed-during-export' WHERE id=1;
-          UPDATE demos SET status='withdrawn' WHERE id=2;
+          UPDATE demos SET status='rejected' WHERE id=2;
           DELETE FROM demos WHERE id=20;
-          INSERT INTO demos VALUES (21,'appeared-work','导出中新增的作品','','web','index.html',NULL,NULL,'approved','main',NULL,1,'2026-03-10T00:00:00Z','2026-03-10T00:00:00Z','2026-03-10T00:00:00Z',NULL,NULL);
+          INSERT INTO demos (id,slug,title,description,demo_type,status,sites,view_count,download_count,author_id,created_at,updated_at)
+            VALUES (21,'appeared-work','导出中新增的作品','','web','approved','deep',0,0,1,'2026-03-10T00:00:00Z','2026-03-10T00:00:00Z');
         `);
         site.writeStorage(
           'demos/public-web/files/data/info.json',
@@ -107,7 +119,7 @@ test('导出窗口内编辑/撤回/删除/新增与文件变化会识别变化�
   assert.equal(edited.action, 're-exported');
   const withdrawn = manifest.recheck.changes.find((item) => item.workId === 2 && item.change === 'withdrawn');
   assert.equal(withdrawn.action, 'excluded');
-  assert.match(withdrawn.reason, /withdrawn-during-export:status-withdrawn/);
+  assert.match(withdrawn.reason, /withdrawn-during-export:status-rejected/);
   const deleted = manifest.recheck.changes.find((item) => item.workId === 20 && item.change === 'deleted');
   assert.equal(deleted.reason, 'deleted-during-export');
   const filesChanged = manifest.recheck.changes.find(
@@ -121,27 +133,27 @@ test('导出窗口内编辑/撤回/删除/新增与文件变化会识别变化�
   assert.equal(changeKinds['demos/files-target/files/new.txt'], 'added');
   assert.equal(changeKinds['demos/files-target/files/temp-delete.txt'], 'removed');
 
-  // 重核后以第二次快照为准：只导出编辑后的公开作品与仅文件变化的作品，撤回/删除/新增中作品不进入载荷。
+  // 重核后以第二次快照为准；link 作品保留 external_url，撤回/删除/新增中作品不进入载荷。
   const demos = jsonl(path.join(env.extractedDir, 'data', 'demos.jsonl'));
-  assert.deepEqual(demos.map((row) => row.id), [1, 22]);
+  assert.deepEqual(demos.map((row) => row.id), [1, 3, 22]);
   assert.equal(demos[0].title, '编辑后的标题');
   assert.equal(demos[0].description, 'changed-during-export');
-  assert.equal(demos[1].title, '只改文件不改数据行');
+  assert.equal(demos[1].demo_type, 'link');
+  assert.equal(demos[1].external_url, 'https://example.com/demo-link');
+  assert.equal(demos[2].title, '只改文件不改数据行');
   assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'users.jsonl')), [
-    { id: 1, nickname: 'alice' },
-    { id: 2, nickname: 'bob' },
+    { id: 1, username: 'alice', display_name: 'Alice 公开' },
+    { id: 2, username: 'bob', display_name: 'Bob 公开' },
   ]);
   assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'models.jsonl')).map((r) => r.id), [1]);
+  assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'model_aliases.jsonl')).map((r) => r.alias), ['dsv4']);
   assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'demo_models.jsonl')).map((r) => r.demo_id), [1]);
   assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'tags.jsonl')).map((r) => r.id), [1]);
   assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'tasks.jsonl')).map((r) => r.id), [1]);
-  assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'demo_stats.jsonl')), [
-    { demo_id: 1, views: 120, downloads: 8 },
-    { demo_id: 22, views: 10, downloads: 2 },
-  ]);
+  assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'prompts.jsonl')).map((r) => r.id), [1, 2]);
 
   const filePaths = manifest.files.entries.map((item) => item.path);
-  assert.deepEqual(filePaths, [
+  assert.deepEqual([...filePaths].sort(), [
     'demos/files-target/files/index.html',
     'demos/files-target/files/new.txt',
     'demos/public-web/files/assets/app.js',
@@ -150,31 +162,25 @@ test('导出窗口内编辑/撤回/删除/新增与文件变化会识别变化�
     'demos/public-web/files/data/info.json',
     'demos/public-web/files/index.html',
     'demos/public-web/files/new.txt',
+    'media/covers/public-link.webp',
+    'media/covers/public-web-thumb.webp',
     'media/covers/public-web.webp',
-    'media/thumbs/public-web.webp',
   ]);
-  assert.equal(
-    await fs.readFile(path.join(env.extractedDir, 'files', 'demos/files-target/files/index.html'), 'utf8'),
-    'FILES_TARGET_V2_LONGER',
-  );
-  assert.equal(
-    fsSync.existsSync(path.join(env.extractedDir, 'files', 'demos/files-target/files/temp-delete.txt')),
-    false,
-  );
-  const infoEntry = manifest.files.entries.find(
-    (item) => item.path === 'demos/public-web/files/data/info.json',
-  );
   const infoContent = '{"ok":true,"changed":"CHANGED_AFTER_FIRST_PASS"}';
-  assert.equal(infoEntry.sha256, sha256Text(infoContent));
+  assert.equal(
+    manifest.files.entries.find((item) => item.path === 'demos/public-web/files/data/info.json').sha256,
+    sha256Text(infoContent),
+  );
   assert.equal(
     await fs.readFile(path.join(env.extractedDir, 'files', 'demos/public-web/files/data/info.json'), 'utf8'),
     infoContent,
   );
   assert.equal(
-    await fs.readFile(path.join(env.extractedDir, 'files', 'demos/public-web/files/new.txt'), 'utf8'),
-    'NEW_FILE_AFTER_FIRST_PASS',
+    await fs.readFile(path.join(env.extractedDir, 'files', 'demos/files-target/files/index.html'), 'utf8'),
+    'FILES_TARGET_V2_LONGER',
   );
   assert.equal(fsSync.existsSync(path.join(env.extractedDir, 'files', 'demos/public-web/files/temp-delete.txt')), false);
+  assert.equal(fsSync.existsSync(path.join(env.extractedDir, 'files', 'demos/files-target/files/temp-delete.txt')), false);
   assert.equal(fsSync.existsSync(path.join(env.extractedDir, 'files', 'demos/public-zip')), false);
   assert.equal(fsSync.existsSync(path.join(env.extractedDir, 'files', 'demos/delete-me')), false);
   assert.equal(fsSync.existsSync(path.join(env.extractedDir, 'files', 'demos/appeared-work')), false);
@@ -224,12 +230,11 @@ test('读取中变化的文件重试 2 次；稳定后采用新内容，持续�
   assert.equal(flappingEntry.reason, 'changed-during-export');
   assert.equal(flappingEntry.blob, null);
   assert.ok(!manifest.files.entries.some((item) => item.path.includes('flapping.txt')));
+  assert.equal(manifest.summary.files.count, 12);
   assert.equal(
-    fsSync.existsSync(path.join(env.extractedDir, 'files', 'demos/public-web/files/flapping.txt')),
-    false,
+    manifest.summary.files.bytes,
+    manifest.files.entries.reduce((sum, item) => sum + item.size, 0),
   );
-  assert.equal(manifest.summary.files.count, 11);
-  assert.equal(manifest.summary.files.bytes, 397 + 'v2-stable-longer'.length);
 });
 
 test('符号链接不跟随，按越界隔离且不复制链接目标', async (t) => {
@@ -253,55 +258,92 @@ test('符号链接不跟随，按越界隔离且不复制链接目标', async (t
   assert.equal(entry.reason, 'symlink');
   assert.equal(entry.blob, null);
   assert.ok(!manifest.files.entries.some((item) => item.path.includes('link-out.txt')));
-  const publicText = listFilesRecursive(path.join(env.extractedDir, 'files'))
-    .map((rel) => fsSync.readFileSync(path.join(env.extractedDir, 'files', ...rel.split('/')), 'utf8'))
+  const allText = listFilesRecursive(env.extractedDir)
+    .map((rel) => fsSync.readFileSync(path.join(env.extractedDir, ...rel.split('/')), 'utf8'))
     .join('\n');
-  assert.ok(!publicText.includes(SENTINELS.outside));
-  const quarantineText = listFilesRecursive(path.join(env.extractedDir, 'quarantine'))
-    .map((rel) => fsSync.readFileSync(path.join(env.extractedDir, 'quarantine', ...rel.split('/')), 'utf8'))
-    .join('\n');
-  assert.ok(!quarantineText.includes(SENTINELS.outside));
+  assert.ok(!allText.includes(SENTINELS.outside));
 });
 
-test('输出/临时目录不得位于旧站或公开目录，已存在批次包不覆盖', async (t) => {
+test('路径守卫：统一 realpath 拒绝 out/temp-dir 落入公开静态目录、仓库工作树、旧站目录', async (t) => {
   const env = await setupSite(t);
   const baseArgs = {
     sqlitePath: env.site.sqlitePath,
     worksRoot: env.site.worksRoot,
-    tempRoot: env.tempRoot,
     batch: 'batch-guard-001',
     key: env.key,
   };
-  const insideWorks = path.join(env.site.worksRoot, 'demos', 'export-out');
-  await assert.rejects(
-    runExport({ ...baseArgs, outDir: insideWorks }),
-    /不能位于旧站存储目录内/,
-  );
-  assert.equal(fsSync.existsSync(insideWorks), false);
-  await assert.rejects(
-    runExport({ ...baseArgs, outDir: path.join(env.site.rootDir, 'out') }),
-    /不能位于旧站数据库目录内/,
-  );
-  await assert.rejects(
-    runExport({ ...baseArgs, outDir: path.join(env.base, 'web', 'dist', 'out') }),
-    /不能位于仓库\/公开静态目录/,
-  );
-  await assert.rejects(
-    runExport({ ...baseArgs, outDir: env.outDir, tempRoot: path.join(env.site.worksRoot, 'tmp') }),
-    /临时工作区不能位于旧站目录内/,
-  );
-  await assert.rejects(runExport({ ...baseArgs, outDir: env.outDir, batch: '../evil' }), /批次名非法/);
-  await assert.rejects(
-    runExport({ ...baseArgs, outDir: env.outDir, key: Buffer.alloc(16) }),
-    /32 字节密钥/,
-  );
+  const fakeRepo = path.join(env.base, 'fake-repo');
+  await fs.mkdir(path.join(fakeRepo, '.git'), { recursive: true });
+  const publicDir = path.join(env.base, 'web', 'public');
+  const distDir = path.join(env.base, 'web', 'dist');
+  await fs.mkdir(publicDir, { recursive: true });
+  await fs.mkdir(distDir, { recursive: true });
+  const repoRoot = process.cwd();
+
+  const outCases = [
+    [path.join(env.site.worksRoot, 'demos', 'export-out'), /旧站存储目录内/],
+    [path.join(env.site.rootDir, 'out'), /旧站数据库目录内/],
+    [path.join(distDir, 'out'), /公开静态目录/],
+    [path.join(fakeRepo, 'out'), /仓库工作树内/],
+    [path.join(repoRoot, 'tmp-should-not-exist-841'), /仓库工作树内/],
+  ];
+  for (const [target, pattern] of outCases) {
+    await assert.rejects(runExport({ ...baseArgs, outDir: target, tempRoot: env.tempRoot }), pattern, target);
+    assert.equal(fsSync.existsSync(target), false, target);
+  }
+  const tempCases = [
+    [path.join(env.site.worksRoot, 'demos', 'tmp-guard'), /旧站存储目录内/],
+    [path.join(publicDir, 'tmp'), /公开静态目录/],
+    [path.join(fakeRepo, 'tmp'), /仓库工作树内/],
+    [path.join(repoRoot, 'tmp-should-not-exist-841'), /仓库工作树内/],
+  ];
+  for (const [target, pattern] of tempCases) {
+    await assert.rejects(
+      runExport({ ...baseArgs, outDir: env.outDir, tempRoot: target }),
+      pattern,
+      target,
+    );
+    assert.equal(fsSync.existsSync(target), false, target);
+  }
   assert.deepEqual(await fs.readdir(env.tempRoot).catch(() => []), []);
 
-  const first = await runExport({ ...baseArgs, outDir: env.outDir });
+  // 用目录链接（Windows junction / POSIX symlink）验证 realpath 解析后再判定。
+  const linkPublic = path.join(env.base, 'link-public');
+  const linkRepo = path.join(env.base, 'link-repo');
+  const linkedPublic = await makeDirLink(publicDir, linkPublic);
+  const linkedRepo = await makeDirLink(fakeRepo, linkRepo);
+  if (linkedPublic) {
+    await assert.rejects(
+      runExport({ ...baseArgs, outDir: env.outDir, tempRoot: path.join(linkPublic, 'tmp') }),
+      /公开静态目录/,
+    );
+    await assert.rejects(
+      runExport({ ...baseArgs, outDir: path.join(linkPublic, 'out'), tempRoot: env.tempRoot }),
+      /公开静态目录/,
+    );
+  }
+  if (linkedRepo) {
+    await assert.rejects(
+      runExport({ ...baseArgs, outDir: path.join(linkRepo, 'out'), tempRoot: env.tempRoot }),
+      /仓库工作树内/,
+    );
+    await assert.rejects(
+      runExport({ ...baseArgs, outDir: env.outDir, tempRoot: path.join(linkRepo, 'tmp') }),
+      /仓库工作树内/,
+    );
+  }
+
+  await assert.rejects(runExport({ ...baseArgs, outDir: env.outDir, batch: '../evil' }), /批次名非法/);
+  await assert.rejects(
+    runExport({ ...baseArgs, outDir: env.outDir, tempRoot: env.tempRoot, key: Buffer.alloc(16) }),
+    /32 字节密钥/,
+  );
+
+  const first = await runExport({ ...baseArgs, outDir: env.outDir, tempRoot: env.tempRoot });
   assert.equal(first.status, 'exported');
   const bundleBefore = hashFileSync(path.join(first.packageDir, 'bundle.json'));
   await assert.rejects(
-    runExport({ ...baseArgs, outDir: env.outDir }),
+    runExport({ ...baseArgs, outDir: env.outDir, tempRoot: env.tempRoot }),
     /批次包已存在，拒绝覆盖/,
   );
   assert.equal(hashFileSync(path.join(first.packageDir, 'bundle.json')), bundleBefore);

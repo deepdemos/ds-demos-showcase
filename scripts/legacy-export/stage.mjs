@@ -2,10 +2,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import {
-  MAX_SCAN_TEXT_BYTES,
   classifyByNameAndHeader,
-  findOutOfBoundsReferences,
+  createOutOfBoundsScanner,
   isTextLike,
 } from './file-rules.mjs';
 
@@ -87,6 +87,24 @@ async function readAndCopyFile(absPath, tempPath, hooks, ctx) {
   };
 }
 
+async function scanFileReferences(relWithinWork, filePath) {
+  const scanner = createOutOfBoundsScanner(relWithinWork);
+  const decoder = new StringDecoder('utf8');
+  const handle = await fs.open(filePath, 'r');
+  try {
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) break;
+      scanner.update(decoder.write(buffer.subarray(0, bytesRead)));
+    }
+    scanner.update(decoder.end());
+  } finally {
+    await handle.close();
+  }
+  return scanner.finish();
+}
+
 export async function processRegularFile({
   absPath,
   relWithinWork,
@@ -164,14 +182,9 @@ export async function processRegularFile({
 
     let suspicious = classifyByNameAndHeader(relWithinWork, copied.head);
     let refs = [];
-    if (
-      !suspicious &&
-      scanReferences &&
-      isTextLike(relWithinWork) &&
-      copied.stat.size <= MAX_SCAN_TEXT_BYTES
-    ) {
-      const text = await fs.readFile(tempPath, 'utf8');
-      refs = findOutOfBoundsReferences(relWithinWork, text);
+    if (!suspicious && scanReferences && isTextLike(relWithinWork)) {
+      // 流式读取暂存副本，超过 2 MiB 的 HTML/JS/CSS/JSON 与 .vue/.ts/.yaml 等同样完整扫描。
+      refs = await scanFileReferences(relWithinWork, tempPath);
       if (refs.length > 0) suspicious = { kind: 'out-of-bounds', reason: 'out-of-bounds-reference' };
     }
     if (suspicious) {

@@ -186,11 +186,12 @@ export function buildArtifacts({
     }
   }
   for (const candidate of datasetB.quarantinedCandidates ?? []) {
+    const safeSlug = String(candidate.slug ?? 'invalid').replace(/[^A-Za-z0-9_-]/g, '_') || 'invalid';
     addQuarantine({
-      path: `demos/${candidate.slug ?? 'invalid'}`,
+      path: `demos/${safeSlug}`,
       kind: 'work',
       reason: candidate.reason,
-      detail: null,
+      detail: candidate.slug === null ? null : `raw-slug:${candidate.slug}`,
       workId: candidate.workId,
       slug: candidate.slug,
     });
@@ -270,7 +271,8 @@ export function buildArtifacts({
   const summary = {
     candidateWorks: datasetA.candidateDemos.length,
     exportedWorks: exportedDemos.length,
-    quarantinedWorks: quarantinedWorks.length,
+    quarantinedWorks:
+      quarantinedWorks.length + (datasetB.quarantinedCandidates?.length ?? 0),
     excludedDemos: datasetB.excludedDemos.length,
     tables: {
       count: manifestTables.length,

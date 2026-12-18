@@ -174,6 +174,27 @@ export async function sendPackage(options) {
     probeSource ? probeSource() : probeLocalMetrics(sourceDiskPath ?? packageDir);
   const currentTarget = () =>
     probeTarget ? probeTarget() : latestTargetPressure ?? HEALTHY_DEFAULT_TARGET;
+  // 暂停等待期间重新拉取接收端 /status，目标端恢复后能及时继续而不是用缓存旧指标退避到上限。
+  const refreshTargetMetrics = async () => {
+    if (probeTarget) return probeTarget();
+    try {
+      const refreshed = await request('GET', apiUrl('/status'));
+      if (refreshed.response.ok && refreshed.json) {
+        if (refreshed.json.pressure) latestTargetPressure = refreshed.json.pressure;
+        receiverResult = refreshed.json;
+      }
+    } catch {
+      // 暂停期间查状态失败时保留上次指标继续退避，不把瞬时网络错误当成恢复。
+    }
+    return latestTargetPressure ?? HEALTHY_DEFAULT_TARGET;
+  };
+  const evaluateResourceAfterRefresh = async () =>
+    evaluatePressure({
+      source: currentSource(),
+      target: await refreshTargetMetrics(),
+      errorState: null,
+      thresholds,
+    });
 
   const windowLimit = Math.max(1, thresholds.minErrorWindow);
   const recordFailure = (err) => {
@@ -216,22 +237,12 @@ export async function sendPackage(options) {
         pausedTotalMs += wait;
         pause.waitedMs += wait;
         resourceBackoff = Math.min(thresholds.maxBackoffMs, resourceBackoff * 2);
-        const still = evaluatePressure({
-          source: currentSource(),
-          target: currentTarget(),
-          errorState: null,
-          thresholds,
-        });
+        const still = await evaluateResourceAfterRefresh();
         if (still.length === 0 || pausedTotalMs >= thresholds.maxPauseMs) break;
         pause.reasons = still;
       }
       if (pausedTotalMs >= thresholds.maxPauseMs) {
-        const still = evaluatePressure({
-          source: currentSource(),
-          target: currentTarget(),
-          errorState: null,
-          thresholds,
-        });
+        const still = await evaluateResourceAfterRefresh();
         if (still.length > 0) return true;
       }
     }
@@ -293,6 +304,24 @@ export async function sendPackage(options) {
     });
   }
 
+  // 全部分块已在接收端但未 complete（写完 state 后崩溃或上次解包失败）：调用 finalize 触发解包重试。
+  if (received.size === bundle.chunkCount) {
+    const finalized = await preflight('POST', '/finalize');
+    if (!finalized.response.ok) {
+      throw httpError(
+        `接收端全部分块已收但解包收尾失败：HTTP ${finalized.status} ${JSON.stringify(finalized.json)}`,
+        { status: finalized.status, fatal: true, body: finalized.json },
+      );
+    }
+    receiverResult = finalized.json;
+    if (finalized.json?.pressure) latestTargetPressure = finalized.json.pressure;
+    if (finalized.json?.complete) {
+      return buildResult('complete', {
+        receiver: { extracted: finalized.json.extracted, status: finalized.json.status },
+      });
+    }
+  }
+
   for (const chunk of bundle.chunks) {
     const index = chunk.index;
     if (received.has(index)) continue;
@@ -348,7 +377,7 @@ export async function sendPackage(options) {
     if (receiverResult?.complete) break;
   }
 
-  // 收尾确认一次状态（接收端可能已在上一次 PUT 完成解包）。
+  // 收尾确认一次状态；若全部分块已收但仍未解包完成，再触发一次 finalize。
   let finalStatus = receiverResult;
   if (!finalStatus?.complete) {
     const check = await preflight('GET', '/status');
@@ -356,6 +385,16 @@ export async function sendPackage(options) {
       throw httpError(`查询最终状态失败：HTTP ${check.status}`, { status: check.status, fatal: true });
     }
     finalStatus = check.json;
+    if (!finalStatus?.complete && finalStatus?.receivedChunks?.length === bundle.chunkCount) {
+      const finalized = await preflight('POST', '/finalize');
+      if (!finalized.response.ok) {
+        throw httpError(
+          `接收端全部分块已收但解包收尾失败：HTTP ${finalized.status} ${JSON.stringify(finalized.json)}`,
+          { status: finalized.status, fatal: true, body: finalized.json },
+        );
+      }
+      finalStatus = finalized.json;
+    }
   }
   if (!finalStatus?.complete) {
     throw new Error('分块已发送完但接收端尚未完成解包');

@@ -5,23 +5,20 @@ import {
   classifyTopLevelEntry,
   excludedDirReason,
   excludedFileReason,
-  normalizeRelativePath,
 } from './file-rules.mjs';
 
-/** 归一化作品入口路径；兼容旧库把 demos/<slug>/files/ 前缀写进 entry_file 的情况。 */
-export function normalizeEntryRel(demo, slug) {
-  const raw = demo.entry_file;
-  if (typeof raw !== 'string' || raw.length === 0) {
-    return { error: 'missing-entry', detail: String(raw ?? '') };
-  }
-  const normalized = normalizeRelativePath(raw);
-  if (!normalized) return { error: 'out-of-bounds-entry', detail: raw };
-  const ownPrefix = `demos/${slug}/files/`;
-  if (normalized.startsWith(ownPrefix)) return { rel: normalized.slice(ownPrefix.length) };
-  if (normalized.startsWith('demos/') || normalized.startsWith('media/')) {
-    return { error: 'out-of-bounds-entry', detail: raw };
-  }
-  return { rel: normalized };
+/**
+ * 旧栈 demos 没有 entry_file 列：按旧栈存储约定推断入口要求。
+ * web/zip 以 files/ 根下的 index.html 为标准入口（single_file=svg 时优先 index.svg）；
+ * link 无本地文件，image 只要求 files/ 下至少有一个可导出文件。
+ */
+export function entryRequirement(demo) {
+  if (demo.demo_type === 'link') return { kind: 'none' };
+  if (demo.demo_type === 'image') return { kind: 'any-file' };
+  return {
+    kind: 'candidates',
+    candidates: demo.single_file === 'svg' ? ['index.svg', 'index.html'] : ['index.html', 'index.svg'],
+  };
 }
 
 export async function listSiblingSkipped(worksRoot, slug) {

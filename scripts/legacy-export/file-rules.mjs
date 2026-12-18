@@ -1,7 +1,8 @@
-// 旧站文件分类规则：排除什么、隔离什么、什么算越界引用。
+// 旧站文件分类规则：私有路径守卫、排除/隔离规则、流式越界引用扫描。
 //
 // 规则是“拒绝优先”：文件名/内容命中疑似项就隔离，绝不让它进入公开作品载荷；
 // 只有明确允许的相对路径普通文件才能作为作品/封面/缩略图导出。
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const EXCLUDED_DIR_REASONS = new Map([
@@ -38,18 +39,30 @@ const TEXT_EXTENSIONS = new Set([
   '.html',
   '.htm',
   '.css',
+  '.less',
+  '.scss',
+  '.sass',
   '.js',
   '.mjs',
   '.cjs',
+  '.jsx',
+  '.ts',
+  '.tsx',
+  '.vue',
   '.json',
+  '.map',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.ini',
+  '.conf',
+  '.cfg',
   '.svg',
   '.xml',
   '.webmanifest',
   '.txt',
   '.md',
 ]);
-
-export const MAX_SCAN_TEXT_BYTES = 2 * 1024 * 1024;
 
 /** 把数据库里的相对路径规范化成 posix 形式；绝对路径、盘符、.. 越界一律返回 null。 */
 export function normalizeRelativePath(raw) {
@@ -66,7 +79,11 @@ export function excludedDirReason(name) {
 }
 
 export function classifyTopLevelEntry(name) {
-  return excludedDirReason(name) ?? ((EXCLUDED_FILE_RULES.find((rule) => rule.pattern.test(name))?.reason) ?? 'unrelated');
+  return (
+    excludedDirReason(name) ??
+    EXCLUDED_FILE_RULES.find((rule) => rule.pattern.test(name))?.reason ??
+    'unrelated'
+  );
 }
 
 export function excludedFileReason(relPath) {
@@ -112,6 +129,18 @@ export function classifyByNameAndHeader(relPath, head) {
   return null;
 }
 
+/** 旧栈 cover_url / cover_thumb_url → 存储相对路径；外部 URL 不联网抓取，记为缺失异常。 */
+export function normalizeMediaReference(raw) {
+  if (typeof raw !== 'string') return { invalid: true };
+  const value = raw.trim();
+  if (!value) return null;
+  if (/^(?:https?:)?\/\//i.test(value)) return { external: true, raw: value };
+  const withoutQuery = value.split(/[?#]/, 1)[0];
+  const normalized = normalizeRelativePath(withoutQuery.replace(/^\/+/, ''));
+  if (!normalized) return { invalid: true, raw: value };
+  return { storageRel: normalized, raw: value };
+}
+
 const SKIP_SCHEMES = /^(?:#|data:|https?:|mailto:|javascript:|blob:|about:|tel:)/i;
 const REFERENCE_PATTERNS = [
   /(?:src|href|action|poster|data)\s*=\s*["']([^"']+)["']/gi,
@@ -119,6 +148,7 @@ const REFERENCE_PATTERNS = [
   /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?["']([^"']+)["']/gi,
   /\b(?:fetch|importScripts|new\s+Worker)\s*\(\s*["']([^"']+)["']/gi,
   /(?:^|[\s"'(=,:])((?:\.\.[\\/])[^\s"'`<>)]*)/gm,
+  /(?:^|[\s"'(=,:])((?:file:[\\/]{2,}|[A-Za-z]:[\\/]|\\\\[^\s"'`<>)]*)[^\s"'`<>)]*)/gm,
 ];
 
 function decodeIfPossible(value) {
@@ -141,12 +171,7 @@ function referenceEscapes(fileRel, rawRef) {
   return null;
 }
 
-/**
- * 扫描文本里的引用，返回逃出该作品 files/ 根目录的引用（绝对本机路径/file:// 也算）。
- * 用于把“越界引用”的文件整体隔离，而不是只改路径后继续导出。
- */
-export function findOutOfBoundsReferences(relWithinWork, text) {
-  const found = new Set();
+function scanReferencesInto(relWithinWork, text, found) {
   for (const pattern of REFERENCE_PATTERNS) {
     pattern.lastIndex = 0;
     for (const match of text.matchAll(pattern)) {
@@ -154,8 +179,139 @@ export function findOutOfBoundsReferences(relWithinWork, text) {
       if (!ref) continue;
       const escaping = referenceEscapes(relWithinWork, ref);
       if (escaping) found.add(escaping.slice(0, 200));
-      if (found.size >= 10) return [...found];
+      if (found.size >= 10) return;
     }
   }
-  return [...found];
+}
+
+const DELIMITERS = ' \t\r\n"\'`<>),;[]';
+const MAX_CARRY_CHARS = 64 * 1024;
+
+/**
+ * 流式越界引用扫描器：按块喂入文本，只保留最后一小段未闭合文本跨块检查，
+ * 因此 >2 MiB 的 HTML/JS/CSS/JSON 也不会因大小被静默跳过。
+ */
+export function createOutOfBoundsScanner(relWithinWork) {
+  const found = new Set();
+  let carry = '';
+  const remember = (text) => {
+    scanReferencesInto(relWithinWork, text, found);
+    if (found.size >= 10) carry = '';
+  };
+  return {
+    update(chunk) {
+      if (!chunk) return;
+      const data = carry + chunk;
+      let cut = -1;
+      for (let i = data.length - 1; i >= 0; i -= 1) {
+        if (DELIMITERS.includes(data[i])) {
+          cut = i + 1;
+          break;
+        }
+      }
+      if (cut === -1) {
+        if (data.length > MAX_CARRY_CHARS) {
+          remember(data);
+          carry = '';
+        } else {
+          carry = data;
+        }
+        return;
+      }
+      remember(data.slice(0, cut));
+      carry = found.size >= 10 ? '' : data.slice(cut);
+      if (carry.length > MAX_CARRY_CHARS) {
+        remember(carry);
+        carry = '';
+      }
+    },
+    finish() {
+      if (carry) remember(carry);
+      carry = '';
+      return [...found].slice(0, 10);
+    },
+  };
+}
+
+/** 小段文本的便捷入口；文件扫描使用 createOutOfBoundsScanner 流式读取。 */
+export function findOutOfBoundsReferences(relWithinWork, text) {
+  const scanner = createOutOfBoundsScanner(relWithinWork);
+  scanner.update(text);
+  return scanner.finish();
+}
+
+async function realTarget(target) {
+  let current = path.resolve(target);
+  const suffix = [];
+  for (;;) {
+    try {
+      const real = await fs.realpath(current);
+      return suffix.length ? path.join(real, ...suffix) : real;
+    } catch (err) {
+      if (!err || (err.code !== 'ENOENT' && err.code !== 'ENOTDIR')) throw err;
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(target);
+      suffix.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function isSameOrInside(parent, child) {
+  const rel = path.relative(path.resolve(parent), path.resolve(child));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function hasPublicSegments(target) {
+  const segments = path.resolve(target).toLowerCase().split(/[\\/]+/).filter(Boolean);
+  return segments.some(
+    (segment, index) =>
+      segment === '.git' ||
+      (index > 0 &&
+        segment === 'web' &&
+        (segments[index + 1] === 'public' || segments[index + 1] === 'dist')),
+  );
+}
+
+async function insideGitWorktree(real) {
+  let current = real;
+  for (;;) {
+    try {
+      await fs.lstat(path.join(current, '.git'));
+      return true;
+    } catch (err) {
+      if (!err || (err.code !== 'ENOENT' && err.code !== 'ENOTDIR')) throw err;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
+
+/**
+ * 统一的真实路径守卫：解析 symlink/junction 后拒绝仓库工作树（含 .git）、
+ * 公开静态目录（web/public、web/dist）、旧站存储目录与旧站数据库目录。
+ */
+export async function assertPrivateLocation({ target, label, worksRoot, sqlitePath }) {
+  if (typeof target !== 'string' || !target) throw new Error(`${label}未提供`);
+  const resolved = await realTarget(target);
+  if (hasPublicSegments(resolved)) {
+    throw new Error(`${label}不能位于 .git 或公开静态目录（web/public、web/dist 等）：${target}`);
+  }
+  if (await insideGitWorktree(resolved)) {
+    throw new Error(`${label}不能位于仓库工作树内（含 .git 的检出目录）：${target}`);
+  }
+  if (worksRoot) {
+    const realWorks = await realTarget(worksRoot);
+    if (isSameOrInside(realWorks, resolved)) {
+      throw new Error(`${label}不能位于旧站存储目录内（不得把导出写进旧站/公开目录）`);
+    }
+  }
+  if (sqlitePath) {
+    const realDbDir = await realTarget(path.dirname(path.resolve(sqlitePath)));
+    if (isSameOrInside(realDbDir, resolved)) {
+      throw new Error(`${label}不能位于旧站数据库目录内`);
+    }
+  }
+  return resolved;
 }

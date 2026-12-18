@@ -77,7 +77,7 @@ async function setupEnv(t, { chunkSize = 1024 } = {}) {
   return env;
 }
 
-async function startTestReceiver(t, env) {
+async function startTestReceiver(t, env, overrides = {}) {
   const receiver = await startReceiver({
     rootDir: env.receiverRoot,
     token: 'test-token',
@@ -85,6 +85,7 @@ async function startTestReceiver(t, env) {
     allowInsecureLoopback: true,
     host: '127.0.0.1',
     port: 0,
+    ...overrides,
   });
   t.after(async () => {
     await receiver.close();
@@ -289,4 +290,165 @@ test('错误率异常会暂停并退避重试，连续失败耗尽暂停预算�
   assert.equal(resumed.chunksSent, env2.bundle.chunkCount);
   assert.equal(resumed.pauses.length, 0);
   assert.equal(resumed.plaintextSha256, env2.bundle.plaintextSha256);
+});
+
+test('F5：目标端压力暂停期间重查 /status，目标恢复后继续并完成', async (t) => {
+  const env = await setupEnv(t);
+  await env.prepare();
+  const clock = fakeClock();
+  const receiver = await startTestReceiver(t, env, {
+    probePressure: () => (clock.get() < 500 ? { ...HEALTHY, load1: 8, cpuCount: 1 } : healthy()),
+  });
+  const sent = await sendPackage({
+    packageDir: env.packageDir,
+    url: receiver.url,
+    token: 'test-token',
+    allowInsecureLoopback: true,
+    rateBytesPerSec: 1024 ** 4,
+    thresholds: { initialBackoffMs: 250, maxBackoffMs: 1000, maxPauseMs: 5000 },
+    probeSource: healthy,
+    now: clock.now,
+    sleep: clock.sleep,
+  });
+  assert.equal(sent.status, 'complete');
+  assert.equal(sent.chunksSent, env.bundle.chunkCount);
+  assert.equal(sent.pauses.length, 1);
+  assert.deepEqual(sent.pauses[0].kinds, ['load']);
+  assert.equal(sent.pauses[0].waitedMs, 750);
+  assert.equal(sent.pausedMs, 750);
+  const state = JSON.parse(
+    await fs.readFile(path.join(env.receiverRoot, env.batch, 'state.json'), 'utf8'),
+  );
+  assert.equal(state.status, 'complete');
+});
+
+test('F2：分块落盘但响应丢失时，发送端重试同一分块收到 200 duplicate 并继续', async (t) => {
+  const env = await setupEnv(t);
+  await env.prepare();
+  const receiver = await startTestReceiver(t, env);
+  const clock = fakeClock();
+  let chunk0Puts = 0;
+  let duplicateStatus = null;
+  const fetchImpl = async (url, init = {}) => {
+    const response = await fetch(url, init);
+    if (init.method === 'PUT' && String(url).endsWith('/chunks/0')) {
+      chunk0Puts += 1;
+      const text = await response.text();
+      if (chunk0Puts === 1) {
+        throw new Error('simulated lost response after chunk stored');
+      }
+      const json = JSON.parse(text);
+      if (json.duplicate === true) duplicateStatus = response.status;
+      return new Response(text, {
+        status: response.status,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return response;
+  };
+  const sent = await sendPackage({
+    packageDir: env.packageDir,
+    url: receiver.url,
+    token: 'test-token',
+    allowInsecureLoopback: true,
+    rateBytesPerSec: 1024 ** 4,
+    probeSource: healthy,
+    probeTarget: healthy,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetchImpl,
+  });
+  assert.equal(sent.status, 'complete');
+  assert.equal(sent.chunksSent, env.bundle.chunkCount);
+  assert.deepEqual(sent.pauses, []);
+  assert.equal(chunk0Puts, 2);
+  assert.equal(duplicateStatus, 200);
+  const state = JSON.parse(
+    await fs.readFile(path.join(env.receiverRoot, env.batch, 'state.json'), 'utf8'),
+  );
+  assert.equal(state.status, 'complete');
+  assert.equal(state.received.length, env.bundle.chunkCount);
+});
+
+test('F3：全部分块已收但未解包完成时，重跑 send 触发 finalize 解包并完成', async (t) => {
+  const env = await setupEnv(t);
+  await env.prepare();
+  const receiver = await startTestReceiver(t, env);
+  const headers = { authorization: 'Bearer test-token' };
+  const batchUrl = `${receiver.url}/v1/batches/${env.batch}`;
+  const bundleBytes = await fs.readFile(path.join(env.packageDir, 'bundle.json'));
+  assert.equal(
+    (await fetch(`${batchUrl}/bundle`, { method: 'PUT', body: bundleBytes, headers })).status,
+    200,
+  );
+  for (const chunk of env.bundle.chunks) {
+    const body = await fs.readFile(
+      path.join(env.packageDir, 'chunks', `${String(chunk.index).padStart(6, '0')}.bin`),
+    );
+    const response = await fetch(`${batchUrl}/chunks/${chunk.index}`, {
+      method: 'PUT',
+      body,
+      headers,
+    });
+    assert.equal(response.status, 200);
+  }
+  // 模拟接收端写完最后一块 state 后、解包完成前退出：分块全齐但状态停在 receiving 且无 incoming。
+  const batchDir = path.join(env.receiverRoot, env.batch);
+  const stateFile = path.join(batchDir, 'state.json');
+  const crashed = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+  crashed.status = 'receiving';
+  crashed.extracted = null;
+  crashed.lastError = 'simulated crash before extract';
+  await fs.writeFile(stateFile, JSON.stringify(crashed));
+  await fs.rm(path.join(batchDir, 'incoming'), { recursive: true, force: true });
+
+  const clock = fakeClock();
+  const resumed = await sendPackage({
+    packageDir: env.packageDir,
+    url: receiver.url,
+    token: 'test-token',
+    allowInsecureLoopback: true,
+    rateBytesPerSec: 1024 ** 4,
+    probeSource: healthy,
+    probeTarget: healthy,
+    now: clock.now,
+    sleep: clock.sleep,
+  });
+  assert.equal(resumed.status, 'complete');
+  assert.equal(resumed.chunksSent, 0);
+  assert.equal(resumed.chunksSkipped, env.bundle.chunkCount);
+  assert.equal(resumed.bytesSent, 0);
+  assert.deepEqual(resumed.pauses, []);
+  const finalState = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+  assert.equal(finalState.status, 'complete');
+  assert.equal(finalState.extracted.dir, 'incoming');
+  const incomingManifest = JSON.parse(
+    await fs.readFile(path.join(batchDir, 'incoming', 'manifest.json'), 'utf8'),
+  );
+  assert.equal(incomingManifest.batch, env.batch);
+
+  // F2：再次模拟全部分块已收但未解包；重复 PUT 最后一块应触发解包重试并返回 200 duplicate complete。
+  const again = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+  again.status = 'receiving';
+  again.extracted = null;
+  again.lastError = 'simulated crash before extract 2';
+  await fs.writeFile(stateFile, JSON.stringify(again));
+  await fs.rm(path.join(batchDir, 'incoming'), { recursive: true, force: true });
+  const lastChunk = env.bundle.chunks.at(-1);
+  const lastBody = await fs.readFile(
+    path.join(env.packageDir, 'chunks', `${String(lastChunk.index).padStart(6, '0')}.bin`),
+  );
+  const duplicateFinal = await fetch(`${batchUrl}/chunks/${lastChunk.index}`, {
+    method: 'PUT',
+    body: lastBody,
+    headers,
+  });
+  assert.equal(duplicateFinal.status, 200);
+  const duplicateFinalJson = await duplicateFinal.json();
+  assert.equal(duplicateFinalJson.duplicate, true);
+  assert.equal(duplicateFinalJson.complete, true);
+  assert.equal(
+    JSON.parse(await fs.readFile(path.join(batchDir, 'incoming', 'manifest.json'), 'utf8')).batch,
+    env.batch,
+  );
 });

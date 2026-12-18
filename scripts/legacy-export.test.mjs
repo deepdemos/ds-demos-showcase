@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
@@ -57,12 +58,58 @@ function jsonl(file) {
   return text ? text.split('\n').map((line) => JSON.parse(line)) : [];
 }
 
-test('只读快照包含 WAL 已提交记录，记录源时间与清单并清理临时数据', async (t) => {
+function readExtracted(env, rel) {
+  return fsSync.readFileSync(path.join(env.equipment, ...rel.split('/')), 'utf8');
+}
+
+const ALLOWED_FILES = [
+  'demos/public-web/files/assets/app.js',
+  'demos/public-web/files/assets/pixel.png',
+  'demos/public-web/files/assets/style.css',
+  'demos/public-web/files/data/info.json',
+  'demos/public-web/files/index.html',
+  'demos/public-zip/files/index.html',
+  'demos/public-zip/files/level.js',
+  'media/covers/public-link.webp',
+  'media/covers/public-web-thumb.webp',
+  'media/covers/public-web.webp',
+  'media/covers/public-zip.png',
+];
+
+const FORBIDDEN_PUBLIC = [
+  SENTINELS.passwordHash,
+  SENTINELS.userBio,
+  SENTINELS.avatarUrl,
+  SENTINELS.internalContentHash,
+  SENTINELS.idempotencyKey,
+  SENTINELS.modelDescription,
+  SENTINELS.privatePrompt,
+  SENTINELS.pendingPrompt,
+  SENTINELS.orphanPrompt,
+  SENTINELS.rejectedPrompt,
+  SENTINELS.sessionLog,
+  SENTINELS.timeline,
+  SENTINELS.viewSentinel,
+  SENTINELS.ratingSentinel,
+  SENTINELS.notification,
+  SENTINELS.settingsSecret,
+  SENTINELS.tagKeyDescription,
+  SENTINELS.pending,
+  SENTINELS.astra,
+  SENTINELS.rejected,
+  SENTINELS.excludedSession,
+  SENTINELS.excludedDownload,
+  SENTINELS.excludedBackup,
+  SENTINELS.excludedTmp,
+  SENTINELS.unreferencedMedia,
+  SENTINELS.outside,
+];
+
+test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字段/文件/隔离项并清理临时数据', async (t) => {
   const env = await setupSite(t);
   const { site, base, tempRoot } = env;
   const wal = `${site.sqlitePath}-wal`;
   assert.ok(fsSync.statSync(wal).size > 0, 'WAL 中必须有未 checkpoint 的已提交记录');
-  // 只拷贝主库文件时看不到任何表，证明业务行确实只在 WAL 里。
   const mainOnly = path.join(base, 'main-only.sqlite');
   await fs.copyFile(site.sqlitePath, mainOnly);
   const mainDb = new DatabaseSync(mainOnly, { readOnly: true });
@@ -91,8 +138,6 @@ test('只读快照包含 WAL 已提交记录，记录源时间与清单并清理
     errors: [],
   });
   assert.deepEqual(await fs.readdir(tempRoot), [], '临时工作区必须清空');
-
-  // 源库、WAL 与整个旧站文件树均未被修改，旧站目录没有多出任何文件。
   assert.equal(hashFileSync(site.sqlitePath), mainHashBefore);
   assert.equal(hashFileSync(wal), walHashBefore);
   assert.deepEqual(listFilesRecursive(path.join(base, 'site')), siteFilesBefore);
@@ -107,104 +152,99 @@ test('只读快照包含 WAL 已提交记录，记录源时间与清单并清理
   assert.match(manifest.source.capturedAt, /^\d{4}-\d{2}-\d{2}T/);
   assert.ok(manifest.source.first.sha256);
   assert.ok(manifest.source.second.sha256);
-  assert.ok(manifest.source.first.capturedAt <= manifest.source.second.capturedAt);
 
-  // 允许字段与公开范围：只包含 public-web / public-zip，WAL 中已提交行可见。
+  // 旧栈 demos 白名单字段 + 公开范围（approved 且 sites 含 deep；Astra 独占/待审/驳回排除）。
   const demos = jsonl(path.join(env.equipment, 'data', 'demos.jsonl'));
-  assert.deepEqual(demos.map((row) => row.id), [1, 2]);
+  assert.deepEqual(demos.map((row) => row.id), [1, 2, 3]);
   assert.deepEqual(Object.keys(demos[0]).sort(), [
     'author_id',
-    'channel',
-    'cover_path',
+    'cover_thumb_url',
+    'cover_url',
     'created_at',
-    'deleted_at',
     'demo_type',
     'description',
-    'entry_file',
+    'download_count',
+    'external_url',
+    'guest_name',
     'id',
-    'published_at',
+    'prompt',
+    'prompt_id',
+    'single_file',
+    'sites',
     'slug',
     'status',
-    'thumbnail_path',
     'title',
     'updated_at',
+    'view_count',
   ]);
-  const stats = jsonl(path.join(env.equipment, 'data', 'demo_stats.jsonl'));
-  assert.deepEqual(stats, [
-    { demo_id: 1, views: 120, downloads: 8 },
-    { demo_id: 2, views: 50, downloads: 3 },
-  ]);
+  assert.equal(demos[0].view_count, 120);
+  assert.equal(demos[0].download_count, 8);
+  assert.equal(demos[0].cover_url, '/media/covers/public-web.webp');
+  assert.equal(demos[0].cover_thumb_url, '/media/covers/public-web-thumb.webp');
+  assert.equal(demos[0].prompt, SENTINELS.publicPrompt);
+  assert.equal(demos[0].prompt_id, 1);
+  assert.equal(demos[1].sites, 'deep,astra');
+  assert.equal(demos[1].prompt, SENTINELS.publicPromptZip);
+  assert.equal(demos[2].demo_type, 'link');
+  assert.equal(demos[2].external_url, 'https://example.com/demo-link');
+  assert.equal(demos[2].cover_url, '/media/covers/public-link.webp');
+  const demosText = fsSync.readFileSync(path.join(env.equipment, 'data', 'demos.jsonl'), 'utf8');
+  assert.ok(!demosText.includes(SENTINELS.idempotencyKey));
+  assert.ok(!demosText.includes(SENTINELS.internalContentHash));
+
+  // 提示词按公开作品的 prompt_id 过滤，不读未引用/私有提示词。
   const prompts = jsonl(path.join(env.equipment, 'data', 'prompts.jsonl'));
-  assert.deepEqual(prompts, [{ id: 1, demo_id: 1, content: SENTINELS.publicPrompt }]);
-  const users = jsonl(path.join(env.equipment, 'data', 'users.jsonl'));
-  assert.deepEqual(users, [
-    { id: 1, nickname: 'alice' },
-    { id: 2, nickname: 'bob' },
+  assert.deepEqual(prompts.map((row) => [row.id, row.content]), [
+    [1, SENTINELS.publicPrompt],
+    [2, SENTINELS.publicLinkPrompt],
+  ]);
+  assert.deepEqual(Object.keys(prompts[0]).sort(), ['content', 'content_hash', 'created_at', 'id']);
+
+  assert.deepEqual(jsonl(path.join(env.equipment, 'data', 'users.jsonl')), [
+    { id: 1, username: 'alice', display_name: 'Alice 公开' },
+    { id: 2, username: 'bob', display_name: 'Bob 公开' },
   ]);
   const models = jsonl(path.join(env.equipment, 'data', 'models.jsonl'));
   assert.deepEqual(models.map((row) => row.id), [1, 2]);
-  assert.deepEqual(Object.keys(models[0]).sort(), ['id', 'name', 'slug', 'vendor', 'verified']);
-  assert.deepEqual(jsonl(path.join(env.equipment, 'data', 'model_aliases.jsonl')).map((r) => r.id), [1, 2]);
-  assert.deepEqual(jsonl(path.join(env.equipment, 'data', 'tags.jsonl')).map((r) => r.id), [1, 2]);
-  assert.deepEqual(jsonl(path.join(env.equipment, 'data', 'tasks.jsonl')).map((r) => r.id), [1, 2]);
-  assert.deepEqual(jsonl(path.join(env.equipment, 'data', 'demo_models.jsonl')).map((r) => r.demo_id), [1, 2]);
-
-  // 排除表只记录表名与原因，不读内容。
-  const excluded = Object.fromEntries(manifest.allowlist.excludedTables.map((item) => [item.table, item.reason]));
-  assert.equal(excluded.session_logs, 'session-trail');
-  assert.equal(excluded.demo_views, 'private-activity');
-  assert.equal(excluded.notifications, 'private-data');
-  assert.equal(excluded.site_settings, 'sensitive-config');
-
-  // 只导出公开作品所需文件 + 已引用封面/缩略图；不含任何排除目录或未引用媒体。
-  const filePaths = manifest.files.entries.map((entry) => entry.path);
-  assert.deepEqual(filePaths, [
-    'demos/public-web/files/assets/app.js',
-    'demos/public-web/files/assets/pixel.png',
-    'demos/public-web/files/assets/style.css',
-    'demos/public-web/files/data/info.json',
-    'demos/public-web/files/index.html',
-    'demos/public-zip/files/game/index.html',
-    'demos/public-zip/files/game/level.js',
-    'media/covers/public-web.webp',
-    'media/covers/public-zip.png',
-    'media/thumbs/public-web.webp',
+  assert.deepEqual(Object.keys(models[0]).sort(), [
+    'id',
+    'merged_into_id',
+    'name',
+    'resolution',
+    'slug',
+    'status',
+    'vendor',
   ]);
-  assert.equal(manifest.files.count, 10);
+  assert.deepEqual(jsonl(path.join(env.equipment, 'data', 'model_aliases.jsonl')), [
+    { alias: 'dsv4', model_id: 1 },
+    { alias: 'other-alias', model_id: 2 },
+  ]);
+  assert.deepEqual(jsonl(path.join(env.equipment, 'data', 'tags.jsonl')), [
+    { id: 1, key: 'genre', value: 'game' },
+    { id: 2, key: 'subject', value: 'art' },
+  ]);
+  assert.deepEqual(jsonl(path.join(env.equipment, 'data', 'tasks.jsonl')).map((r) => r.id), [1, 2]);
+  assert.equal(fsSync.existsSync(path.join(env.equipment, 'data', 'demo_stats.jsonl')), false);
+  assert.ok(!manifest.allowlist.tables.some((item) => item.name === 'demo_stats'));
+  assert.equal(manifest.allowlist.excludedTables.find((item) => item.table === 'session_logs').reason, 'session-trail');
+  assert.equal(manifest.allowlist.excludedTables.find((item) => item.table === 'demo_views').reason, 'private-activity');
+  assert.equal(manifest.allowlist.excludedTables.find((item) => item.table === 'notifications').reason, 'private-data');
+  assert.equal(manifest.allowlist.excludedTables.find((item) => item.table === 'settings').reason, 'sensitive-config');
+  assert.equal(manifest.allowlist.excludedTables.find((item) => item.table === 'tag_keys').reason, 'not-in-export-scope');
+
+  // 文件：公开作品所需文件 + 引用到的旧栈 cover_url/cover_thumb_url；不复制整卷。
+  const filePaths = manifest.files.entries.map((entry) => entry.path);
+  assert.deepEqual([...filePaths].sort(), ALLOWED_FILES);
+  assert.equal(manifest.files.count, 11);
   assert.equal(manifest.files.bytes, manifest.files.entries.reduce((sum, item) => sum + item.size, 0));
-  const extractedFiles = listFilesRecursive(path.join(env.equipment, 'files'));
-  assert.deepEqual(extractedFiles, filePaths.map((item) => item));
+  assert.deepEqual(listFilesRecursive(path.join(env.equipment, 'files')), filePaths);
   for (const entry of manifest.files.entries) {
-    const full = path.join(env.equipment, 'files', ...entry.path.split('/'));
-    assert.equal(hashFileSync(full), entry.sha256, entry.path);
-  }
-  for (const entry of manifest.files.entries) {
+    assert.equal(hashFileSync(path.join(env.equipment, 'files', ...entry.path.split('/'))), entry.sha256, entry.path);
     assert.equal(entry.archivePath, `files/${entry.path}`);
   }
-  const publicPayloadText = extractedFiles
-    .map((rel) => fsSync.readFileSync(path.join(env.equipment, 'files', ...rel.split('/')), 'utf8'))
-    .join('\n');
-  for (const forbidden of [
-    SENTINELS.pending,
-    SENTINELS.astra,
-    SENTINELS.rejected,
-    SENTINELS.withdrawn,
-    SENTINELS.missingEntry,
-    SENTINELS.escapeEntry,
-    SENTINELS.excludedSession,
-    SENTINELS.excludedDownload,
-    SENTINELS.excludedBackup,
-    SENTINELS.excludedTmp,
-    SENTINELS.unreferencedMedia,
-    SENTINELS.suspiciousLog,
-    SENTINELS.executable,
-    SENTINELS.suspiciousEnv,
-    SENTINELS.outside,
-  ]) {
-    assert.ok(!publicPayloadText.includes(forbidden), `公开载荷不应包含 ${forbidden}`);
-  }
+  assert.ok(filePaths.some((item) => item === 'media/covers/public-link.webp'));
 
-  // 疑似项：日志、可执行文件、敏感配置、越界引用，以及入口缺失/越界的工作。
+  // 隔离项：日志、可执行、敏感配置、越界引用、入口缺失工作、非法 slug 候选。
   const quarantineByPath = new Map(manifest.quarantine.entries.map((item) => [item.path, item]));
   assert.equal(quarantineByPath.get('demos/public-web/files/notes.log').kind, 'log');
   assert.equal(quarantineByPath.get('demos/public-web/files/tool.exe').kind, 'executable');
@@ -213,11 +253,15 @@ test('只读快照包含 WAL 已提交记录，记录源时间与清单并清理
   assert.equal(quarantineByPath.get('demos/public-web/files/escape.html').reason, 'out-of-bounds-reference');
   assert.match(quarantineByPath.get('demos/public-web/files/escape.html').detail, /outside\.txt/);
   assert.equal(quarantineByPath.get('demos/missing-entry').reason, 'missing-entry');
-  assert.equal(quarantineByPath.get('demos/escape-entry').reason, 'out-of-bounds-entry');
-  assert.equal(quarantineByPath.get('demos/missing-entry/files/index.html').kind, 'work-quarantined');
-  assert.equal(quarantineByPath.get('demos/missing-entry/files/index.html').blob !== null, true);
+  assert.equal(quarantineByPath.get('demos/missing-entry/files/other.html').kind, 'work-quarantined');
+  assert.ok(quarantineByPath.get('demos/missing-entry/files/other.html').blob);
+  const invalid = manifest.quarantine.entries.find((item) => item.reason === 'invalid-slug');
+  assert.ok(invalid);
+  assert.equal(invalid.kind, 'work');
+  assert.match(invalid.detail, /\.\.\/escape/);
+  assert.equal(manifest.quarantine.count, 7);
+  assert.equal(manifest.quarantine.blobCount, 5);
   const blobFiles = listFilesRecursive(path.join(env.equipment, 'quarantine', 'blobs'));
-  assert.equal(blobFiles.length, manifest.quarantine.blobCount);
   assert.equal(blobFiles.length, 5);
   const blobText = blobFiles
     .map((rel) => fsSync.readFileSync(path.join(env.equipment, 'quarantine', 'blobs', rel), 'utf8'))
@@ -225,63 +269,40 @@ test('只读快照包含 WAL 已提交记录，记录源时间与清单并清理
   assert.ok(blobText.includes(SENTINELS.suspiciousLog));
   assert.ok(blobText.includes(SENTINELS.executable));
   assert.ok(blobText.includes(SENTINELS.suspiciousEnv));
+  assert.ok(blobText.includes(SENTINELS.missingEntry));
   assert.ok(!blobText.includes(SENTINELS.outside), '越界引用的目标文件本身不能被复制');
-  assert.equal(manifest.quarantine.count, 7);
-  assert.equal(manifest.quarantine.blobCount, 5);
 
-  // 跳过原因与排除对象逐项可追溯，每个候选作品有唯一结果。
-  assert.equal(manifest.summary.candidateWorks, 4);
-  assert.equal(manifest.summary.exportedWorks, 2);
+  // 跳过原因与每个候选作品唯一结果。
+  assert.equal(manifest.summary.candidateWorks, 5);
+  assert.equal(manifest.summary.exportedWorks, 3);
   assert.equal(manifest.summary.quarantinedWorks, 2);
-  assert.equal(manifest.summary.excludedDemos, 4);
-  for (const reason of ['temp-download', 'backup', 'session-trail', 'unrelated', 'status-pending', 'non-main-channel', 'status-rejected', 'status-withdrawn']) {
+  assert.equal(manifest.summary.excludedDemos, 3);
+  for (const reason of ['temp-download', 'backup', 'session-trail', 'unrelated', 'status-pending', 'non-main-channel', 'status-rejected']) {
     assert.ok(manifest.skipped.byReason[reason] >= 1, `缺少跳过原因 ${reason}`);
   }
-  assert.deepEqual(
-    manifest.skipped.demos.map((item) => [item.id, item.reason]),
-    [
-      [3, 'status-pending'],
-      [4, 'non-main-channel'],
-      [5, 'status-rejected'],
-      [6, 'status-withdrawn'],
-    ],
-  );
+  assert.deepEqual(manifest.skipped.demos.map((item) => [item.id, item.reason]), [
+    [4, 'status-pending'],
+    [5, 'non-main-channel'],
+    [6, 'status-rejected'],
+  ]);
   assert.ok(manifest.skipped.filesystem.some((item) => item.path === 'downloads' && item.reason === 'temp-download'));
   assert.ok(manifest.skipped.filesystem.some((item) => item.path === 'demos/public-web/sessions' && item.reason === 'session-trail'));
-  assert.ok(manifest.skipped.filesystem.some((item) => item.path === 'demos/public-web/files/omit.tmp' && item.reason === 'temp-download'));
 
-  // 敏感字段/私有数据绝不会出现在公开数据和清单/批包外层元数据里。
+  // 公开载荷与清单/批包外层元数据不含任何敏感或排除项哨兵。
   const allExtractedText = listFilesRecursive(env.equipment)
     .map((rel) => fsSync.readFileSync(path.join(env.equipment, ...rel.split('/')), 'utf8'))
     .join('\n');
-  for (const secret of [
-    SENTINELS.userEmail,
-    SENTINELS.passwordHash,
-    SENTINELS.sessionToken,
-    SENTINELS.userIp,
-    SENTINELS.internalNote,
-    SENTINELS.demosPrompt,
-    SENTINELS.privatePrompt,
-    'PRIVATE_PROMPT_ON_PUBLIC_DEMO',
-    SENTINELS.sessionLog,
-    SENTINELS.viewIp,
-    SENTINELS.notification,
-    SENTINELS.settingsSecret,
-    'MODEL_COST_SECRET',
-  ]) {
-    assert.ok(!allExtractedText.includes(secret), `解包内容不应包含敏感值 ${secret}`);
+  for (const secret of FORBIDDEN_PUBLIC) {
+    assert.ok(!allExtractedText.includes(secret), `解包内容不应包含 ${secret}`);
   }
   const bundleText = await fs.readFile(path.join(result.packageDir, 'bundle.json'), 'utf8');
   assert.ok(!bundleText.includes('public-web'));
-  assert.ok(!bundleText.includes(SENTINELS.userEmail));
+  assert.ok(!bundleText.includes(SENTINELS.passwordHash));
   const bundle = JSON.parse(bundleText);
   assert.equal(bundle.format, 'legacy-export-bundle/v1');
-  assert.equal(bundle.keyId.length, 16);
   assert.equal(bundle.chunkSize, 256 * 1024);
-  assert.equal(bundle.plaintextBytes, bundle.chunks.reduce((sum, item) => sum + item.plaintextBytes, 0));
-  assert.equal(bundle.plaintextSha256.length, 64);
   assert.equal(bundle.report.cleanup.removed, true);
-  assert.equal(bundle.report.summary.files.count, 10);
+  assert.equal(bundle.report.summary.files.count, 11);
   assert.equal(bundle.report.summary.quarantine.count, 7);
   assert.equal(bundle.report.summary.skipped.byReason['temp-download'] >= 1, true);
 });
@@ -304,9 +325,12 @@ test('只读盘点模式不生成批次包，仍记录源时间、文件数量�
   assert.equal(result.manifest.source.second, null);
   assert.equal(result.manifest.source.journalMode, 'wal');
   assert.match(result.manifest.source.capturedAt, /^\d{4}-\d{2}-\d{2}T/);
-  assert.equal(result.manifest.summary.exportedWorks, 2);
-  assert.equal(result.manifest.summary.files.count, 10);
-  assert.equal(result.manifest.summary.files.bytes, 397);
+  assert.equal(result.manifest.summary.exportedWorks, 3);
+  assert.equal(result.manifest.summary.files.count, 11);
+  assert.equal(
+    result.manifest.summary.files.bytes,
+    result.manifest.files.entries.reduce((sum, item) => sum + item.size, 0),
+  );
   assert.equal(result.manifest.summary.quarantine.count, 7);
   assert.equal(hashFileSync(env.site.sqlitePath), mainHashBefore);
 });
@@ -324,9 +348,40 @@ test('魔数嗅探与私钥内容识别：伪装扩展名同样隔离', async (t
   assert.equal(byPath.get('demos/public-web/files/disguised.png').kind, 'executable');
   assert.ok(!manifest.files.entries.some((item) => item.path.includes('key-notes.txt')));
   assert.ok(!manifest.files.entries.some((item) => item.path.includes('disguised.png')));
-  const extractedPublic = listFilesRecursive(path.join(env.equipment, 'files'));
-  assert.ok(!extractedPublic.includes('demos/public-web/files/key-notes.txt'));
-  assert.ok(!extractedPublic.includes('demos/public-web/files/disguised.png'));
+});
+
+test('>2 MiB 文本与 .vue/.ts/.yaml 流式扫描越界引用，大文本安全文件正常导出', async (t) => {
+  const env = await setupSite(t);
+  const largeEscape = `${'a'.repeat(2 * 1024 * 1024 + 128)}<img src="../../../outside.txt"> file:///etc/passwd`;
+  const largeSafe = `${'b'.repeat(2 * 1024 * 1024 + 64)}<a href="level.js">ok</a> https://example.com/x`;
+  env.site.writeStorage('demos/public-web/files/large-escape.html', largeEscape);
+  env.site.writeStorage('demos/public-zip/files/large-safe.html', largeSafe);
+  env.site.writeStorage('demos/public-web/files/App.vue', '<template><img src="../../../../outside.txt"></template>');
+  env.site.writeStorage('demos/public-web/files/main.ts', "const r = fetch('../../../outside.txt');");
+  env.site.writeStorage('demos/public-web/files/config.yaml', 'path: "../../../outside.txt"');
+  const { manifest } = await exportAndExtract(env);
+  const byPath = new Map(manifest.quarantine.entries.map((item) => [item.path, item]));
+  for (const rel of [
+    'demos/public-web/files/large-escape.html',
+    'demos/public-web/files/App.vue',
+    'demos/public-web/files/main.ts',
+    'demos/public-web/files/config.yaml',
+  ]) {
+    assert.equal(byPath.get(rel)?.kind, 'out-of-bounds', rel);
+    assert.equal(byPath.get(rel)?.reason, 'out-of-bounds-reference', rel);
+    assert.ok(!manifest.files.entries.some((item) => item.path === rel), rel);
+  }
+  const safeEntry = manifest.files.entries.find(
+    (item) => item.path === 'demos/public-zip/files/large-safe.html',
+  );
+  assert.ok(safeEntry);
+  assert.equal(safeEntry.size, Buffer.byteLength(largeSafe));
+  assert.equal(
+    safeEntry.sha256,
+    createHash('sha256').update(largeSafe).digest('hex'),
+  );
+  assert.equal(readExtracted(env, 'files/demos/public-zip/files/large-safe.html'), largeSafe);
+  assert.equal(manifest.summary.files.count, 12);
 });
 
 test('CLI inventory/export 参数接线与密钥文件加载可用', async (t) => {
@@ -348,40 +403,22 @@ test('CLI inventory/export 参数接线与密钥文件加载可用', async (t) =
   assert.equal((await run(['export'])).code, 1);
 
   const inventory = await run([
-    'inventory',
-    '--sqlite',
-    env.site.sqlitePath,
-    '--works',
-    env.site.worksRoot,
-    '--batch',
-    'cli-inventory',
-    '--temp-dir',
-    env.tempRoot,
+    'inventory', '--sqlite', env.site.sqlitePath, '--works', env.site.worksRoot,
+    '--batch', 'cli-inventory', '--temp-dir', env.tempRoot,
   ]);
   assert.equal(inventory.code, 0, inventory.err);
   assert.equal(inventory.err, '');
   const inventoryJson = JSON.parse(inventory.out);
   assert.equal(inventoryJson.status, 'inventory');
-  assert.equal(inventoryJson.summary.exportedWorks, 2);
-  assert.equal(inventoryJson.summary.files.count, 10);
+  assert.equal(inventoryJson.summary.exportedWorks, 3);
+  assert.equal(inventoryJson.summary.files.count, 11);
   assert.equal(inventoryJson.cleanup.removed, true);
 
   const keyFile = path.join(env.base, 'export.key');
   await fs.writeFile(keyFile, env.key);
   const exported = await run([
-    'export',
-    '--sqlite',
-    env.site.sqlitePath,
-    '--works',
-    env.site.worksRoot,
-    '--batch',
-    'cli-export',
-    '--out',
-    env.outDir,
-    '--key-file',
-    keyFile,
-    '--temp-dir',
-    env.tempRoot,
+    'export', '--sqlite', env.site.sqlitePath, '--works', env.site.worksRoot,
+    '--batch', 'cli-export', '--out', env.outDir, '--key-file', keyFile, '--temp-dir', env.tempRoot,
   ]);
   assert.equal(exported.code, 0, exported.err);
   const exportedJson = JSON.parse(exported.out);

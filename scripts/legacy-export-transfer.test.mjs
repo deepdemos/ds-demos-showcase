@@ -50,9 +50,6 @@ function fakeClock() {
       current += ms;
     },
     get: () => current,
-    advance: (ms) => {
-      current += ms;
-    },
   };
 }
 
@@ -123,28 +120,15 @@ test('分块 AES-256-GCM 默认 256 KiB，篡改/换密钥/换序号均失败', 
   const ciphertext = encryptChunk({ key, batch: 'b1', nonceSeed, index: 0, plaintext });
   assert.equal(ciphertext.length, plaintext.length + 16);
   assert.notDeepEqual(ciphertext.subarray(0, plaintext.length), plaintext);
-  assert.deepEqual(
-    decryptChunk({ key, batch: 'b1', nonceSeed, index: 0, ciphertext, plaintextBytes: plaintext.length }),
-    plaintext,
-  );
+  const dec = (overrides = {}) =>
+    decryptChunk({ key, batch: 'b1', nonceSeed, index: 0, ciphertext, plaintextBytes: plaintext.length, ...overrides });
+  assert.deepEqual(dec(), plaintext);
   const tampered = Buffer.from(ciphertext);
   tampered[0] ^= 0xff;
-  assert.throws(
-    () => decryptChunk({ key, batch: 'b1', nonceSeed, index: 0, ciphertext: tampered, plaintextBytes: plaintext.length }),
-    /认证失败/,
-  );
-  assert.throws(
-    () => decryptChunk({ key, batch: 'b1', nonceSeed, index: 1, ciphertext, plaintextBytes: plaintext.length }),
-    /认证失败/,
-  );
-  assert.throws(
-    () => decryptChunk({ key, batch: 'b2', nonceSeed, index: 0, ciphertext, plaintextBytes: plaintext.length }),
-    /认证失败/,
-  );
-  assert.throws(
-    () => decryptChunk({ key: randomBytes(32), batch: 'b1', nonceSeed, index: 0, ciphertext, plaintextBytes: plaintext.length }),
-    /认证失败/,
-  );
+  assert.throws(() => dec({ ciphertext: tampered }), /认证失败/);
+  assert.throws(() => dec({ index: 1 }), /认证失败/);
+  assert.throws(() => dec({ batch: 'b2' }), /认证失败/);
+  assert.throws(() => dec({ key: randomBytes(32) }), /认证失败/);
   assert.equal(keyIdOf(key).length, 16);
   assert.deepEqual(parseKeyMaterial(`${key.toString('hex')}\n`), key);
   assert.deepEqual(parseKeyMaterial(key), key);
@@ -163,10 +147,7 @@ test('分块 AES-256-GCM 默认 256 KiB，篡改/换密钥/换序号均失败', 
   const { bundle } = await readBundle(env.packageDir);
   assert.ok(bundle.chunkCount > 2, `需要多个分块验证续传，实际 ${bundle.chunkCount}`);
   assert.ok(bundle.chunks.every((chunk) => chunk.plaintextBytes <= 1024));
-  assert.equal(
-    bundle.plaintextBytes,
-    bundle.chunks.reduce((sum, chunk) => sum + chunk.plaintextBytes, 0),
-  );
+  assert.equal(bundle.plaintextBytes, bundle.chunks.reduce((sum, chunk) => sum + chunk.plaintextBytes, 0));
   assert.deepEqual(bundle.chunks.map((chunk) => chunk.index), bundle.chunks.map((_, index) => index));
 
   const extractedDir = path.join(env.base, 'extracted-ok');
@@ -204,6 +185,55 @@ test('HTTPS/回环传输约束、令牌鉴权与接收端拒绝篡改分块', as
     }),
     /TLS|回环/,
   );
+
+  // F1：接收端隔离区 root 使用同一套 realpath 守卫，拒绝公开静态目录与仓库工作树。
+  const publicDir = path.join(env.base, 'web', 'public');
+  const distDir = path.join(env.base, 'web', 'dist');
+  const fakeRepo = path.join(env.base, 'fake-repo');
+  await fs.mkdir(publicDir, { recursive: true });
+  await fs.mkdir(distDir, { recursive: true });
+  await fs.mkdir(path.join(fakeRepo, '.git'), { recursive: true });
+  for (const [rootDir, pattern] of [
+    [publicDir, /公开静态目录/],
+    [path.join(distDir, 'quarantine'), /公开静态目录/],
+    [fakeRepo, /仓库工作树内/],
+    [process.cwd(), /仓库工作树内/],
+  ]) {
+    await assert.rejects(
+      startReceiver({
+        rootDir,
+        token: 't',
+        key: env.key,
+        allowInsecureLoopback: true,
+        host: '127.0.0.1',
+        port: 0,
+      }),
+      pattern,
+      rootDir,
+    );
+  }
+  assert.equal(fsSync.existsSync(path.join(distDir, 'quarantine')), false);
+  const linkPath = path.join(env.base, 'quarantine-link');
+  let linked = false;
+  try {
+    await fs.symlink(publicDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    linked = true;
+  } catch (err) {
+    if (!['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(err?.code)) throw err;
+  }
+  if (linked) {
+    await assert.rejects(
+      startReceiver({
+        rootDir: linkPath,
+        token: 't',
+        key: env.key,
+        allowInsecureLoopback: true,
+        host: '127.0.0.1',
+        port: 0,
+      }),
+      /公开静态目录/,
+    );
+  }
   await assert.rejects(
     sendPackage({ packageDir: env.packageDir, url: 'http://example.com', token: 't', allowInsecureLoopback: true }),
     /https/,
@@ -271,6 +301,42 @@ test('HTTPS/回环传输约束、令牌鉴权与接收端拒绝篡改分块', as
   });
   assert.equal(outOfRange.status, 404);
 
+  // F2：receiving 状态中途重复 PUT 同一已落盘分块返回 200 duplicate，而不是 500。
+  const firstPut = await fetch(`${receiver.url}/v1/batches/${env.batch}/chunks/0`, {
+    method: 'PUT',
+    body: chunk0,
+    headers,
+  });
+  assert.equal(firstPut.status, 200);
+  assert.equal((await firstPut.json()).duplicate, false);
+  const duplicatePut = await fetch(`${receiver.url}/v1/batches/${env.batch}/chunks/0`, {
+    method: 'PUT',
+    body: chunk0,
+    headers,
+  });
+  assert.equal(duplicatePut.status, 200);
+  const duplicateJson = await duplicatePut.json();
+  assert.equal(duplicateJson.duplicate, true);
+  assert.equal(duplicateJson.complete, false);
+  assert.deepEqual(duplicateJson.receivedChunks, [0]);
+  const tamperedDuplicate = await fetch(`${receiver.url}/v1/batches/${env.batch}/chunks/0`, {
+    method: 'PUT',
+    body: badBody,
+    headers,
+  });
+  assert.equal(tamperedDuplicate.status, 400);
+  // finalize 需要鉴权；未收齐时返回 409 incomplete。
+  assert.equal(
+    (await fetch(`${receiver.url}/v1/batches/${env.batch}/finalize`, { method: 'POST' })).status,
+    401,
+  );
+  const earlyFinalize = await fetch(`${receiver.url}/v1/batches/${env.batch}/finalize`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(earlyFinalize.status, 409);
+  assert.equal((await earlyFinalize.json()).error, 'incomplete');
+
   // 接收端持有错误密钥时：密文摘要对，但 GCM 认证失败，不落盘。
   const wrongKeyReceiver = await startReceiver({
     rootDir: path.join(env.base, 'wrong-key-quarantine'),
@@ -320,7 +386,7 @@ test('加密直传新机隔离区、重复发送幂等，接收端解包结构�
   const extracted = sent.receiver.extracted;
   assert.equal(extracted.fileCount, env.exportResult.manifest.summary.files.count);
   assert.equal(extracted.quarantineBlobCount, env.exportResult.manifest.summary.quarantine.blobs);
-  assert.equal(extracted.dataFileCount, 11);
+  assert.equal(extracted.dataFileCount, 10);
   assert.equal(extracted.plaintextSha256, env.bundle.plaintextSha256);
   assert.equal(extracted.manifestSha256, env.exportResult.report.digests.manifestSha256);
 
@@ -337,13 +403,8 @@ test('加密直传新机隔离区、重复发送幂等，接收端解包结构�
     listFilesRecursive(path.join(incoming, 'files')),
     env.exportResult.manifest.files.entries.map((item) => item.path),
   );
-  assert.equal(
-    await fs.readFile(path.join(incoming, 'files', 'demos/public-web/files/index.html'), 'utf8'),
-    await fs.readFile(
-      path.join(env.site.worksRoot, 'demos/public-web/files/index.html'),
-      'utf8',
-    ),
-  );
+  const sourceIndex = await fs.readFile(path.join(env.site.worksRoot, 'demos/public-web/files/index.html'), 'utf8');
+  assert.equal(await fs.readFile(path.join(incoming, 'files', 'demos/public-web/files/index.html'), 'utf8'), sourceIndex);
   const quarantineBlobs = listFilesRecursive(path.join(incoming, 'quarantine', 'blobs'));
   assert.equal(quarantineBlobs.length, env.exportResult.manifest.quarantine.blobCount);
   // 接收端根目录里除了批次隔离目录外没有额外文件；隔离项不会进入公开文件分区。
@@ -354,7 +415,8 @@ test('加密直传新机隔离区、重复发送幂等，接收端解包结构�
     .map((rel) => fsSync.readFileSync(path.join(incoming, ...rel.split('/')), 'utf8'))
     .join('\n');
   assert.ok(!incomingAllText.includes(SENTINELS.passwordHash));
-  assert.ok(!incomingAllText.includes(SENTINELS.sessionToken));
+  assert.ok(!incomingAllText.includes(SENTINELS.userBio));
+  assert.ok(!incomingAllText.includes(SENTINELS.settingsSecret));
 
   // 重复发送：不重复上传、不重复解包，直接返回完成状态。
   const again = await sendPackage({
@@ -409,14 +471,8 @@ test('中断传输后断点续传：只补传缺失分块，临时文件不残�
   const batchRoot = path.join(env.receiverRoot, env.batch);
   const partial = JSON.parse(await fs.readFile(path.join(batchRoot, 'state.json'), 'utf8'));
   assert.equal(partial.status, 'receiving');
-  assert.deepEqual(
-    partial.received.map((item) => item.index),
-    [0, 1],
-  );
-  assert.deepEqual(
-    listFilesRecursive(path.join(batchRoot, 'chunks')).sort(),
-    ['000000.bin', '000001.bin'],
-  );
+  assert.deepEqual(partial.received.map((item) => item.index), [0, 1]);
+  assert.deepEqual(listFilesRecursive(path.join(batchRoot, 'chunks')).sort(), ['000000.bin', '000001.bin']);
 
   const attempted = [];
   const resumed = await sendPackage({
@@ -437,8 +493,6 @@ test('中断传输后断点续传：只补传缺失分块，临时文件不残�
   const chunkFiles = listFilesRecursive(path.join(batchRoot, 'chunks'));
   assert.equal(chunkFiles.length, env.bundle.chunkCount);
   assert.ok(chunkFiles.every((name) => /^\d{6}\.bin$/.test(name)), '分块目录不能残留 .tmp');
-  assert.equal(
-    JSON.parse(await fs.readFile(path.join(batchRoot, 'incoming', 'manifest.json'), 'utf8')).batch,
-    env.batch,
-  );
+  const incomingManifest = JSON.parse(await fs.readFile(path.join(batchRoot, 'incoming', 'manifest.json'), 'utf8'));
+  assert.equal(incomingManifest.batch, env.batch);
 });

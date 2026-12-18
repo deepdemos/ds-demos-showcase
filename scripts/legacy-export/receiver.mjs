@@ -13,6 +13,7 @@ import {
   isValidBatchId,
   validateBundle,
 } from './bundle.mjs';
+import { assertPrivateLocation } from './file-rules.mjs';
 import { probeLocalMetrics } from './pressure.mjs';
 
 export const RECEIVER_STATE_FORMAT = 'legacy-export-receiver-state/v1';
@@ -206,25 +207,15 @@ export async function startReceiver({
   allowInsecureLoopback = false,
   host = '127.0.0.1',
   port = 0,
+  probePressure,
 }) {
   if (!token) throw new Error('接收端必须配置访问令牌（--token 或 LEGACY_EXPORT_TOKEN）');
   if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('接收端必须配置 32 字节密钥');
   if (!rootDir) throw new Error('接收端必须指定隔离区目录 --root');
-  const root = path.resolve(rootDir);
+  const root = await assertPrivateLocation({ target: rootDir, label: '接收端隔离区' });
   if (root === path.parse(root).root) throw new Error('隔离区不能是磁盘根目录');
-  const rootSegments = root.toLowerCase().split(/[\\/]+/).filter(Boolean);
-  if (
-    rootSegments.some(
-      (segment, index) =>
-        segment === '.git' ||
-        (index > 0 &&
-          segment === 'web' &&
-          (rootSegments[index + 1] === 'public' || rootSegments[index + 1] === 'dist')),
-    )
-  ) {
-    throw new Error('接收端隔离区不能位于仓库或公开静态目录（web/public、web/dist、.git 等）');
-  }
   await fs.mkdir(root, { recursive: true, mode: 0o700 });
+  const readPressure = probePressure ?? (() => probeLocalMetrics(root));
 
   const useTls = Boolean(tls?.cert && tls?.key);
   if (!useTls) {
@@ -320,8 +311,45 @@ export async function startReceiver({
         const state = await loadState(batchDir, batch, bundleSha256, loaded.bundle.chunkCount);
         jsonResponse(res, 200, {
           ...publicState(state, loaded.bundle),
-          pressure: probeLocalMetrics(root),
+          pressure: readPressure(),
         });
+        return;
+      }
+
+      if (parts.length === 4 && parts[3] === 'finalize' && req.method === 'POST') {
+        const outcome = await withBatchLock(batch, async () => {
+          const loaded = await readBundleFromBatch(batchDir, batch);
+          if (!loaded) return { status: 404, body: { error: 'bundle-required' } };
+          const { bundle, bundleBytes } = loaded;
+          const state = await loadState(batchDir, batch, sha256(bundleBytes), bundle.chunkCount);
+          if (state.status !== 'complete') {
+            if (state.received.length !== bundle.chunkCount) {
+              return {
+                status: 409,
+                body: {
+                  error: 'incomplete',
+                  receivedChunks: state.received.map((item) => item.index),
+                  chunkCount: bundle.chunkCount,
+                  pressure: readPressure(),
+                },
+              };
+            }
+            const ok = await tryExtract({ batchDir, batch, bundle, state, key });
+            if (!ok) {
+              return {
+                status: 500,
+                body: {
+                  ...publicState(state, bundle),
+                  error: 'extract-failed',
+                  message: state.lastError,
+                  pressure: readPressure(),
+                },
+              };
+            }
+          }
+          return { status: 200, body: { ...publicState(state, bundle), pressure: readPressure() } };
+        });
+        jsonResponse(res, outcome.status, outcome.body);
         return;
       }
 
@@ -338,22 +366,7 @@ export async function startReceiver({
           const chunk = bundle.chunks[index];
           if (!chunk) return { status: 404, body: { error: 'chunk-out-of-range' } };
           const state = await loadState(batchDir, batch, sha256(bundleBytes), bundle.chunkCount);
-          const existing = state.received.find((item) => item.index === index);
-          if (existing) {
-            if (state.status === 'extract_failed' || (state.status === 'receiving' && state.received.length === bundle.chunkCount)) {
-              await tryExtract({ batchDir, batch, bundle, state, key });
-            }
-            const ok = state.status === 'complete';
-            return {
-              status: ok ? 200 : 500,
-              body: {
-                ...publicState(state, bundle),
-                duplicate: true,
-                index,
-                pressure: probeLocalMetrics(root),
-              },
-            };
-          }
+          // 重复 PUT 也先读入并校验请求体长度/摘要，避免不消费请求体导致连接/重试异常。
           const raw = await readBody(req, chunk.ciphertextBytes);
           if (raw.length !== chunk.ciphertextBytes) {
             return { status: 400, body: { error: 'chunk-length-mismatch' } };
@@ -373,6 +386,35 @@ export async function startReceiver({
           } catch (err) {
             return { status: 400, body: { error: 'chunk-auth-failed', message: String(err?.message ?? err) } };
           }
+          const existing = state.received.find((item) => item.index === index);
+          if (existing) {
+            // 未收齐时重复分块是幂等成功；全部分块已收但尚未解包完成时触发解包重试。
+            if (state.received.length === bundle.chunkCount && state.status !== 'complete') {
+              const ok = await tryExtract({ batchDir, batch, bundle, state, key });
+              if (!ok) {
+                return {
+                  status: 500,
+                  body: {
+                    ...publicState(state, bundle),
+                    error: 'extract-failed',
+                    message: state.lastError,
+                    duplicate: true,
+                    index,
+                    pressure: readPressure(),
+                  },
+                };
+              }
+            }
+            return {
+              status: 200,
+              body: {
+                ...publicState(state, bundle),
+                duplicate: true,
+                index,
+                pressure: readPressure(),
+              },
+            };
+          }
           await fs.mkdir(path.join(batchDir, 'chunks'), { recursive: true, mode: 0o700 });
           const target = chunkPath(batchDir, index);
           const tmp = `${target}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -389,7 +431,14 @@ export async function startReceiver({
             if (!ok) {
               return {
                 status: 500,
-                body: { error: 'extract-failed', message: state.lastError, pressure: probeLocalMetrics(root) },
+                body: {
+                  ...publicState(state, bundle),
+                  error: 'extract-failed',
+                  message: state.lastError,
+                  duplicate: false,
+                  index,
+                  pressure: readPressure(),
+                },
               };
             }
           }
@@ -399,7 +448,7 @@ export async function startReceiver({
               ...publicState(state, bundle),
               duplicate: false,
               index,
-              pressure: probeLocalMetrics(root),
+              pressure: readPressure(),
             },
           };
         });
