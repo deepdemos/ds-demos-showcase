@@ -1453,9 +1453,11 @@ type DemoDetail struct {
 	// - 空数组是正常状态：作品可以不声明模型（展示件未必用了模型）
 	// - 墓碑态恒为空数组：墓碑不承载内容，也就不承载「用了什么模型」
 	// - 每一项就是目录里的那个 `Model`（同一个 schema），只是这一份的
-	//   `checkpoint` 可能非空——版本挂在「作品 × 模型」这条关系上，
-	//   目录那份没有这个概念，所以那边恒为 `null`
+	//   `checkpoint` 与 `generationConfig` 可能非空——两者都挂在「作品版本 × 模型」
+	//   这条关系上，目录那份没有这个概念，所以那边恒为 `null` / 缺省
 	// - `checkpoint` 为 `null` 时展示必须落到「未固定」：**不得**当成最新版
+	// - `generationConfig` 为缺省 / `null` 表示作者未填写生成配置；按版本返回，
+	//   作者看当前版本、访客看对外版本，改稿未过审前公开页仍是原版配置
 	Models []Model `json:"models"`
 
 	// ModerationState 当前版本的审核态。
@@ -1776,6 +1778,37 @@ type Error struct {
 // ErrorCode 机器可判别的错误码；`message` 只给人看，不要拿来做判断
 type ErrorCode string
 
+// GenerationConfig 一个模型在某一版上的可选生成配置（#831），全部字段都是作者自述。
+// 未填写字段为 `null`；`thinkingMode = "off"` 时 `reasoningEffort` 与
+// `thinkingBudgetTokens` 必为 `null`。未知 / 自定义推理强度原样保留，
+// 不推断成任何默认档位。
+type GenerationConfig struct {
+	// InferenceProvider 使用聚合平台时的实际推理提供方（作者自述）；未填写或自动路由不清楚时为 `null`
+	InferenceProvider *string `json:"inferenceProvider"`
+
+	// Provider 服务商；未填写为 `null`
+	Provider *ProviderRef `json:"provider"`
+
+	// Quantization 量化方式（如 `fp8` / `Q4_K_M`）；未填写时为 `null`
+	Quantization *string `json:"quantization"`
+
+	// ReasoningEffort 推理强度原样值（如 `low` / `medium` / `high` / `max` 或自定义）；未填写或 `thinkingMode=off` 时为 `null`
+	ReasoningEffort *string `json:"reasoningEffort"`
+
+	// ThinkingBudgetTokens 思考预算 token 数；未填写或 `thinkingMode=off` 时为 `null`
+	ThinkingBudgetTokens *int `json:"thinkingBudgetTokens"`
+
+	// ThinkingMode 思考模式：`on`（开启）/ `off`（关闭）/ `auto`（自动）/ `unknown`（未知）。
+	// `null` = 未声明，`unknown` = 作者显式标注未知；两者不混用。
+	// 显式未知不推断成任何默认档位。
+	// 这里不写成 OpenAPI enum：`unknown` 会与既有枚举常量撞名，导致 oapi-codegen
+	// 给既有枚举常量整体改名；取值仍由服务端与库层 CHECK 校验。
+	ThinkingMode *string `json:"thinkingMode"`
+
+	// Tools 使用工具名称；未填写时为 `null`
+	Tools *[]string `json:"tools"`
+}
+
 // Healthz defines model for Healthz.
 type Healthz struct {
 	Status HealthzStatus `json:"status"`
@@ -1865,6 +1898,15 @@ type Model struct {
 
 	// Description 人工说明；没有时为空串
 	Description string `json:"description"`
+
+	// GenerationConfig 这一版给这个模型记录的**生成配置**（#831）；未填写时缺省（或 `null`）。
+	//
+	// 只有作品详情里可能非空——配置挂在「作品版本 × 模型」这条关系上
+	// （见 `DemoDetail.models`）；模型目录接口不返回它（缺省 / `null`）。
+	// 作者看当前版本、访客看对外版本，与 `checkpoint` 同一口径。
+	// 内容全部是作者自述：未填/未知不推断成默认档位；服务商只给可公开的
+	// `slug` / `name` / `kind`，不含内部数字 id、接口地址或凭据。
+	GenerationConfig *GenerationConfig `json:"generationConfig"`
 
 	// MergedIntoSlug 合并归宿的 slug；没被合并时为空串。**只在 `status = deprecated` 时有值**。
 	//
@@ -2652,6 +2694,22 @@ type ProposalWithdrawn struct {
 // ProposalWithdrawnStatus defines model for ProposalWithdrawn.Status.
 type ProposalWithdrawnStatus string
 
+// ProviderRef 生成配置里的公开服务商信息：只含可公开的标识与展示名，不含内部数字 id、
+// 接口地址或凭据。
+type ProviderRef struct {
+	// Kind 服务商类型：`official`（官方）/ `aggregator`（聚合平台）/
+	// `self_hosted`（自部署）/ `other`（其他）。
+	// 这里不写成 OpenAPI enum：新增枚举值会让 oapi-codegen 与既有枚举常量撞名
+	// （`other` / `unknown`），把全仓引用一起改名；取值仍由服务端与库层 CHECK 校验。
+	Kind string `json:"kind"`
+
+	// Name 公开展示名（目录服务商取 `providers.name`，自定义取作者自述名称）
+	Name string `json:"name"`
+
+	// Slug 目录服务商 slug；作者自定义的服务商为空串
+	Slug string `json:"slug"`
+}
+
 // PublicFeaturedItem defines model for PublicFeaturedItem.
 type PublicFeaturedItem struct {
 	// Channel 承载精选状态的渠道
@@ -3352,6 +3410,47 @@ type SubmitDemoMultipartBody struct {
 	// 最多 50 条；不传或空数组都合法。
 	ModelCalls *[]string `json:"modelCalls,omitempty"`
 
+	// ModelConfigs 这一版按模型填写的**生成配置**（#831），语义是**整体替换**
+	// （与 `modelSlugs` / `modelCalls` 同一套版本声明语义）。每一项是一个
+	// JSON 对象的字符串形式，形如
+	// `{"model":"deepseek-v4-flash","provider":{"slug":"deepseek"},"thinkingMode":"on","reasoningEffort":"high","thinkingBudgetTokens":1024,"tools":["Claude Code"],"quantization":"fp8"}`。
+	//
+	// 为什么同样按项 JSON 编码：multipart 的字段值只能是字符串，理由与
+	// `modelCalls` 相同。
+	//
+	// - `model`（必填）：模型指称（slug / 展示名 / 别名，大小写不敏感），
+	//   与 `modelSlugs` 走同一套解析；解析不到一律 400。**一条生成配置也算
+	//   该模型的声明**（与 `modelCalls` 相同），同一模型重复出现时后一条覆盖
+	//   前一条。
+	// - `provider`（可空）：服务商，两种形态二选一：
+	//   - 目录服务商：`{"slug":"deepseek"}`，slug 必须是 `providers` 表里
+	//     `status='active'` 的条目，否则 400；此时不能再给 `name` / `kind`。
+	//   - 自定义服务商：`{"name":"本地 Ollama","kind":"self_hosted"}`，
+	//     `name` 与 `kind` 必须同时给出；`kind` 取
+	//     `official` / `aggregator` / `self_hosted` / `other`。自定义名称只
+	//     存在这一版的声明上，不写入 `providers` 主数据。
+	//   - 留空或 `null` = 未填写服务商。
+	//   服务商名称是公开的自述标签，不能是网址或含凭据（含 `://`、`@`、
+	//   `?`、`#` 或控制字符）——私人接口地址与凭据不进公开契约。
+	// - `inferenceProvider`（可空）：使用聚合平台时另填的实际推理提供方
+	//   （自由文本，最长 100 字）；自动路由不清楚时留空，不推断。
+	// - `thinkingMode`（可空）：`on` / `off` / `auto` / `unknown`；留空
+	//   表示未声明（响应为 `null`），显式选「未知」写 `unknown`，两者不混用。
+	// - `reasoningEffort`（可空）：推理强度档位，按模型原生档位原样填写
+	//   （如 `low` / `medium` / `high` / `max`，也允许自定义值，最长 64 字）；
+	//   不做枚举校验、不把未知值映射成默认档位。
+	// - `thinkingBudgetTokens`（可空）：按 token 设置思考预算时的正整数
+	//   （1–10000000）。
+	// - `tools`（可空）：使用工具名称数组（最多 20 项，每项 1–64 字）。
+	// - `quantization`（可空）：量化方式（如 `fp8` / `Q4_K_M`，最长 64 字）。
+	// - `thinkingMode = "off"` 时**禁止**同时给 `reasoningEffort` 或
+	//   `thinkingBudgetTokens`（400）：关闭思考后不留下残留档位。
+	//
+	// 最多 50 条，单条 JSON 最长 4096 个字符；不传或空数组合法（未填写配置）。
+	// 任何未知键、类型错误、取值越界一律 400。模型版本继续复用
+	// `modelCalls.checkpoint`，不在 `modelConfigs` 重复。
+	ModelConfigs *[]string `json:"modelConfigs,omitempty"`
+
 	// ModelProposals 作者在投稿时顺带提出的**模型收录提案**（`proposals.kind = 'new_model'`，#590）。
 	// 每一项是一个 JSON 对象的字符串形式，形如
 	// `{"name":"DeepSeek V4 Preview","vendor":"DeepSeek","source":"models.dev","providerId":"deepseek","externalId":"deepseek-v4-preview"}`
@@ -3448,6 +3547,14 @@ type UpdateDemoMultipartBody struct {
 	// 这次既没在 `modelCalls` 里提它、也没在 `modelSlugs` 里换写法，
 	// 这一版仍记 `1017`，不会静默退回「未固定」。
 	ModelCalls *[]string `json:"modelCalls,omitempty"`
+
+	// ModelConfigs 这一版的生成配置，语义是**整体替换**；每一项的形状、校验与公开口径与
+	// `POST /api/v1/demos` 的同名字段完全相同。
+	//
+	// 改稿时**未带某模型的 `modelConfigs` 时，沿用上一版给该模型记的配置**
+	// （与 checkpoint 的带过来策略一致，防止只改标题的旧客户端把配置静默抹掉）；
+	// 请求里显式给了该模型的配置项就按该项整体覆盖（只写 `model` 即显式清空）。
+	ModelConfigs *[]string `json:"modelConfigs,omitempty"`
 
 	// ModelProposals 改稿时顺带提出的模型收录提案；每一项的形状、校验与去重口径与
 	// `POST /api/v1/demos` 的同名字段完全相同（按「本作品 × 规范化模型名」去重：

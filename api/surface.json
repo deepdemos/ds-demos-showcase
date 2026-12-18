@@ -1033,6 +1033,10 @@
         "type": "string",
         "optional": false
       },
+      "previewCovers": {
+        "type": "[]string",
+        "optional": true
+      },
       "updatedAt": {
         "type": "time.Time",
         "optional": false
@@ -1281,6 +1285,10 @@
         "type": "string",
         "optional": true
       },
+      "descriptionExcerpt": {
+        "type": "string",
+        "optional": true
+      },
       "downloadCount": {
         "type": "int64",
         "optional": false
@@ -1316,6 +1324,10 @@
       "moderationState": {
         "type": "DemoDetailModerationState",
         "optional": false
+      },
+      "no": {
+        "type": "int64",
+        "optional": true
       },
       "publishedAt": {
         "type": "time.Time",
@@ -1487,6 +1499,10 @@
       }
     },
     "DemoSummary": {
+      "author": {
+        "type": "DemoAuthor",
+        "optional": true
+      },
       "classifications": {
         "type": "[]ClassificationRef",
         "optional": false
@@ -1499,6 +1515,14 @@
         "type": "time.Time",
         "optional": false
       },
+      "demoType": {
+        "type": "string",
+        "optional": true
+      },
+      "descriptionExcerpt": {
+        "type": "string",
+        "optional": true
+      },
       "lifecycleState": {
         "type": "LifecycleState",
         "optional": false
@@ -1507,12 +1531,24 @@
         "type": "DemoSummaryMatchedIn",
         "optional": false
       },
+      "no": {
+        "type": "int64",
+        "optional": true
+      },
+      "rating": {
+        "type": "DemoRating",
+        "optional": true
+      },
       "slug": {
         "type": "string",
         "optional": false
       },
       "title": {
         "type": "string",
+        "optional": true
+      },
+      "viewCount": {
+        "type": "int64",
         "optional": true
       }
     },
@@ -1578,6 +1614,36 @@
       "message": {
         "type": "string",
         "optional": false
+      }
+    },
+    "GenerationConfig": {
+      "inferenceProvider": {
+        "type": "string",
+        "optional": true
+      },
+      "provider": {
+        "type": "ProviderRef",
+        "optional": true
+      },
+      "quantization": {
+        "type": "string",
+        "optional": true
+      },
+      "reasoningEffort": {
+        "type": "string",
+        "optional": true
+      },
+      "thinkingBudgetTokens": {
+        "type": "int",
+        "optional": true
+      },
+      "thinkingMode": {
+        "type": "string",
+        "optional": true
+      },
+      "tools": {
+        "type": "[]string",
+        "optional": true
       }
     },
     "Healthz": {
@@ -1672,6 +1738,10 @@
       "description": {
         "type": "string",
         "optional": false
+      },
+      "generationConfig": {
+        "type": "GenerationConfig",
+        "optional": true
       },
       "mergedIntoSlug": {
         "type": "string",
@@ -2758,6 +2828,20 @@
         "optional": false
       }
     },
+    "ProviderRef": {
+      "kind": {
+        "type": "string",
+        "optional": false
+      },
+      "name": {
+        "type": "string",
+        "optional": false
+      },
+      "slug": {
+        "type": "string",
+        "optional": false
+      }
+    },
     "PublicFeaturedItem": {
       "channel": {
         "type": "string",
@@ -3281,6 +3365,10 @@
         "type": "[]string",
         "optional": true
       },
+      "modelConfigs": {
+        "type": "[]string",
+        "optional": true
+      },
       "modelProposals": {
         "type": "[]string",
         "optional": true
@@ -3326,6 +3414,10 @@
         "optional": true
       },
       "modelCalls": {
+        "type": "[]string",
+        "optional": true
+      },
+      "modelConfigs": {
         "type": "[]string",
         "optional": true
       },
@@ -3458,6 +3550,7 @@
       "unlisted"
     ],
     "DemoDetailMatchedIn": [
+      "classification",
       "description",
       "title"
     ],
@@ -3472,6 +3565,7 @@
       "url_import"
     ],
     "DemoSummaryMatchedIn": [
+      "classification",
       "description",
       "title"
     ],

@@ -87,6 +87,17 @@ export type UpdateDemoBody = {
      */
   modelCalls?: string[];
   /**
+     * 这一版的生成配置，语义是**整体替换**；每一项的形状、校验与公开口径与
+     * `POST /api/v1/demos` 的同名字段完全相同。
+     *
+     * 改稿时**未带某模型的 `modelConfigs` 时，沿用上一版给该模型记的配置**
+     * （与 checkpoint 的带过来策略一致，防止只改标题的旧客户端把配置静默抹掉）；
+     * 请求里显式给了该模型的配置项就按该项整体覆盖（只写 `model` 即显式清空）。
+     * @maxItems 50
+     * @items.maxLength 4096
+     */
+  modelConfigs?: string[];
+  /**
      * 改稿时顺带提出的模型收录提案；每一项的形状、校验与去重口径与
      * `POST /api/v1/demos` 的同名字段完全相同（按「本作品 × 规范化模型名」去重：
      * 本作品已有同名的待审提案时幂等跳过，不会产生重复提案）。
