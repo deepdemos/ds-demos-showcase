@@ -349,6 +349,15 @@
         }
       }
     ],
+    "POST /api/v1/demos/package-inspection": [
+      {
+        "case": "未登录返回 401，非 ZIP 返回 415，损坏/空/越界路径包返回 422，且不创建草稿",
+        "test": {
+          "file": "backend/internal/httpapi/zip_download_remaining_integration_test.go",
+          "name": "TestIntegrationZipPackageInspection"
+        }
+      }
+    ],
     "POST /api/v1/demos": [
       {
         "case": "未登录投稿返回 401，且不建出任何作品行",

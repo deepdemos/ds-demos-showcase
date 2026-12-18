@@ -117,6 +117,51 @@ func isRootIndex(rel string) bool {
 	return false
 }
 
+// zipAnalysis 是 classifyZip 与提交前检查共用的唯一候选识别结果。
+type zipAnalysis struct {
+	// candidates 是全部 basename 为 index.html / index.htm 的相对路径（已排序、非 nil）。
+	candidates []string
+	// autoEntry 只在唯一候选位于根目录时非空；子目录或多候选必须由作者确认。
+	autoEntry string
+	engine    bool
+	pack      bool
+}
+
+// analyzeZip 只从已通过解压安全校验的成员里识别候选入口与 Godot 特征。
+// 提交校验与 package-inspection 共用它，避免两处对「什么是候选入口」各写一遍。
+func analyzeZip(files []string) zipAnalysis {
+	a := zipAnalysis{candidates: []string{}}
+	for _, name := range files {
+		if isRootIndex(path.Base(name)) {
+			a.candidates = append(a.candidates, name)
+		}
+		lower := strings.ToLower(name)
+		switch {
+		case strings.HasSuffix(lower, ".wasm"), strings.HasSuffix(lower, ".asm.js"):
+			a.engine = true
+		case strings.HasSuffix(lower, ".pck"):
+			a.pack = true
+		}
+	}
+	sort.Strings(a.candidates)
+	if len(a.candidates) == 1 && isRootIndex(a.candidates[0]) {
+		a.autoEntry = a.candidates[0]
+	}
+	return a
+}
+
+// contentFormat 按包内容判断可运行网页 / Godot / 仅下载，不因作者尚未确认入口而误报。
+func (a zipAnalysis) contentFormat() string {
+	switch {
+	case a.engine && a.pack:
+		return formatZip + "godot"
+	case len(a.candidates) > 0:
+		return formatZip + "html"
+	default:
+		return formatZipDownload
+	}
+}
+
 // 格式串是「类型允许什么」与「这份上传到底是什么」之间的对接词汇。
 //
 // 真相只在这个文件里：`demo_type_formats.format` 存的是这些字符串（那是数据），
@@ -140,31 +185,18 @@ func IsDownloadOnly(demoType, entry string) bool {
 
 // classifyZip 只从解压校验通过的普通文件中选入口，不能靠遍历顺序决定运行哪个页面。
 func classifyZip(files []string, choice string) (format, entry string, err error) {
-	var candidates []string
-	var engine, pack bool
-	for _, name := range files {
-		if isRootIndex(path.Base(name)) {
-			candidates = append(candidates, name)
-		}
-		lower := strings.ToLower(name)
-		switch {
-		case strings.HasSuffix(lower, ".wasm"), strings.HasSuffix(lower, ".asm.js"):
-			engine = true
-		case strings.HasSuffix(lower, ".pck"):
-			pack = true
-		}
-	}
+	a := analyzeZip(files)
 	switch {
 	case choice != "":
-		if len([]rune(choice)) > 500 || !slices.Contains(candidates, choice) {
+		if len([]rune(choice)) > 500 || !slices.Contains(a.candidates, choice) {
 			return "", "", fmt.Errorf("%w: 请选择包内实际存在的 index.html 或 index.htm 路径", ErrBadPackage)
 		}
 		entry = choice
-	case len(candidates) == 1 && isRootIndex(candidates[0]):
-		entry = candidates[0]
+	case a.autoEntry != "":
+		entry = a.autoEntry
 	}
 	switch {
-	case engine && pack:
+	case a.engine && a.pack:
 		format = formatZip + "godot"
 	case entry != "":
 		format = formatZip + "html"
