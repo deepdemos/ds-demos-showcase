@@ -183,9 +183,11 @@ func (h *Handler) PostAuthRegister(w http.ResponseWriter, r *http.Request) {
 // PostAuthVerifyEmail 实现 POST /api/v1/auth/verify-email。
 //
 // 默认（未传 autoLogin 或 false）保持旧行为：只做邮箱验证，返回 204、不下发会话。
-// 传 autoLogin: true 时，仅当本次请求真正把账号从 pending 激活为 active，才在同一个
-// 事务里建会话、下发 cookie 并返回 200 + Me；已验证/重放/非 pending 状态返回 204，
-// 不新建会话。请求若已带另一个账号的有效会话，返回 409 且不消费验证码。
+// 传 autoLogin: true 时，仅当本次请求真正把账号从 pending 激活为 active，才尝试建会话、
+// 下发 cookie 并返回 200 + Me；已验证/重放/非 pending 状态返回 204，不新建会话。
+// 首次激活已提交但自动登录失败（建会话/回读失败）时保留激活结果、清理本次新会话，
+// 同样返回 204（无 cookie），前端据此提示「邮箱已验证，请手动登录」。
+// 请求若已带另一个账号的有效会话，返回 409 且不消费验证码。
 func (h *Handler) PostAuthVerifyEmail(w http.ResponseWriter, r *http.Request) {
 	if h.identity == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")

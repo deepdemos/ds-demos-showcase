@@ -4,13 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/kernel/verification"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
+
+// autoLoginCleanupTimeout 是自动登录失败后清理本次新会话的独立超时。
+// 回读失败可能已经把请求 context 的期限耗尽；清理必须用脱离取消的 context。
+const autoLoginCleanupTimeout = 5 * time.Second
 
 // 邮箱验证：把 `accounts.status` 从 `pending` 推到 `active`，并给主邮箱盖上
 // `verified_at`。
@@ -91,8 +97,9 @@ func (s *Service) VerifyEmail(ctx context.Context, email, code string) error {
 	return err
 }
 
-// VerifyEmailAndLogin 在首次邮箱验证真正完成 `pending → active` 激活时，
-// 在同一个事务里为该账号创建会话并返回 `(账号, 会话 ID)`；否则会话 ID 为空。
+// VerifyEmailAndLogin 在首次邮箱验证真正完成 `pending → active` 激活时尝试自动登录：
+// 成功返回 `(账号, 会话 ID)`；没有建立会话（未首次激活、自动登录失败已降级）时会话 ID 为空，
+// 由传输层回 204。自动登录失败绝不回滚已经成功的邮箱验证与激活结果。
 //
 // # 为什么只认「本次真正激活」
 //
@@ -108,13 +115,23 @@ func (s *Service) VerifyEmail(ctx context.Context, email, code string) error {
 // 已验证）统一 409，不泄露目标邮箱是否注册过，也不消费码、不激活账号、不覆盖已有会话。
 // 只有目标邮箱就属于当前会话账号自身时继续正常验证流程。
 //
-// # 一个事务
+// # 激活事务与自动登录降级
 //
-// `verified_at`、`status` 与会话行必须一起改：只改一部分会留下「已验证却没会话」
-// 或「账号还能进但邮箱没验证」的半状态。验证码消费保留在事务外（与 ResetPassword
-// 同口径），保证错码计数和一次性占用不会被回滚掉。
+// `verified_at` 与 `status→active` 在同一个事务提交，验证码消费保留在事务外（与
+// ResetPassword 同口径），保证错码计数和一次性占用不会被回滚掉。
+//
+// 自动登录是激活成功后的尽力而为步骤：建会话、回读账号任一失败都保留已提交的激活结果
+// （邮箱已验证、账号 active），只吊销本次新建但无法交付的会话（不碰该账号或其他账号的
+// 已有会话），返回空会话 ID → 204，由前端提示「邮箱已验证，请手动登录」。
+// 不把会话写入与激活绑在同一事务：那样会话写入失败会把激活一起回滚，与降级口径矛盾。
 func (s *Service) VerifyEmailAndLogin(ctx context.Context, email, code, currentSessionID string) (Account, string, error) {
 	return s.verifyEmail(ctx, email, code, true, currentSessionID)
+}
+
+// SetAutoLoginReadbackForTest 替换自动登录建会话后的回读函数，仅用于测试模拟
+// 「会话写入后回读失败」。传 nil 恢复默认的 s.Me。
+func (s *Service) SetAutoLoginReadbackForTest(fn func(context.Context, string) (Account, error)) {
+	s.autoLoginReadback = fn
 }
 
 func (s *Service) verifyEmail(ctx context.Context, email, code string, autoLogin bool, currentSessionID string) (Account, string, error) {
@@ -180,37 +197,60 @@ func (s *Service) verifyEmail(ctx context.Context, email, code string, autoLogin
 	if err != nil {
 		return Account{}, "", fmt.Errorf("identity: 启用账号失败: %w", err)
 	}
-
-	sessionID := ""
-	if autoLogin && activated > 0 {
-		sessionID, err = newSessionID()
-		if err != nil {
-			return Account{}, "", err
-		}
-		if err := q.CreateWebSession(ctx, store.CreateWebSessionParams{
-			ID:          sessionID,
-			AccountSub:  row.Sub,
-			Username:    row.Username,
-			DisplayName: row.DisplayName,
-			Role:        row.Role,
-			Status:      "active",
-		}); err != nil {
-			return Account{}, "", fmt.Errorf("identity: 建会话失败: %w", err)
-		}
-	}
 	if err := tx.Commit(ctx); err != nil {
 		return Account{}, "", fmt.Errorf("identity: 提交邮箱验证失败: %w", err)
 	}
-	if sessionID == "" {
+	if !autoLogin || activated == 0 {
+		return Account{}, "", nil
+	}
+
+	// 从这里开始是自动登录降级区：激活已经提交，任何一步失败都只清理/放弃会话，
+	// 不能把错误抛给调用方变成 503，否则前端会引导用户重复验证已消费的码。
+	sessionID, err := newSessionID()
+	if err != nil {
+		slog.Warn("identity: 自动登录建会话失败，保留邮箱验证结果", "err", err)
+		return Account{}, "", nil
+	}
+	if err := s.q.CreateWebSession(ctx, store.CreateWebSessionParams{
+		ID:          sessionID,
+		AccountSub:  row.Sub,
+		Username:    row.Username,
+		DisplayName: row.DisplayName,
+		Role:        row.Role,
+		Status:      "active",
+	}); err != nil {
+		slog.Warn("identity: 自动登录建会话失败，保留邮箱验证结果", "err", err)
 		return Account{}, "", nil
 	}
 
 	// 用与 /me 相同的查询回读刚建的会话，避免这里手拼的 Me 字段与登录响应漂移。
-	account, err := s.Me(ctx, sessionID)
+	account, err := s.readAutoLoginSession(ctx, sessionID)
 	if err != nil {
-		return Account{}, "", fmt.Errorf("identity: 读取新会话失败: %w", err)
+		s.discardUndeliveredSession(ctx, sessionID, err)
+		return Account{}, "", nil
 	}
 	return account, sessionID, nil
+}
+
+func (s *Service) readAutoLoginSession(ctx context.Context, sessionID string) (Account, error) {
+	if s.autoLoginReadback != nil {
+		return s.autoLoginReadback(ctx, sessionID)
+	}
+	return s.Me(ctx, sessionID)
+}
+
+// discardUndeliveredSession 吊销本次自动登录新建但没能交付给浏览器的会话。
+// 只按刚生成的 sessionID 精确吊销，不碰该账号或其他账号的已有会话。
+// 清理使用脱离请求取消的短超时 context：回读失败往往正伴随请求 context 超时。
+func (s *Service) discardUndeliveredSession(ctx context.Context, sessionID string, readErr error) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), autoLoginCleanupTimeout)
+	defer cancel()
+	if err := s.q.RevokeWebSession(cleanupCtx, sessionID); err != nil {
+		// 不记录 sessionID：会话 ID 本身是凭据。
+		slog.Error("identity: 自动登录失败后清理新会话失败", "read_err", readErr, "cleanup_err", err)
+		return
+	}
+	slog.Warn("identity: 自动登录失败，已保留邮箱验证并清理新会话", "err", readErr)
 }
 
 // sessionOwnerSub 判断请求携带的会话是否属于一个仍然可用的账号。

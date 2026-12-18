@@ -21,6 +21,10 @@ type Service struct {
 	q            *store.Queries
 	ipSecret     []byte
 	verification *verification.Service
+
+	// autoLoginReadback 默认走 s.Me；仅测试用它模拟「会话写入后回读失败」，
+	// 验证降级路径：保留激活、清理本次新会话并返回无会话。
+	autoLoginReadback func(context.Context, string) (Account, error)
 }
 
 // New 组装身份域。ipSecret 用于把客户端 IP 变成不可逆的 ip_hash——
