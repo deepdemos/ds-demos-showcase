@@ -385,6 +385,11 @@ func TestLoadPackageCompleteAndInspect(t *testing.T) {
 	if insp.Files.Count != 6 || insp.Files.Bytes == 0 {
 		t.Fatalf("inspect files unexpected: %+v", insp.Files)
 	}
+	// 按 #868 manifest.mjs 的 localeCompare 顺序 + `path\tsize\tsha256\n` 拼接，用 Node 独立算出的期望摘要。
+	const expectedLocaleDigest = "0ab5b0a49fa669af770ce7d21be034e4e434f0cb81645ccc8c12f0626d3c1415"
+	if insp.Files.Digest != expectedLocaleDigest {
+		t.Fatalf("files digest must follow #841 localeCompare entry order: got %s want %s", insp.Files.Digest, expectedLocaleDigest)
+	}
 	entities, err := BuildFixtureEntities(pkg, "pre", "legacy")
 	if err != nil || len(entities) != 2 {
 		t.Fatalf("BuildFixtureEntities: n=%d err=%v", len(entities), err)
