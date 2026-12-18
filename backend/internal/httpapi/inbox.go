@@ -26,15 +26,7 @@ const (
 func reviewQueueItems(rows []demo.PendingReview, state api.ReviewQueueItemModerationState) []api.ReviewQueueItem {
 	items := make([]api.ReviewQueueItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, api.ReviewQueueItem{
-			Slug:            row.Slug,
-			Title:           nullableString(row.Title),
-			Description:     nullableString(row.Description),
-			AuthorName:      nullableString(row.AuthorName),
-			ModerationState: state,
-			SubmittedAt:     row.SubmittedAt,
-			PreviewPath:     previewPath(row.Slug, row.CurrentRevNo),
-		})
+		items = append(items, reviewQueueItemOf(row, state))
 	}
 	return items
 }

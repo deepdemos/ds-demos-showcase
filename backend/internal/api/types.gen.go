@@ -272,6 +272,13 @@ const (
 	MyProposalStatusWithdrawn  MyProposalStatus = "withdrawn"
 )
 
+// Defines values for PackageInspectionFormat.
+const (
+	ZipDownload PackageInspectionFormat = "zip:download"
+	ZipGodot    PackageInspectionFormat = "zip:godot"
+	ZipHtml     PackageInspectionFormat = "zip:html"
+)
+
 // Defines values for ProposalBatchItemStatus.
 const (
 	ProposalBatchItemStatusApproved ProposalBatchItemStatus = "approved"
@@ -1420,6 +1427,17 @@ type DemoDetail struct {
 	// 猜出来的按钮会点出 404。
 	Downloadable bool `json:"downloadable"`
 
+	// FileCount 当前可见版本的完整普通成员数（不含内部 `source.zip`），不因 `files`
+	// 的 500 条展示上限而截断；墓碑态、已删除态与没有版本时为 0。
+	// 可选字段：老服务端不返回它时按 0 处理。
+	FileCount *int `json:"fileCount,omitempty"`
+
+	// Files 当前可见版本的安全文件清单（普通成员，排除内部 `source.zip` 行），
+	// 按 `path` 升序，最多返回 500 条；完整数量见 `fileCount`。
+	// 每项只含路径 / 字节数 / MIME，不含哈希与存储 key，也不生成可预览成员链接。
+	// 可选字段：老服务端不返回它时，界面按空列表处理。
+	Files *[]DemoFile `json:"files,omitempty"`
+
 	// IsAuthor 当前调用者是不是作者本人。
 	//
 	// 与 `canEdit` 不是一回事：`canEdit` 还要求「不是墓碑、没被平台移除」，
@@ -1494,8 +1512,13 @@ type DemoDetail struct {
 	Slug        string     `json:"slug"`
 
 	// Title 墓碑态为 null
-	Title     *string   `json:"title"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Title *string `json:"title"`
+
+	// TotalBytes 当前可见版本全部普通成员的解压后总字节数（不含内部 `source.zip`）；
+	// 墓碑态、已删除态与没有版本时为 0。
+	// 可选字段：老服务端不返回它时按 0 处理。
+	TotalBytes *int64    `json:"totalBytes,omitempty"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 
 	// ViewCount 浏览数。同一个人（登录按账号、匿名按 IP 哈希）对同一作品
 	// 同一个自然日在去重表里只留一行，所以刷新页面不会把它刷高。
@@ -1521,6 +1544,19 @@ type DemoDetailMatchedIn string
 // 生命周期说的是**这条作品对外是哪种档位**。一件 `published` 的作品在
 // 复审期间审核态是 `pending`，而对外内容仍在服务——那是版本分离的设计。
 type DemoDetailModerationState string
+
+// DemoFile 安全文件清单的一项。只读清单里的相对路径 / 字节数 / MIME，
+// 不包含 blob 哈希、存储 key 或可执行链接；`path` 已经过解压路径安全校验。
+type DemoFile struct {
+	// Mime 按扩展名登记的类型；只用于展示，不用于响应头
+	Mime string `json:"mime"`
+
+	// Path 包内相对路径（`/` 分隔，与清单写入时的归一化口径一致）
+	Path string `json:"path"`
+
+	// Size 解压后字节数
+	Size int64 `json:"size"`
+}
 
 // DemoLifecycleActions 当前调用者此刻能对这个作品做哪些生命周期动作。四个布尔全给，
 // 前端不需要再按 `lifecycleState` 自己推——推错的后果是「按钮点了 409」。
@@ -2411,6 +2447,11 @@ type MyDemoSummary struct {
 	// 所以判断「这条现在点不进去、但还能恢复」要看这一列而不是生命周期列。
 	DeletedAt *time.Time `json:"deletedAt"`
 
+	// DownloadOnly 当前版本是仅下载 ZIP 时为真（按这一版的 `demo_type` 与已确认入口判定）。
+	// 作者草稿列表据此避免给出无效的预览链接。
+	// 可选字段：老服务端不返回它时按 `false` 处理。
+	DownloadOnly *bool `json:"downloadOnly,omitempty"`
+
 	// LifecycleState 作品生命周期状态。与标准对象 §ST-2 的可见性档位对应：
 	// `draft` / `pending` / `rejected` 对外不可见；`published` 正常可见；
 	// `archived` / `removed` 可见但为墓碑态。
@@ -2505,6 +2546,39 @@ type NotificationList struct {
 	Total       int            `json:"total"`
 	UnreadCount int            `json:"unreadCount"`
 }
+
+// PackageInspection 提交前检查 ZIP 包的结果（不创建草稿、不执行包内代码）。检测规则与投稿 / 换包
+// 共用同一处 `classifyZip` 与解压安全校验：候选入口是全部 basename 为
+// `index.html` 或 `index.htm` 的相对路径（按路径排序）；只有唯一且位于根目录的
+// 候选会自动写入 `entryPath`，子目录或歧义候选只出现在 `candidates` 里，
+// `entryPath` 为 `null`，不会自动执行。
+type PackageInspection struct {
+	// Candidates 包内全部候选入口的相对路径（`index.html` / `index.htm`），按路径排序；没有时为 `[]`。
+	Candidates []string `json:"candidates"`
+
+	// EntryPath 自动选用的入口：仅当包内只有一个候选且该候选位于根目录时返回；子目录、
+	// 多候选或没有候选时为 `null`。不生成虚假入口路径。
+	EntryPath *string `json:"entryPath"`
+
+	// FileCount 完整普通成员数（不含内部 `source.zip`），不因 `files` 的 500 条展示上限而截断
+	FileCount int `json:"fileCount"`
+
+	// Files 安全文件清单（按 path 排序，最多 500 条）
+	Files []DemoFile `json:"files"`
+
+	// Format 按包内容检测的格式：同时含引擎脚本（`.wasm` / `.asm.js`）与资源包（`.pck`）
+	// 时为 `zip:godot`；有候选入口时为 `zip:html`；无候选入口时为 `zip:download`。
+	// 它描述包本身，不代表已经替作者确认入口；提交时的类型与入口校验仍由服务端执行。
+	Format PackageInspectionFormat `json:"format"`
+
+	// TotalBytes 完整普通成员的解压后总字节数（不含内部 `source.zip`）
+	TotalBytes int64 `json:"totalBytes"`
+}
+
+// PackageInspectionFormat 按包内容检测的格式：同时含引擎脚本（`.wasm` / `.asm.js`）与资源包（`.pck`）
+// 时为 `zip:godot`；有候选入口时为 `zip:html`；无候选入口时为 `zip:download`。
+// 它描述包本身，不代表已经替作者确认入口；提交时的类型与入口校验仍由服务端执行。
+type PackageInspectionFormat string
 
 // PasswordResetCodeRequest defines model for PasswordResetCodeRequest.
 type PasswordResetCodeRequest struct {
@@ -2942,11 +3016,18 @@ type ReviewQueueItem struct {
 	AuthorName  *string `json:"authorName"`
 	Description *string `json:"description"`
 
+	// DownloadOnly 当前待审 / 待发布版本是仅下载 ZIP 时为真。为真时 `previewPath` 是空串，
+	// 审核页不应给出预览链接，而应展示仅下载说明与详情页文件清单。
+	// 可选字段：老服务端不返回它时按 `false` 处理。
+	DownloadOnly *bool `json:"downloadOnly,omitempty"`
+
 	// ModerationState `pending`：还在待审；`approved`：已通过审核（出现在
 	// `state=approved_unpublished` 的队列里）。审核页据此区分两段队列。
 	ModerationState ReviewQueueItemModerationState `json:"moderationState"`
 
-	// PreviewPath 作品入口的相对地址，审核员直接拼到本站域名后使用
+	// PreviewPath 作品入口的相对地址，审核员直接拼到本站域名后使用。
+	// 仅下载版本没有可运行的入口，这里返回空串而不是虚假的 `/preview/...` 路径；
+	// 预览服务对这类版本的所有成员仍一律返回 404。
 	PreviewPath string `json:"previewPath"`
 	Slug        string `json:"slug"`
 
@@ -3524,6 +3605,12 @@ type SubmitDemoParams struct {
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 
+// InspectDemoPackageMultipartBody defines parameters for InspectDemoPackage.
+type InspectDemoPackageMultipartBody struct {
+	// Package 待检查的 ZIP 包（其余形态返回 415）
+	Package openapi_types.File `json:"package"`
+}
+
 // UpdateDemoMultipartBody defines parameters for UpdateDemo.
 type UpdateDemoMultipartBody struct {
 	// ClassificationSlugs 这件作品的内容分类（`classifications.slug`），语义是**整体替换**，
@@ -3794,6 +3881,9 @@ type AddCollectionItemJSONRequestBody = CollectionItemInput
 
 // SubmitDemoMultipartRequestBody defines body for SubmitDemo for multipart/form-data ContentType.
 type SubmitDemoMultipartRequestBody SubmitDemoMultipartBody
+
+// InspectDemoPackageMultipartRequestBody defines body for InspectDemoPackage for multipart/form-data ContentType.
+type InspectDemoPackageMultipartRequestBody InspectDemoPackageMultipartBody
 
 // DeleteDemoJSONRequestBody defines body for DeleteDemo for application/json ContentType.
 type DeleteDemoJSONRequestBody = DemoDeleteRequest

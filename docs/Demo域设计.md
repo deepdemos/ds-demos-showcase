@@ -1245,8 +1245,25 @@ removed）只有**作者本人**或持有 `demo.review` 权限的角色能看。
 投稿和换包各自确定入口。恢复时沿用目标版本的选择，复审期间公开访问沿用已发布版本。
 详情、回执和版本记录通过 `downloadOnly` 表示对应版本是否仅供下载。
 
+**提交前检查与安全文件清单（#835 补齐）**
+
+- `POST /api/v1/demos/package-inspection`：登录后上传单个 ZIP，复用投稿同一套上传上限、
+  解压安全校验与 `analyzeZip` / `classifyZip` 候选规则，返回内容格式 `format`
+  （`zip:html` / `zip:godot` / `zip:download`）、全部候选入口 `candidates`（basename 为
+  `index.html` / `index.htm` 的相对路径，按路径排序，无则 `[]`）与 `entryPath`
+  （仅唯一且位于根目录的候选自动填入，子目录 / 多候选 / 无候选为 `null`）。
+  它不创建草稿、不执行包内代码，也不替作者确认歧义或子目录入口；提交与换包仍由原端点强校验。
+- `GET /api/v1/demos/{slug}` 可选的 `files` 字段返回当前可见版本的安全文件清单
+  （每项 `path` / `size` / `mime`，按 `path` 排序，排除内部 `source.zip`，最多 500 条），
+  `fileCount` / `totalBytes` 给出不含展示截断的完整成员数与解压后总字节数；
+  权限沿用详情（作者 / 审核看当前版本，访客看对外版本；墓碑态、已删除态与没有清单行的旧版本
+  返回空清单与零值，不编造文件）。
+- 作者草稿列表 `MyDemoSummary` 与审核队列 / 收件箱 `ReviewQueueItem` 带可选 `downloadOnly`
+  （按当前版本 `demo_type` + `entry_path` 判定）。仅下载版本在审核队列里的 `previewPath`
+  是空串而不是虚假的 `/preview/...` 地址；页面隐藏预览入口与展示文件清单由 #836 跟进。
+
 形态由 `backend/internal/domain/demo/shapes.go` 一处决定（`singleFileKinds` /
-`stagedName` / `isRootIndex` / `classifyZip`），投稿校验与预览都从它取值，读侧**不再自己推导**。
+`stagedName` / `isRootIndex` / `analyzeZip` / `classifyZip`），投稿、提交前检查与预览都从它取值，读侧**不再自己推导**。
 门禁 `check-single-source` 把这些文件名的字面量登记成一类判定：除该文件外出现即红。
 
 **可预览版本不带文件名时返回 302，不直接回字节**：跳到
