@@ -183,11 +183,10 @@ func (p *Package) validateFiles() {
 	if totalBytes != files.Bytes {
 		p.addReason("files-bytes-mismatch:%d!=%d", totalBytes, files.Bytes)
 	}
-	// 重算清单摘要：按 storageRel 排序，每行 path\tsize\tsha256\n（与 #841 构建批次清单的算法一致）。
-	sorted := append([]FileEntry(nil), files.Entries...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
+	// 重算清单摘要：保持清单 entries 已记录的生成顺序（#841 用 localeCompare 排序），
+	// 不能按 Go 字节序重排，否则大小写/标点路径会被误判为不完整导出。
 	h := sha256.New()
-	for _, entry := range sorted {
+	for _, entry := range files.Entries {
 		fmt.Fprintf(h, "%s\t%d\t%s\n", entry.Path, entry.Size, entry.SHA256)
 	}
 	if hex.EncodeToString(h.Sum(nil)) != files.Digest {

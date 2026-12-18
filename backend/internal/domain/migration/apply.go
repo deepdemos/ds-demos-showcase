@@ -27,27 +27,6 @@ func replaceFileRefs(ctx context.Context, q *store.Queries, env, source, entityT
 	return nil
 }
 
-func (e *Engine) hookBefore(entityType, oldID, action string) error {
-	if h := e.Hooks.BeforeApply; h != nil {
-		return h(entityType, oldID, action)
-	}
-	return nil
-}
-
-func (e *Engine) hookAfterWrite(entityType, oldID, action string) error {
-	if h := e.Hooks.AfterTargetWrite; h != nil {
-		return h(entityType, oldID, action)
-	}
-	return nil
-}
-
-func (e *Engine) hookFailEntity(entityType, oldID, action string) error {
-	if h := e.Hooks.FailEntity; h != nil {
-		return h(entityType, oldID, action)
-	}
-	return nil
-}
-
 func markChangeStatus(ctx context.Context, q *store.Queries, p store.UpsertMigrationChangeParams, status, reason, errMsg string) error {
 	p.Status = status
 	p.Reason = reason
@@ -278,6 +257,12 @@ func (e *Engine) applyUpdate(ctx context.Context, q *store.Queries, adapter Adap
 	current, readErr := adapter.Read(ctx, entity.EntityType, newID)
 	if readErr != nil {
 		return e.failChange(ctx, q, res, params, ChangeFailed, item.Reason, readErr)
+	}
+	if foundID, found, ferr := adapter.FindBySlug(ctx, entity.EntityType, entity.Slug); ferr != nil {
+		return e.failChange(ctx, q, res, params, ChangeFailed, item.Reason, ferr)
+	} else if found && foundID != newID {
+		res.ManualConflict = false
+		return e.failChange(ctx, q, res, params, ChangeConflict, "target-slug-conflict:"+foundID, ErrTargetModified)
 	}
 	alreadyWritten := false
 	switch current.Digest {

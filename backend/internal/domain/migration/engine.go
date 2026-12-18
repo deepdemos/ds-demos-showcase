@@ -84,6 +84,27 @@ func (e *Engine) now() time.Time {
 	return time.Now()
 }
 
+func (e *Engine) hookBefore(entityType, oldID, action string) error {
+	if h := e.Hooks.BeforeApply; h != nil {
+		return h(entityType, oldID, action)
+	}
+	return nil
+}
+
+func (e *Engine) hookAfterWrite(entityType, oldID, action string) error {
+	if h := e.Hooks.AfterTargetWrite; h != nil {
+		return h(entityType, oldID, action)
+	}
+	return nil
+}
+
+func (e *Engine) hookFailEntity(entityType, oldID, action string) error {
+	if h := e.Hooks.FailEntity; h != nil {
+		return h(entityType, oldID, action)
+	}
+	return nil
+}
+
 func (e *Engine) adapterFor(entityType string) (Adapter, error) {
 	for _, adapter := range e.Adapters {
 		if adapter != nil && adapter.Handles(entityType) {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path"
@@ -252,15 +253,38 @@ func (a *FixtureAdapter) copyFile(ctx context.Context, pf PutFile) error {
 		return fmt.Errorf("打开来源文件失败: %w", err)
 	}
 	defer src.Close()
-	h := sha256.New()
-	reader := io.TeeReader(src, h)
+	// 摘要与长度在流式读取到 EOF 时先校验；不一致时返回错误让 Local.Put 放弃 rename 并清理临时文件，
+	// 避免坏内容以「期望 sha256」的路径落进内容寻址存储并阻断后续重试。
+	reader := &verifyingFileReader{r: src, h: sha256.New(), expectedSize: pf.Size, expectedSHA: pf.SHA256, path: pf.Path}
 	if err := local.Put(ctx, pf.StoragePath, reader, pf.Size, "application/octet-stream"); err != nil {
 		return err
 	}
-	if hex.EncodeToString(h.Sum(nil)) != pf.SHA256 {
-		return fmt.Errorf("复制文件后摘要不一致: %s", pf.Path)
-	}
 	return nil
+}
+
+type verifyingFileReader struct {
+	r            io.Reader
+	h            hash.Hash
+	read         int64
+	expectedSize int64
+	expectedSHA  string
+	path         string
+	checked      bool
+}
+
+func (v *verifyingFileReader) Read(p []byte) (int, error) {
+	n, err := v.r.Read(p)
+	if n > 0 {
+		v.read += int64(n)
+		_, _ = v.h.Write(p[:n])
+	}
+	if errors.Is(err, io.EOF) && !v.checked {
+		v.checked = true
+		if v.read != v.expectedSize || hex.EncodeToString(v.h.Sum(nil)) != v.expectedSHA {
+			return n, fmt.Errorf("来源文件在复制期间变化或摘要不一致: %s", v.path)
+		}
+	}
+	return n, err
 }
 
 func (a *FixtureAdapter) Write(ctx context.Context, req TargetWrite) (TargetObject, error) {

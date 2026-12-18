@@ -337,6 +337,83 @@ func TestRollbackCreateManualEditAndSlugConflictProtection(t *testing.T) {
 			t.Fatalf("preexisting object must survive rollback: %v %s", err, raw2)
 		}
 	})
+
+	t.Run("update to a slug already owned by another target object is reported and not overwritten", func(t *testing.T) {
+		te := newTestEnv(t)
+		ctx := context.Background()
+		te.putPreexistingObject("pre-taken", "taken", "Original Existing")
+		pkg1 := te.pkg(testPackageSpec{
+			Batch: "batch-001",
+			Demos: []testDemoSpec{{ID: 1, Slug: "alpha", Title: "Alpha"}},
+		})
+		if imp, err := te.engine.Import(ctx, te.opts(), pkg1); err != nil || imp.Counts.Created != 1 {
+			t.Fatalf("import batch1: err=%v %+v", err, imp)
+		}
+		rec := te.record("1")
+		pkg2 := te.pkg(testPackageSpec{
+			Batch: "batch-002",
+			Demos: []testDemoSpec{{ID: 1, Slug: "taken", Title: "Alpha Edited"}},
+		})
+		plan, err := te.engine.Plan(ctx, te.opts(), pkg2)
+		if err != nil {
+			t.Fatalf("plan update slug conflict: %v", err)
+		}
+		if plan.Counts.Conflict != 1 || len(plan.Items) != 1 || plan.Items[0].Action != PlanConflict ||
+			!strings.Contains(plan.Items[0].Reason, "target-slug-conflict:pre-taken") {
+			t.Fatalf("update slug conflict plan unexpected: %+v", plan.Items)
+		}
+		imp, err := te.engine.Import(ctx, te.opts(), pkg2)
+		if err != nil || imp.Counts.Conflicts != 1 || imp.Counts.Updated != 0 {
+			t.Fatalf("update slug conflict import unexpected: err=%v %+v", err, imp)
+		}
+		if obj := te.object(rec.NewID); obj.Slug != "alpha" || obj.Title != "Alpha" {
+			t.Fatalf("conflicting update must not overwrite target: %+v", obj)
+		}
+		recAfter := te.record("1")
+		if recAfter.Version != rec.Version || recAfter.ContentDigest != rec.ContentDigest {
+			t.Fatalf("conflicting update must not change mapping: %+v", recAfter)
+		}
+		raw, err := os.ReadFile(filepath.Join(te.storageRoot, FixtureRootPrefix, FixtureEntityType, "objects", "pre-taken.json"))
+		if err != nil || !strings.Contains(string(raw), "Original Existing") {
+			t.Fatalf("preexisting slug owner must be untouched: %v %s", err, raw)
+		}
+	})
+}
+
+func TestSourceTamperDuringCopyIsRejectedAndRetryable(t *testing.T) {
+	te := newTestEnv(t)
+	ctx := context.Background()
+	pkg := te.pkg(testPackageSpec{
+		Batch: "batch-001",
+		Demos: []testDemoSpec{{ID: 1, Slug: "alpha", Title: "Alpha",
+			Files: []testFileSpec{{Path: "files/index.html", Content: "GOOD"}}}},
+	})
+	entry := pkg.Manifest.Files.Entries[0]
+	sourceFile := filepath.Join(pkg.Dir, "files", filepath.FromSlash(entry.Path))
+	writeTextFile(t, sourceFile, "EVIL")
+	imp, err := te.engine.Import(ctx, te.opts(), pkg)
+	if err != nil {
+		t.Fatalf("tampered copy import errored: %v", err)
+	}
+	if imp.Status != StatusPartial || imp.Counts.Failed != 1 || imp.Counts.Created != 0 {
+		t.Fatalf("tampered copy import unexpected: %+v", imp)
+	}
+	badPath := filepath.Join(te.storageRoot, FixtureRootPrefix, "files", sha256String([]byte("GOOD")))
+	if _, err := os.Stat(badPath); !os.IsNotExist(err) {
+		t.Fatalf("bad shared file must not be left behind: %v", err)
+	}
+	if _, err := te.engine.queries().GetMigrationRecord(ctx, store.GetMigrationRecordParams{Env: "pre", Source: "legacy", EntityType: FixtureEntityType, OldID: "1"}); err == nil {
+		t.Fatal("failed copy must not create mapping record")
+	}
+	writeTextFile(t, sourceFile, "GOOD")
+	imp2, err := te.engine.Import(ctx, te.opts(), pkg)
+	if err != nil || imp2.Status != StatusCompleted || imp2.Counts.Created != 1 {
+		t.Fatalf("retry after source restored unexpected: err=%v %+v", err, imp2)
+	}
+	rec := te.record("1")
+	if obj := te.object(rec.NewID); obj.Title != "Alpha" || len(obj.Files) != 1 {
+		t.Fatalf("recovered object unexpected: %+v", obj)
+	}
 }
 func TestPartialFailureAndInterruptResume(t *testing.T) {
 	t.Run("partial create resume without duplicate or interaction double count", func(t *testing.T) {

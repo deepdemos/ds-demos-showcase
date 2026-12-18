@@ -130,6 +130,14 @@ func (e *Engine) Plan(ctx context.Context, opts TargetOptions, pkg *Package) (*P
 				return res, fmt.Errorf("读取目标对象 %s 失败: %w", rec.NewID, readErr)
 			}
 			item.TargetDigest = target.Digest
+			if foundID, found, ferr := adapter.FindBySlug(ctx, entity.EntityType, entity.Slug); ferr != nil {
+				return res, ferr
+			} else if found && foundID != rec.NewID {
+				item.Action = PlanConflict
+				item.IntendedAction = PlanUpdate
+				item.Reason = "target-slug-conflict:" + foundID
+				break
+			}
 			if target.Digest != rec.TargetDigest {
 				pending, perr := pendingChangeForResume(ctx, q, batchID, entity.EntityType, entity.OldID, ActionUpdate)
 				if perr != nil {

@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -61,6 +63,7 @@ type testPackageSpec struct {
 	MissingDemosFile bool
 	TamperFirstFile  bool
 	OmitTable        string
+	FileOrder        []string
 	PatchManifest    func(map[string]any)
 }
 
@@ -201,7 +204,15 @@ func writeTestPackage(t *testing.T, root string, spec testPackageSpec) string {
 		// 保持与夹具文件相同字节数，专门验证摘要不符（而不是大小不符）。
 		writeTextFile(t, full, "NO")
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
+	if len(spec.FileOrder) > 0 {
+		order := map[string]int{}
+		for i, p := range spec.FileOrder {
+			order[p] = i
+		}
+		sort.Slice(entries, func(i, j int) bool { return order[entries[i].Path] < order[entries[j].Path] })
+	} else {
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
+	}
 	var filesBytes int64
 	digestHash := sha256.New()
 	for _, entry := range entries {
@@ -323,9 +334,20 @@ func TestLoadPackageCompleteAndInspect(t *testing.T) {
 	root := t.TempDir()
 	pkgDir := writeTestPackage(t, filepath.Join(root, "incoming"), testPackageSpec{
 		Batch: "batch-001",
+		// 按 #841 的 localeCompare 顺序（不是 Go 字节序）记录含大小写/标点差异的文件，验证摘要重算兼容。
+		FileOrder: []string{
+			"demos/alpha/files/a_b.txt", "demos/alpha/files/a-b.txt", "demos/alpha/files/index.html",
+			"demos/alpha/files/README.md", "demos/alpha/files/Z.txt", "demos/beta/files/index.html",
+		},
 		Demos: []testDemoSpec{
 			{ID: 1, Slug: "alpha", Title: "Alpha", ViewCount: 10, DownloadCount: 2, AuthorID: 7,
-				Files: []testFileSpec{{Path: "files/index.html", Content: "<h1>alpha</h1>"}}},
+				Files: []testFileSpec{
+					{Path: "files/index.html", Content: "<h1>alpha</h1>"},
+					{Path: "files/README.md", Content: "readme"},
+					{Path: "files/a-b.txt", Content: "dash"},
+					{Path: "files/a_b.txt", Content: "underscore"},
+					{Path: "files/Z.txt", Content: "upper"},
+				}},
 			{ID: 2, Slug: "beta", Title: "Beta", Files: []testFileSpec{{Path: "files/index.html", Content: "<h1>beta</h1>"}}},
 		},
 		Excluded:       []testExcludedSpec{{ID: 9, Slug: "private", Reason: "status-pending"}},
@@ -342,7 +364,7 @@ func TestLoadPackageCompleteAndInspect(t *testing.T) {
 	if len(pkg.Demos()) != 2 || pkg.Demos()[0].Slug != "alpha" {
 		t.Fatalf("demos mismatch: %+v", pkg.Demos())
 	}
-	if len(pkg.FilesForWork("1")) != 1 {
+	if len(pkg.FilesForWork("1")) != 5 {
 		t.Fatalf("files for work 1: %+v", pkg.FilesForWork("1"))
 	}
 	reason, ok := pkg.ExcludedReason("9")
@@ -360,7 +382,7 @@ func TestLoadPackageCompleteAndInspect(t *testing.T) {
 	if len(insp.MissingFiles) != 1 || insp.RecheckChanges != 1 || insp.ExcludedDemos != 1 {
 		t.Fatalf("inspect counts unexpected: %+v", insp)
 	}
-	if insp.Files.Count != 2 || insp.Files.Bytes == 0 {
+	if insp.Files.Count != 6 || insp.Files.Bytes == 0 {
 		t.Fatalf("inspect files unexpected: %+v", insp.Files)
 	}
 	entities, err := BuildFixtureEntities(pkg, "pre", "legacy")
@@ -370,7 +392,7 @@ func TestLoadPackageCompleteAndInspect(t *testing.T) {
 	if entities[0].OldID != "1" || !strings.HasPrefix(entities[0].NewID, "fx-") || entities[0].ContentDigest == "" || entities[0].DesiredDigest == "" {
 		t.Fatalf("entity unexpected: %+v", entities[0])
 	}
-	if len(entities[0].Files) != 1 || len(entities[0].TargetFiles) != 1 {
+	if len(entities[0].Files) != 5 || len(entities[0].TargetFiles) != 5 {
 		t.Fatalf("entity files unexpected: %+v", entities[0])
 	}
 }
@@ -447,6 +469,48 @@ func TestLoadPackageRejectsBadManifestAndUnsafeFilePaths(t *testing.T) {
 	}
 	if _, err := safePackagePath(pkgDir, "../outside"); err == nil {
 		t.Fatal("safePackagePath must reject traversal")
+	}
+}
+
+func makeDirLink(target, link string) error {
+	if err := os.Symlink(target, link); err == nil {
+		return nil
+	} else if runtime.GOOS != "windows" {
+		return err
+	}
+	// Windows 无创建符号链接权限时退回到不需要管理员权限的目录 junction。
+	return exec.Command("cmd", "/c", "mklink", "/J", link, target).Run()
+}
+
+func TestLoadPackageRejectsSymlinkedIntermediateDirectories(t *testing.T) {
+	for _, dirName := range []string{"files", "data"} {
+		t.Run(dirName, func(t *testing.T) {
+			root := t.TempDir()
+			pkgDir := writeTestPackage(t, filepath.Join(root, "incoming"), testPackageSpec{
+				Demos: []testDemoSpec{{ID: 1, Slug: "alpha", Title: "Alpha", Files: []testFileSpec{{Path: "files/index.html", Content: "OUTSIDE"}}}},
+			})
+			outside := filepath.Join(root, "outside-"+dirName)
+			if err := os.Rename(filepath.Join(pkgDir, dirName), outside); err != nil {
+				t.Fatal(err)
+			}
+			if err := makeDirLink(outside, filepath.Join(pkgDir, dirName)); err != nil {
+				t.Skipf("无法创建目录符号链接/junction: %v", err)
+			}
+			pkg, err := LoadPackage(pkgDir)
+			if err != nil {
+				t.Fatalf("LoadPackage: %v", err)
+			}
+			if pkg.Complete {
+				t.Fatalf("symlinked %s intermediate directory must make package incomplete", dirName)
+			}
+			joined := strings.Join(pkg.CompletenessReasons, "|")
+			if !strings.Contains(joined, "符号链接") && !strings.Contains(joined, "file-path-invalid") && !strings.Contains(joined, "不是目录") {
+				t.Fatalf("reasons=%v", pkg.CompletenessReasons)
+			}
+			if _, err := safePackagePath(pkgDir, dirName+"/demo/file.txt"); err == nil {
+				t.Fatalf("safePackagePath must reject symlinked intermediate directory %s", dirName)
+			}
+		})
 	}
 }
 

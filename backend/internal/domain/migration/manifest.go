@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -222,6 +223,41 @@ func safePackagePath(root, rel string) (string, error) {
 	relBack, err := filepath.Rel(cleanRoot, full)
 	if err != nil || relBack == ".." || strings.HasPrefix(relBack, ".."+string(os.PathSeparator)) {
 		return "", fmt.Errorf("路径逃出批次包 %q", rel)
+	}
+	// 批次包属于外部输入：逐段确认所有中间目录都是真实目录，拒绝符号链接/junction
+	// （只检查最终节点会被中间目录链接绕过），并核对解析后的真实路径仍在包根内。
+	cur := cleanRoot
+	parts := strings.Split(rel, "/")
+	for i, seg := range parts {
+		cur = filepath.Join(cur, seg)
+		info, statErr := os.Lstat(cur)
+		if statErr != nil {
+			if errors.Is(statErr, os.ErrNotExist) {
+				return full, nil
+			}
+			return "", fmt.Errorf("检查包内路径失败 %q: %w", rel, statErr)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("包内路径包含符号链接 %q", rel)
+		}
+		if i < len(parts)-1 && !info.IsDir() {
+			return "", fmt.Errorf("包内祖先不是目录 %q", rel)
+		}
+		if i == len(parts)-1 && !info.Mode().IsRegular() {
+			return "", fmt.Errorf("包内路径不是普通文件 %q", rel)
+		}
+	}
+	realRoot, err := filepath.EvalSymlinks(cleanRoot)
+	if err != nil {
+		return "", fmt.Errorf("解析批次包真实路径失败: %w", err)
+	}
+	realFull, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return "", fmt.Errorf("解析包内文件真实路径失败: %w", err)
+	}
+	realRel, err := filepath.Rel(realRoot, realFull)
+	if err != nil || realRel == ".." || strings.HasPrefix(realRel, ".."+string(os.PathSeparator)) || filepath.IsAbs(realRel) {
+		return "", fmt.Errorf("路径逃出批次根 %q", rel)
 	}
 	return full, nil
 }
