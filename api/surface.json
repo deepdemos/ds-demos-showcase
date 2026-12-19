@@ -938,6 +938,26 @@
         "optional": false
       }
     },
+    "ChannelMaster": {
+      "code": {
+        "type": "string",
+        "optional": false
+      },
+      "name": {
+        "type": "string",
+        "optional": false
+      },
+      "status": {
+        "type": "ChannelMasterStatus",
+        "optional": false
+      }
+    },
+    "ChannelMasterList": {
+      "items": {
+        "type": "[]ChannelMaster",
+        "optional": false
+      }
+    },
     "Classification": {
       "aliases": {
         "type": "[]string",
@@ -1012,6 +1032,10 @@
       "name": {
         "type": "string",
         "optional": false
+      },
+      "previewCovers": {
+        "type": "[]string",
+        "optional": true
       },
       "updatedAt": {
         "type": "time.Time",
@@ -1261,9 +1285,17 @@
         "type": "string",
         "optional": true
       },
+      "descriptionExcerpt": {
+        "type": "string",
+        "optional": true
+      },
       "downloadCount": {
         "type": "int64",
         "optional": false
+      },
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
       },
       "downloadable": {
         "type": "bool",
@@ -1292,6 +1324,10 @@
       "moderationState": {
         "type": "DemoDetailModerationState",
         "optional": false
+      },
+      "no": {
+        "type": "int64",
+        "optional": true
       },
       "publishedAt": {
         "type": "time.Time",
@@ -1397,6 +1433,10 @@
         "type": "string",
         "optional": false
       },
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
+      },
       "erased": {
         "type": "bool",
         "optional": false
@@ -1459,6 +1499,10 @@
       }
     },
     "DemoSummary": {
+      "author": {
+        "type": "DemoAuthor",
+        "optional": true
+      },
       "classifications": {
         "type": "[]ClassificationRef",
         "optional": false
@@ -1471,6 +1515,14 @@
         "type": "time.Time",
         "optional": false
       },
+      "demoType": {
+        "type": "string",
+        "optional": true
+      },
+      "descriptionExcerpt": {
+        "type": "string",
+        "optional": true
+      },
       "lifecycleState": {
         "type": "LifecycleState",
         "optional": false
@@ -1479,12 +1531,24 @@
         "type": "DemoSummaryMatchedIn",
         "optional": false
       },
+      "no": {
+        "type": "int64",
+        "optional": true
+      },
+      "rating": {
+        "type": "DemoRating",
+        "optional": true
+      },
       "slug": {
         "type": "string",
         "optional": false
       },
       "title": {
         "type": "string",
+        "optional": true
+      },
+      "viewCount": {
+        "type": "int64",
         "optional": true
       }
     },
@@ -1550,6 +1614,36 @@
       "message": {
         "type": "string",
         "optional": false
+      }
+    },
+    "GenerationConfig": {
+      "inferenceProvider": {
+        "type": "string",
+        "optional": true
+      },
+      "provider": {
+        "type": "ProviderRef",
+        "optional": true
+      },
+      "quantization": {
+        "type": "string",
+        "optional": true
+      },
+      "reasoningEffort": {
+        "type": "string",
+        "optional": true
+      },
+      "thinkingBudgetTokens": {
+        "type": "int",
+        "optional": true
+      },
+      "thinkingMode": {
+        "type": "string",
+        "optional": true
+      },
+      "tools": {
+        "type": "[]string",
+        "optional": true
       }
     },
     "Healthz": {
@@ -1644,6 +1738,10 @@
       "description": {
         "type": "string",
         "optional": false
+      },
+      "generationConfig": {
+        "type": "GenerationConfig",
+        "optional": true
       },
       "mergedIntoSlug": {
         "type": "string",
@@ -2730,6 +2828,20 @@
         "optional": false
       }
     },
+    "ProviderRef": {
+      "kind": {
+        "type": "string",
+        "optional": false
+      },
+      "name": {
+        "type": "string",
+        "optional": false
+      },
+      "slug": {
+        "type": "string",
+        "optional": false
+      }
+    },
     "PublicFeaturedItem": {
       "channel": {
         "type": "string",
@@ -3141,6 +3253,10 @@
       }
     },
     "SubmissionResult": {
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
+      },
       "lifecycleState": {
         "type": "LifecycleState",
         "optional": false
@@ -3209,6 +3325,10 @@
       }
     },
     "VerifyEmailRequest": {
+      "autoLogin": {
+        "type": "bool",
+        "optional": true
+      },
       "code": {
         "type": "string",
         "optional": false
@@ -3237,11 +3357,19 @@
         "type": "string",
         "optional": true
       },
+      "entryPath": {
+        "type": "string",
+        "optional": true
+      },
       "externalUrl": {
         "type": "string",
         "optional": true
       },
       "modelCalls": {
+        "type": "[]string",
+        "optional": true
+      },
+      "modelConfigs": {
         "type": "[]string",
         "optional": true
       },
@@ -3281,11 +3409,19 @@
         "type": "string",
         "optional": true
       },
+      "entryPath": {
+        "type": "string",
+        "optional": true
+      },
       "externalUrl": {
         "type": "string",
         "optional": true
       },
       "modelCalls": {
+        "type": "[]string",
+        "optional": true
+      },
+      "modelConfigs": {
         "type": "[]string",
         "optional": true
       },
@@ -3354,6 +3490,10 @@
       "link",
       "table"
     ],
+    "ChannelMasterStatus": [
+      "active",
+      "deprecated"
+    ],
     "ClassificationDimension": [
       "genre",
       "subject",
@@ -3414,6 +3554,7 @@
       "unlisted"
     ],
     "DemoDetailMatchedIn": [
+      "classification",
       "description",
       "title"
     ],
@@ -3428,6 +3569,7 @@
       "url_import"
     ],
     "DemoSummaryMatchedIn": [
+      "classification",
       "description",
       "title"
     ],
@@ -3685,6 +3827,11 @@
     },
     "POST /api/v1/admin/benchmarks/import": {
       "method": "ImportBenchmarks",
+      "pathParams": 0,
+      "params": null
+    },
+    "GET /api/v1/admin/channels": {
+      "method": "ListAdminChannels",
       "pathParams": 0,
       "params": null
     },

@@ -57,5 +57,8 @@
   "db/migrations/0046_public_demos_during_review.sql": "53b1a82838d15454630b650f941b461fb3a3c8df827984f27cb8fa91aaa6fa42",
   "db/migrations/0047_notification_compat_window.sql": "904f27e7db4c5de99e13014613f7281da080265529f00b857a700d472d109d4e",
   "db/migrations/0048_site_stats_daily.sql": "01034731e4c2dcd560d35159675499fb3e801134aa400d74bc37cbf85ca9e25c",
-  "db/migrations/0049_demo_runtime_usage.sql": "672acf9793512b07244d4d5eca23868414116a2dce1119bb6a0572a297b59681"
+  "db/migrations/0049_demo_runtime_usage.sql": "672acf9793512b07244d4d5eca23868414116a2dce1119bb6a0572a297b59681",
+  "db/migrations/0050_zip_download.sql": "59abd3252b417cd67710d4430ac1f9fe1f3ce88d9bcb47995ea167c83972f770",
+  "db/migrations/0051_inactive_unwired_settings.sql": "341dd194658907485272c2cd123a117fa5ecf99ea9142fcaff8d1b584096da8c",
+  "db/migrations/0052_model_generation_config.sql": "fe1cef46e12306a1fa02f069685f11e24e1118f601e540d77743b3afde9f6038"
 }

@@ -999,6 +999,12 @@ sequenceDiagram
 - **审核态对作者可见**：`DemoDetail.moderationState` 是 `pending|approved|rejected`。**作者看的是真实值**，访客恒为 `approved`——访客能看到详情的前提是「有对外版本」（`published_revision_id`），那一版的内容本来就是审过的；对他回 `pending` 只会让人以为作品没审完就上线了。字段与 `lifecycleState` 正交：一个说「审没审过」，一个说「在不在架上」。
 - **非法 UTF-8 回 400，不是 503**：标题 / 简介 / 类型 / 幂等键 / 模型标识都先过 `utf8.ValidString`。不挡的话这些字节会被送进 PG（22021），再落到 `writeDemoError` 的 default 变成「服务暂时不可用」——输入问题被说成我们这边坏了。真栈上第一次撞到它，是 Windows 的 curl 按 GBK 把中文标题发了出来。
 
+#### 落地状态（2026-12-18）——封面上传与像素上限尚未接入（#800）
+
+当前投稿与编辑的适用输入形态仍是作品文件或外链：`web` 收单文件 HTML/SVG 或 zip，`zip` 收可运行的 `zip:html` 或仅下载的 `zip:download`，`godot` 收 Godot zip，`model` 收单文件 GLB，`image` 收单文件 PNG/JPG/WebP，`link` 收外链。`POST /api/v1/demos` 与 `PUT /api/v1/demos/{slug}` 只接收 `package` / `externalUrl` / `entryPath` 等作品字段，**没有封面字段，也没有封面处理链路**。后端不做图片解码、缩略图或 EXIF 处理，`demos.cover_url` / `demos.cover_thumb_url` / `demos.cover_inline` 与 `demo_revisions.cover_url` / `demo_revisions.cover_inline` 只有读路径与种子数据，没有应用写入方；`image` 类型上传的图片是作品本体，同样不经过封面像素上限校验。
+
+因此 `demo.cover_max_megapixels`（DEMO-005 的目标上限，默认 `40`）从保存到消费没有业务读取路径；按设置域设计 D12 与迁移 `db/migrations/0051_inactive_unwired_settings.sql` 已将 `setting_keys.is_active` 置为 `false`（键与已有 `site_settings` 值行保留）：`GET /api/v1/admin/settings` 不再返回该键，后台 `/admin/settings` 不再展示它，`PUT /api/v1/admin/settings` 返回 422。DEMO-005 的「超限拒绝并说明」仍未实现；本次不扩大上传能力，也不补封面处理。等封面上传与图片处理落地时，再由封面处理真正读取该键、加 migration 重新启用，并补默认值（`40`）与覆盖值（例如 `10`）的行为测试与超限 422 验收。
+
 ### 7.2 编辑（产生新版本）
 
 ```mermaid
@@ -1138,6 +1144,18 @@ sequenceDiagram
   渠道「已登记且启用」收进 `activeChannel`：发布与上架两条路径共用，副本数从 4 降到 0
   （`check-single-source` 的棘轮也跟着下拨）。
 
+**渠道主数据读取（#801）——可发布渠道不写死**
+
+发布面板与渠道面板以前各自写死 `deep` / `astra`，运营在 `channels` 主数据里新增或停用渠道后，界面选项不会跟着变。现在管理端从 `GET /api/v1/admin/channels` 读渠道主数据（`channels` 表全部行：`code` / `name` / `status`，按 `sort`、`code` 排序），与读「这件作品已发布到哪些渠道」的 `GET /api/v1/admin/demos/{slug}/channels` 分工明确：
+
+| 端点 | 回答什么 | 权限 |
+|---|---|---|
+| `GET /api/v1/admin/channels` | **渠道本身有哪些、哪些可选**（主数据，`active` 才是可选；`deprecated` 仍返回供已发布渠道显示名字，不能新发布 / 新上架） | `demo.publish` 或 `demo.curate` 任一 |
+| `GET /api/v1/admin/demos/{slug}/channels` | **这件作品已发布到哪些渠道**（`demo_channels` 行，含可见性 / 语言） | `demo.curate` |
+
+- 管理端唯一读取入口在 `web/src/features/admin/channel-master.ts`；发布面板（`web/src/features/admin/publish-card.tsx`）只用 `active` 渠道，并在主数据刷新发现选中渠道已停用时提示并改选可用渠道；渠道面板（`web/src/features/admin/channel-panel.tsx`）用主数据渲染已发布渠道名字与「上架到 …」按钮。
+- 读到主数据不等于能写：发布与上架的服务端校验（`backend/internal/domain/demo/channels.go` 的 `activeChannel`）保持不变，向已停用渠道发布 / 上架仍返回 400；界面在 400 后刷新主数据以收掉已停用渠道。
+
 ### 7.5 预览服务（版本化路径）
 
 ```mermaid
@@ -1182,9 +1200,9 @@ removed）只有**作者本人**或持有 `demo.review` 权限的角色能看。
 
 | 类型 | 允许的形态 | 判据 |
 | --- | --- | --- |
-| `web` | `single:html` / `single:svg` / `zip:html` | 单文件按扩展名；zip 里没有 `.wasm`+`.pck` |
-| `zip` | `zip:html` | 同上 |
-| `godot` | `zip:godot` | zip 里同时有脚本（`.wasm` / `.asm.js`）与资源包（`.pck`） |
+| `web` | `single:html` / `single:svg` / `zip:html` | 单文件按扩展名，普通网页包须有已确认的入口 |
+| `zip` | `zip:html` / `zip:download` | 普通包有已确认入口时可预览，否则仅下载 |
+| `godot` | `zip:godot` | 须有已确认的入口，且 zip 里同时有脚本（`.wasm` / `.asm.js`）与资源包（`.pck`） |
 | `image` / `link` | **空** | 还没有上传路径 |
 
 空清单的含义是「界面上不可选」，不是「任意都收」——把它当「任意」会让界面给出一个
@@ -1221,13 +1239,17 @@ removed）只有**作者本人**或持有 `demo.review` 权限的角色能看。
 | 提交形态 | `entry_path` | 说明 |
 |---|---|---|
 | 单文件 | 原文件名，如 `index.svg` | 上传一张 SVG 就是这种；`single_file` 记类型 |
-| zip 包 | 恒为 `index.html` | `submit` 只认根目录 `index.html`/`index.htm`，否则 400 |
+| 可运行的 ZIP | 实际入口相对路径 | 全包唯一的 `index.html` 或 `index.htm` 位于根目录时自动选用，其余情况由作者用 `entryPath` 精确指定候选 |
+| 仅下载的普通 ZIP | NULL | `zip:download` 无在线入口，不运行任何成员 |
+
+投稿和换包各自确定入口。恢复时沿用目标版本的选择，复审期间公开访问沿用已发布版本。
+详情、回执和版本记录通过 `downloadOnly` 表示对应版本是否仅供下载。
 
 形态由 `backend/internal/domain/demo/shapes.go` 一处决定（`singleFileKinds` /
-`stagedName` / `isRootIndex`），投稿校验与预览都从它取值，读侧**不再自己推导**。
+`stagedName` / `isRootIndex` / `classifyZip`），投稿校验与预览都从它取值，读侧**不再自己推导**。
 门禁 `check-single-source` 把这些文件名的字面量登记成一类判定：除该文件外出现即红。
 
-**不带文件名时一律 302，不直接回字节**：跳到
+**可预览版本不带文件名时返回 302，不直接回字节**：跳到
 `/preview/{slug}/v{n}/{entry_path}`。这样「猜入口」这个动作在代码里消失了——
 入口只从这一版的 `entry_path` 取一次，结果直接摆在地址里；带版本号的落点永久不变，
 可以给 `immutable` 长缓存，而 302 本身给 `no-store`（目标随改稿变化）。
@@ -1240,13 +1262,13 @@ removed）只有**作者本人**或持有 `demo.review` 权限的角色能看。
 新增一种格式只改 `shapes.go`，矩阵自动多一行。
 
 **失败分支一律是给人看的 HTML**（`backend/internal/httpapi/preview_error.go`）：
-12 个出口（10 个 404、1 个 500「这一版缺少入口文件」、1 个 502「读取失败」）统一走
+预览失败时统一走
 `previewError`，返回 `text/html; charset=utf-8` + `no-store` + 同一套 `sandbox` CSP。
 理由是这条响应会渲染在详情页的 `<iframe>` 里，而 iframe 是跨源的、前端**读不到**
 它内部的状态，兜底只能在服务端做——以前这里是 `404 page not found` 一行英文。
 
 页面**不插值任何请求内容**（slug、路径都不进页面），所以注入面为零；状态码保持原语义：
-`entry_path` 为空是数据坏了，给 500 而不是 404——404 会让作者以为作品被删了。
+仅下载的 ZIP 请求预览或直接访问任意成员均返回 404，原包仍按权限作为附件下载。应有入口的作品缺少 `entry_path` 时返回 500。
 文件缺失仍走 404（`storage.ErrNotFound` 的既有语义），不为「看起来统一」改码。
 `HEAD` 与 GET 同码、无 body。
 

@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -98,6 +100,59 @@ func langPtrOf(v *api.DemoChannelRequestLang) string {
 		return ""
 	}
 	return string(*v)
+}
+
+// ListAdminChannels 返回渠道主数据（`channels` 表全部行，含已停用）。
+//
+// 与 ListDemoChannels 的分工：这里回答「有哪些渠道、哪些还能选」，发布面板与
+// 渠道面板的可选项都从这里读；ListDemoChannels 回答「这件作品已发布到哪些渠道」。
+// 写死 deep/astra 会在后台新增或停用渠道后与主数据脱节。
+//
+// 权限取 `demo.curate` 或 `demo.publish` 任一：渠道面板归前者，发布面板归后者
+// （moderator 只有 demo.publish，不能因为读主数据把它挡在发布之外）。读到列表
+// 不等于能写：发布与上架仍走服务端的 activeChannel 校验。
+func (h *Handler) ListAdminChannels(w http.ResponseWriter, r *http.Request) {
+	if h.queries == nil || h.identity == nil {
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
+	defer cancel()
+
+	if _, err := h.requireAnyPermission(ctx, r, demo.PermCurate, demo.PermPublish); err != nil {
+		switch {
+		case errors.Is(err, identity.ErrUnauthorized):
+			writeError(w, http.StatusUnauthorized, api.Unauthorized, "请先登录")
+		case errors.Is(err, identity.ErrAccountBanned):
+			writeError(w, http.StatusForbidden, api.Forbidden, messageOf(err))
+		case errors.Is(err, identity.ErrForbidden):
+			writeError(w, http.StatusForbidden, api.Forbidden, "没有渠道策展或发布权限")
+		case errors.Is(err, errNotWired):
+			writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		default:
+			slog.Error("读渠道主数据鉴权失败", "err", err)
+			writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		}
+		return
+	}
+
+	rows, err := h.queries.ListChannels(ctx)
+	if err != nil {
+		slog.Error("读渠道主数据失败", "err", err)
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return
+	}
+
+	items := make([]api.ChannelMaster, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, api.ChannelMaster{
+			Code:   row.Code,
+			Name:   row.Name,
+			Status: api.ChannelMasterStatus(row.Status),
+		})
+	}
+	writeJSON(w, http.StatusOK, api.ChannelMasterList{Items: items})
 }
 
 // ListDemoChannels 返回作品挂在哪些渠道上（管理端读）。

@@ -55,6 +55,8 @@ type SubmitInput struct {
 	// PackageName 是客户端带过来的原始文件名，**只用来取扩展名**，
 	// 不参与任何路径拼接。
 	PackageName string
+	// EntryPath 是作者在本次 ZIP 中选定的入口，留空时只自动选唯一的根入口。
+	EntryPath string
 	// PackageSize 是它的字节数（由调用方边写边数，不信客户端给的 Content-Length）。
 	PackageSize int64
 	// IdempotencyKey 是客户端给的「这次提交的编号」，可以不给。
@@ -86,6 +88,11 @@ type SubmitInput struct {
 	// 一条调用也算一条声明：ref 会被当成模型指称解析，解析不到与 ModelSlugs 同样 400。
 	// 与 ModelSlugs 重复时只算一条，调用那条带的版本优先。
 	ModelCalls []string
+	// ModelConfigs 是按模型填写的生成配置（#831），每一项是一个 JSON 对象字符串，
+	// 形如 {"model":"deepseek-v4-flash","provider":{"slug":"deepseek"},"thinkingMode":"on"}。
+	// 解析、校验与落库见 generation_config.go；与 ModelCalls 一样，一条配置也算声明，
+	// 未填写时保持现状（全部 NULL）。
+	ModelConfigs []string
 	// ModelProposals 是作者随投稿提出的「收录模型」提案（#590）。
 	// 每一项是一个 JSON 对象字符串（name 必填，可选 vendor / source / providerId / externalId）。
 	// 解析、校验与按「作品 × 规范化模型名」去重落库见 model_proposals.go。
@@ -101,6 +108,7 @@ type SubmitInput struct {
 
 // SubmitResult 是投稿成功后的最小回执。
 type SubmitResult struct {
+	DownloadOnly    bool
 	Slug            string
 	RevisionNo      int
 	ModerationState string
@@ -201,6 +209,9 @@ func (in SubmitInput) validate() error {
 	// 要给地址却没给文件也不算上传——那会建出一条「有版本、没内容」的作品。
 	hasFile := strings.TrimSpace(in.PackagePath) != ""
 	hasURL := strings.TrimSpace(in.ExternalURL) != ""
+	if !hasFile && in.EntryPath != "" {
+		return fmt.Errorf("%w: 只有上传 ZIP 时才能选择入口", ErrInvalidInput)
+	}
 	if hasFile == hasURL {
 		return fmt.Errorf("%w: 要么上传作品文件，要么给一个外部地址（只能给一个）", ErrInvalidInput)
 	}

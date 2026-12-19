@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -19,6 +20,36 @@ import (
 // 超出部分 net/http 会落到临时文件，所以设小一点没关系——真正的体积闸在
 // MaxBytesReader 与 domain 层，这里只是「别把表单字段也读到内存里」。
 const maxMultipartMemory = 8 << 20
+
+// fallbackMaxUploadBytes 只在作品域未注入/未给出部署上限时兜底，与默认部署上限一致。
+const fallbackMaxUploadBytes = 200 << 20
+
+// multipartEnvelopeAllowance 是 multipart 边界与表单字段允许占用的额外请求体字节。
+// 单包体积仍由 spillToTemp 精确卡在上限；请求体只多给包装开销，否则恰好等于上限的包
+// 会因为 boundary 被 MaxBytesReader 提前挡成 413。
+const multipartEnvelopeAllowance = 1 << 20
+
+// uploadLimitsFor 在请求开始时一次性读取并冻结本次请求生效的单包与累计解压上限。
+// 之后的上传、校验与解压都使用这个快照，不再重读设置；读不到或非法时回退到部署/安全上限。
+func (h *Handler) uploadLimitsFor(ctx context.Context) demo.UploadLimits {
+	var limits demo.UploadLimits
+	if h.demos != nil {
+		qctx, cancel := context.WithTimeout(ctx, queryTimeout)
+		limits = h.demos.EffectiveUploadLimits(qctx)
+		cancel()
+	}
+	if limits.MaxPackageBytes <= 0 {
+		limits.MaxPackageBytes = fallbackMaxUploadBytes
+	}
+	return limits
+}
+
+func multipartBodyLimit(packageLimit int64) int64 {
+	if packageLimit > math.MaxInt64-multipartEnvelopeAllowance {
+		return math.MaxInt64
+	}
+	return packageLimit + multipartEnvelopeAllowance
+}
 
 // SubmitDemo 处理投稿。
 //
@@ -41,12 +72,11 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		return
 	}
 
-	// 2) 体积硬闸：Content-Length 可能缺失或撒谎，这里给请求体套一层硬上限。
-	maxBytes := h.maxUploadBytes
-	if maxBytes <= 0 {
-		maxBytes = 200 << 20
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	// 2) 体积硬闸：请求开始时一次读取并冻结本次请求的上传上限（单包 + 解压），
+	//    后续上传、校验与解压都沿用这个快照；Content-Length 可能缺失或撒谎，这里套硬上限。
+	uploadLimits := h.uploadLimitsFor(r.Context())
+	maxBytes := uploadLimits.MaxPackageBytes
+	r.Body = http.MaxBytesReader(w, r.Body, multipartBodyLimit(maxBytes))
 
 	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
 		// MaxBytesReader 触发时返回的是 *http.MaxBytesError。
@@ -63,6 +93,10 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		_ = r.MultipartForm.RemoveAll()
 	}()
 
+	entryPath, ok := zipEntryField(w, r)
+	if !ok {
+		return
+	}
 	title := strings.TrimSpace(r.FormValue("title"))
 	description := strings.TrimSpace(r.FormValue("description"))
 	demoType := strings.TrimSpace(r.FormValue("demoType"))
@@ -74,6 +108,9 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 	// 这里只负责原样取出来：JSON 解码、规范化与校验都在领域层，好让投稿与编辑
 	// 走同一条判据（两处各写一遍迟早判得不一致）。
 	modelCalls := formValues(r, "modelCalls")
+	// modelConfigs 是生成配置（#831），同样是重复字段、每项一个 JSON 对象字符串；
+	// 解析与校验统一在领域层，投稿与编辑走同一套判据。
+	modelConfigs := formValues(r, "modelConfigs")
 	modelProposals := formValues(r, "modelProposals")
 	classificationSlugs := formValues(r, "classificationSlugs")
 
@@ -141,7 +178,8 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		idemKey = *params.IdempotencyKey
 	}
 
-	res, err := h.demos.Submit(ctx, demo.SubmitInput{
+	res, err := h.demos.SubmitWithLimits(ctx, demo.SubmitInput{
+		EntryPath:           entryPath,
 		AuthorID:            account.UserID,
 		Title:               title,
 		Description:         description,
@@ -152,10 +190,11 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		PackageSize:         pkgSize,
 		ModelSlugs:          modelIDs,
 		ModelCalls:          modelCalls,
+		ModelConfigs:        modelConfigs,
 		ModelProposals:      modelProposals,
 		ClassificationSlugs: classificationSlugs,
 		IdempotencyKey:      idemKey,
-	})
+	}, uploadLimits)
 	if err != nil {
 		h.writeDemoError(w, err)
 		return
@@ -169,12 +208,22 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		status = http.StatusOK
 	}
 	writeJSON(w, status, api.SubmissionResult{
+		DownloadOnly:     &res.DownloadOnly,
 		Slug:             res.Slug,
 		RevisionNo:       res.RevisionNo,
 		ModerationState:  api.SubmissionResultModerationState(res.ModerationState),
 		LifecycleState:   api.LifecycleState(res.LifecycleState),
 		ModelProposalIds: proposalIDsPtr(res.ModelProposalIDs),
 	})
+}
+
+// entryPath 只能选一个。FormValue 会静默采用同名字段的第一个值。
+func zipEntryField(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if len(r.MultipartForm.Value["entryPath"]) > 1 {
+		writeError(w, http.StatusBadRequest, api.InvalidParam, "只能指定一个 ZIP 入口")
+		return "", false
+	}
+	return r.PostFormValue("entryPath"), true
 }
 
 func proposalIDsPtr(ids []int64) *[]int {

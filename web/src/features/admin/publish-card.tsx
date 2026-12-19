@@ -1,12 +1,19 @@
-import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { publishDemo } from '@/api';
 import { ChannelPanel } from '@/features/admin/channel-panel';
+import {
+  CHANNEL_MASTER_QUERY_KEY,
+  channelLabelOf,
+  useChannelMaster,
+} from '@/features/admin/channel-master';
 import type { PublishRequestLang, PublishRequestVisibility } from '@/api';
 import { Button } from '@/components/ui/button';
+import { ErrorState } from '@/components/ui/error-state';
 import { Select } from '@/components/ui/select';
 import type { SelectOption } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import wsStyles from '@/routes/workspace-pages.module.css';
 import adminStyles from '@/routes/admin-pages.module.css';
 
@@ -22,12 +29,6 @@ const PUBLISH_ERROR: Record<number, string> = {
   409: '这条作品现在不在可发布的状态，刷新后再看一遍',
   503: '服务暂时不可用，请稍后重试',
 };
-
-/** 渠道主数据来自 `channels` 表（迁移 0010），这里只做展示名映射。 */
-const CHANNELS = [
-  { value: 'deep', label: '主站' },
-  { value: 'astra', label: 'Astra 橱窗' },
-];
 
 const VISIBILITIES = [
   { value: 'listed', label: '公开列出（会出现在作品库）' },
@@ -72,6 +73,14 @@ function isOneOf<T extends string>(pool: readonly T[], value: string): value is 
  * 管理员点完「通过」就再也找不到这条作品，它会永远停在 `draft`——我在做闭环 e2e 时
  * 正是卡在这里发现的。
  *
+ * # 渠道为什么读主数据
+ *
+ * 可选渠道来自 `channels` 表（#801）：写死 `deep` / `astra` 时，运营新增渠道不会出现、
+ * 停用渠道仍可选。加载后只把 `status='active'` 的渠道放进下拉；已停用的仍保留展示名。
+ * 选中后渠道被停用有两种情况：主数据刷新时把选中项标成已停用，界面提示并切到第一个
+ * 可选渠道；若停用发生在加载之后，服务端发布校验（`activeChannel`）仍会拒绝，界面
+ * 照常展示后端返回的原因并刷新主数据。
+ *
  * # 为什么 astra 会把语言锁成 en
  *
  * 渠道规则（Demo 域 §7.4）：`astra` 是英文橱窗，要求 `lang='en'`。这是渠道的属性，
@@ -83,29 +92,67 @@ function isOneOf<T extends string>(pool: readonly T[], value: string): value is 
  * 没记下来，管理员会怀疑自己到底有没有点成功。所以留在原地、换成结果态。
  */
 export function PublishCard({ slug, title }: { slug: string; title: string }) {
-  const [channel, setChannel] = useState('deep');
+  const queryClient = useQueryClient();
+  const [channel, setChannel] = useState('');
+  const [channelNotice, setChannelNotice] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<PublishRequestVisibility>('listed');
   const [lang, setLang] = useState<PublishRequestLang>('zh');
+
+  const master = useChannelMaster();
+  const channels = master.data ?? [];
+  const active = channels.filter((item) => item.status === 'active');
+  const effectiveChannel = active.some((item) => item.code === channel)
+    ? channel
+    : (active[0]?.code ?? '');
+
+  // 主数据到位（或刷新）后把选中项对齐到可选渠道：首次选第一个；选中项被停用时
+  // 提示并退回第一个可选渠道。真正的「不能发布已停用渠道」由服务端把关。
+  useEffect(() => {
+    if (!master.data) return;
+    const current = master.data.find((item) => item.code === channel);
+    if (current && current.status === 'active') return;
+
+    if (channel !== '') {
+      setChannelNotice(`所选渠道「${current?.name ?? channel}」已停用，请重新选择。`);
+    }
+    const next = master.data.find((item) => item.status === 'active')?.code ?? '';
+    setChannel(next);
+    if (next === 'astra') {
+      setLang('en');
+      setVisibility((currentVisibility) =>
+        currentVisibility === 'hidden' ? 'listed' : currentVisibility,
+      );
+    }
+  }, [master.data, channel]);
 
   const publish = useMutation({
     // 与审核页同样的理由：orval 生成的函数对非 2xx 也 resolve，不自己翻成异常的话
     // 409 / 403 / 503 全都没有任何提示。
-    mutationFn: async () => {
-      const res = await publishDemo(slug, { channel, visibility, lang });
+    mutationFn: async (targetChannel: string) => {
+      const res = await publishDemo(slug, { channel: targetChannel, visibility, lang });
       if (res.status !== 200) {
         const message =
           typeof res.data === 'object' && res.data && 'message' in res.data
             ? String((res.data as { message?: unknown }).message)
             : null;
-        throw new Error(message || PUBLISH_ERROR[res.status] || `发布失败（${res.status}）`);
+        throw Object.assign(
+          new Error(message || PUBLISH_ERROR[res.status] || `发布失败（${res.status}）`),
+          { status: res.status },
+        );
       }
       return res;
     },
+    onError: (err) => {
+      // 400 可能是「选的渠道刚被停用」；刷新主数据让下拉与提示跟上，错误本身仍展示。
+      if (err && typeof err === 'object' && 'status' in err && err.status === 400) {
+        void queryClient.invalidateQueries({ queryKey: CHANNEL_MASTER_QUERY_KEY });
+      }
+    },
   });
 
-  const channelLabel = CHANNELS.find((item) => item.value === channel)?.label ?? channel;
-
   if (publish.isSuccess) {
+    const publishedChannel = publish.variables ?? effectiveChannel;
+    const channelLabel = channelLabelOf(channels, publishedChannel);
     return (
       <li className={adminStyles.sheetSuccess}>
         <p className="text-sm">
@@ -124,6 +171,49 @@ export function PublishCard({ slug, title }: { slug: string; title: string }) {
     );
   }
 
+  if (master.isPending) {
+    return (
+      <li className={wsStyles.sheet}>
+        <h3 className={`${adminStyles.cardTitle} truncate`}>{title}</h3>
+        <div className="mt-3">
+          <Skeleton lines={2} />
+        </div>
+      </li>
+    );
+  }
+
+  if (master.isError) {
+    return (
+      <li className={wsStyles.sheet}>
+        <h3 className={`${adminStyles.cardTitle} truncate`}>{title}</h3>
+        <div className="mt-3">
+          <ErrorState
+            title="渠道读不到"
+            description="可选渠道没有加载成功，暂时不能发布。"
+            onRetry={() => void master.refetch()}
+            retrying={master.isFetching}
+          />
+        </div>
+      </li>
+    );
+  }
+
+  if (active.length === 0) {
+    return (
+      <li className={wsStyles.sheet}>
+        <h3 className={`${adminStyles.cardTitle} truncate`}>{title}</h3>
+        <p role="status" className="mt-3 text-sm text-[var(--ink-3)]">
+          暂无可发布渠道，请先在渠道主数据里启用渠道。
+        </p>
+      </li>
+    );
+  }
+
+  const channelOptions: SelectOption[] = active.map((item) => ({
+    value: item.code,
+    label: item.name,
+  }));
+
   return (
     <li className={wsStyles.sheet}>
       <h3 className={`${adminStyles.cardTitle} truncate`}>{title}</h3>
@@ -133,10 +223,12 @@ export function PublishCard({ slug, title }: { slug: string; title: string }) {
           <span className="text-[var(--ink-3)]">渠道</span>
           <Select
             id={`publish-channel-${slug}`}
-            value={channel}
-            options={CHANNELS}
+            value={effectiveChannel}
+            options={channelOptions}
             onChange={(value) => {
+              if (!active.some((item) => item.code === value)) return;
               setChannel(value);
+              setChannelNotice(null);
               // 渠道规则：astra 是英文橱窗，且不收「隐藏」。切过去的同时把两个值
               // 摆正，免得用户先看到一个不成立的组合（后端会 400，来不及解释）。
               if (value === 'astra') {
@@ -153,7 +245,7 @@ export function PublishCard({ slug, title }: { slug: string; title: string }) {
           <Select
             id={`publish-visibility-${slug}`}
             value={visibility}
-            options={visibilityOptionsFor(channel)}
+            options={visibilityOptionsFor(effectiveChannel)}
             onChange={(value) => {
               if (isOneOf(VISIBILITY_VALUES, value)) setVisibility(value);
             }}
@@ -170,12 +262,18 @@ export function PublishCard({ slug, title }: { slug: string; title: string }) {
             onChange={(value) => {
               if (isOneOf(LANG_VALUES, value)) setLang(value);
             }}
-            disabled={publish.isPending || channel === 'astra'}
+            disabled={publish.isPending || effectiveChannel === 'astra'}
           />
         </label>
       </div>
 
-      {channel === 'astra' ? (
+      {channelNotice ? (
+        <p role="status" className="mt-2 text-xs text-[var(--ink-4)]">
+          {channelNotice}
+        </p>
+      ) : null}
+
+      {effectiveChannel === 'astra' ? (
         <p className="mt-2 text-xs text-[var(--ink-4)]">
           Astra 是英文橱窗：语言已自动切到 en，可见性不收「隐藏」（要撤下请删掉这个渠道行）。
         </p>
@@ -188,7 +286,11 @@ export function PublishCard({ slug, title }: { slug: string; title: string }) {
       ) : null}
 
       <div className="mt-3">
-        <Button primary disabled={publish.isPending} onClick={() => publish.mutate()}>
+        <Button
+          primary
+          disabled={publish.isPending || !effectiveChannel}
+          onClick={() => publish.mutate(effectiveChannel)}
+        >
           {publish.isPending ? '发布中…' : '发布'}
         </Button>
       </div>

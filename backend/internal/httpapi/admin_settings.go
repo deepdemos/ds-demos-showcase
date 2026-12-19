@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"net/http"
 	"reflect"
 	"slices"
@@ -13,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
@@ -114,13 +117,21 @@ func (h *Handler) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, "设置项值类型不匹配："+key)
 			return
 		}
+		if err := demo.ValidateUploadSettingValue(key, raw); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, err.Error())
+			return
+		}
+		if key == "notify.retention_days" && !validRetentionDaysLiteral(raw) {
+			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, "notify.retention_days 必须是 1 到 36500 的整数")
+			return
+		}
 
 		var oldVal any
 		if err := json.Unmarshal(meta.CurrentValue, &oldVal); err != nil {
 			unavailable(w, err)
 			return
 		}
-		if reflect.DeepEqual(oldVal, newVal) {
+		if settingValueUnchanged(meta.ValueType, meta.CurrentValue, raw, oldVal, newVal) {
 			// 设置域设计 §5.3：值没变的键不写审计。
 			continue
 		}
@@ -227,6 +238,21 @@ func mapSiteSettingItems(rows []store.ListActiveSiteSettingsRow) ([]api.SiteSett
 	return items, nil
 }
 
+// settingValueUnchanged 判断本次提交的值与当前生效值是否相同。
+// number 类型按原始 JSON 数字字面量做精确比较（big.Rat），不能用 float64 解码结果：
+// json.Unmarshal 会把 180.0000000000000001 舍入成 180，与提交的 180 相等而跳过写入，
+// 数据库继续保留历史非法小数，读取侧回退默认 90 天并可能提前清理通知（#796）。
+func settingValueUnchanged(valueType string, currentRaw, nextRaw []byte, oldVal, newVal any) bool {
+	if valueType == "number" {
+		oldRat, oldOK := new(big.Rat).SetString(string(bytes.TrimSpace(currentRaw)))
+		newRat, newOK := new(big.Rat).SetString(string(bytes.TrimSpace(nextRaw)))
+		if oldOK && newOK {
+			return oldRat.Cmp(newRat) == 0
+		}
+	}
+	return reflect.DeepEqual(oldVal, newVal)
+}
+
 // validateSettingValue 按 setting_keys.value_type 校验原始 JSON 值类型，与 15-settings.sql 的 CHECK 同口径。
 func validateSettingValue(valueType string, raw json.RawMessage) (any, bool) {
 	if len(raw) == 0 {
@@ -256,4 +282,21 @@ func validateSettingValue(valueType string, raw json.RawMessage) (any, bool) {
 	default:
 		return nil, false
 	}
+}
+
+// validRetentionDaysLiteral 按原始 JSON 数字字面量精确校验 notify.retention_days：
+// 必须是 1..notificationRetentionDaysMax 的整数。不能用 float64 舍入后的结果判断——
+// json.Unmarshal 会把 1.00000000000000001 舍入成 1，但落库的是原始 JSON 文本，
+// 读取侧按精确 numeric 会把它当小数，写入与读取口径就会不一致。
+func validRetentionDaysLiteral(raw json.RawMessage) bool {
+	literal := string(bytes.TrimSpace(raw))
+	if literal == "" {
+		return false
+	}
+	rat, ok := new(big.Rat).SetString(literal)
+	if !ok || !rat.IsInt() || !rat.Num().IsInt64() {
+		return false
+	}
+	days := rat.Num().Int64()
+	return days >= 1 && days <= notificationRetentionDaysMax
 }
