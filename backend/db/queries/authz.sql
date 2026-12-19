@@ -12,4 +12,6 @@ SELECT EXISTS (
     FROM accounts a
     JOIN role_permissions rp ON rp.role_key = a.role
     WHERE a.sub = $1 AND rp.permission_key = $2
+      -- 试迁身份不继承任何权限：即便角色被误改，也永远没有权限键。
+      AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id)
 )::bool AS allowed;
