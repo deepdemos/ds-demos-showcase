@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
 }));
 
 const archive = vi.hoisted(() => ({
+  preload: vi.fn(),
   mountCount: 0,
   lastProps: null as null | {
     records: Array<{
@@ -37,6 +38,7 @@ vi.mock('@/api', () => ({
 vi.mock('@/components/ui/archive-showcase', async () => {
   const React = await import('react');
   return {
+    preloadArchiveShowcase: archive.preload,
     ArchiveShowcase: (props: NonNullable<typeof archive.lastProps>) => {
       React.useEffect(() => {
         archive.mountCount += 1;
@@ -135,6 +137,7 @@ describe('ExplorePage', () => {
   beforeEach(() => {
     api.listDemos.mockReset();
     api.getDemo.mockReset();
+    archive.preload.mockClear();
     archive.mountCount = 0;
     archive.lastProps = null;
   });
@@ -229,6 +232,8 @@ describe('ExplorePage', () => {
 
     renderPage();
 
+    expect(api.listDemos).toHaveBeenCalledOnce();
+    expect(archive.preload).toHaveBeenCalledExactlyOnceWith('high');
     expect(screen.getByRole('status', { name: '正在加载档案场景' })).toBeInTheDocument();
     expect(screen.queryByRole('status', { name: '正在加载探索作品' })).not.toBeInTheDocument();
     expect(archive.lastProps?.loading).toBe(true);
