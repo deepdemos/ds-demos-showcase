@@ -243,14 +243,25 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, getenv
 			writeError(stderr, err)
 			return 1
 		}
-		if res.Status != migration.StatusRolledBack {
-			return 2
-		}
-		return 0
+		return rollbackExitCode(res)
 	default:
 		writeError(stderr, fmt.Errorf("未知子命令：%s", opts.command))
 		return 1
 	}
+}
+
+// rollbackExitCode 把回滚结果映射为退出码：完整回滚（rolled_back 且无任何跳过/冲突/失败）为 0，
+// 只要存在受保护项、墓碑或其他跳过/冲突/失败即为部分完成并返回 2。
+func rollbackExitCode(res *migration.RollbackResult) int {
+	if res == nil {
+		return 1
+	}
+	if res.Status != migration.StatusRolledBack ||
+		res.Counts.Protected > 0 || res.Counts.Skipped > 0 || res.Counts.TombstonesHidden > 0 ||
+		res.Counts.Conflicts > 0 || res.Counts.Failed > 0 {
+		return 2
+	}
+	return 0
 }
 
 func main() {

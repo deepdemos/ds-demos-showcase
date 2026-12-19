@@ -235,7 +235,10 @@ func (e *Engine) Rollback(ctx context.Context, opts TargetOptions) (*RollbackRes
 	}
 	status := BatchRolledBack
 	res.Status = StatusRolledBack
-	if failed || partial || res.Counts.Failed > 0 || res.Counts.Conflicts > 0 {
+	// 任何跳过（受保护原有对象、墓碑、已被其他批次修改/已回滚/记录缺失等）都算部分完成：
+	// 与文档 §2/§7 及 CLI 退出码 2 对齐，只有没有任何跳过的完整回滚才返回 rolled_back / 退出 0。
+	hadSkip := res.Counts.Protected > 0 || res.Counts.Skipped > 0 || res.Counts.TombstonesHidden > 0
+	if failed || partial || hadSkip || res.Counts.Failed > 0 || res.Counts.Conflicts > 0 {
 		status = BatchRollbackPartial
 		res.Status = StatusRollbackPartial
 	}

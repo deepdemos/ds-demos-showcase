@@ -78,7 +78,7 @@ func TestRollbackCreateUpdateSharedFilesAndPreexisting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rollback batch1: %v", err)
 	}
-	if rb1.Status != StatusRolledBack || rb1.Counts.Deleted != 2 || rb1.Counts.Protected != 1 ||
+	if rb1.Status != StatusRollbackPartial || rb1.Counts.Deleted != 2 || rb1.Counts.Protected != 1 ||
 		rb1.Counts.FilesKeptShared != 1 || rb1.Counts.FilesDeleted != 1 {
 		t.Fatalf("rollback1 unexpected: %+v", rb1)
 	}
@@ -135,8 +135,8 @@ func TestRollbackCreateUpdateSharedFilesAndPreexisting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rollback batch2 rerun: %v", err)
 	}
-	if rb2Again.Counts.Deleted != 0 || rb2Again.Counts.Restored != 0 || rb2Again.Counts.Failed != 0 || rb2Again.Counts.Conflicts != 0 {
-		t.Fatalf("rollback rerun must be idempotent: %+v", rb2Again)
+	if rb2Again.Status != StatusRollbackPartial || rb2Again.Counts.Deleted != 0 || rb2Again.Counts.Restored != 0 || rb2Again.Counts.Failed != 0 || rb2Again.Counts.Conflicts != 0 {
+		t.Fatalf("rollback rerun must be idempotent/partial: %+v", rb2Again)
 	}
 	if got := te.object(rec1.NewID); got.Title != "V1" || got.Slug != "alpha" {
 		t.Fatalf("rerun rollback changed target: %+v", got)
@@ -146,7 +146,7 @@ func TestRollbackCreateUpdateSharedFilesAndPreexisting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rollback batch1 after batch2: %v", err)
 	}
-	if rb1Again.Counts.Deleted != 1 || rb1Again.Counts.FilesDeleted != 1 {
+	if rb1Again.Status != StatusRollbackPartial || rb1Again.Counts.Deleted != 1 || rb1Again.Counts.FilesDeleted != 1 || rb1Again.Counts.Skipped != 2 {
 		t.Fatalf("second rollback batch1 unexpected: %+v", rb1Again)
 	}
 	if _, err := te.adapter.Read(ctx, FixtureEntityType, rec1.NewID); err == nil {
