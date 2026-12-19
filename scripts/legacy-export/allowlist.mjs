@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-export const ALLOWLIST_VERSION = 'old-stack-docs-v2';
+export const ALLOWLIST_VERSION = 'old-stack-docs-v3';
 
 /** 每张表：列名严格对齐仓库文档记录的旧栈列；keyColumns 用于确定性排序。 */
 export const TABLE_SPECS = [
@@ -25,6 +25,7 @@ export const TABLE_SPECS = [
       'external_url',
       'prompt',
       'prompt_id',
+      'video_url',
       'status',
       'sites',
       'single_file',
@@ -32,6 +33,9 @@ export const TABLE_SPECS = [
       'download_count',
       'author_id',
       'guest_name',
+      'model_hint',
+      'gen_rounds',
+      'gen_minutes',
       'created_at',
       'updated_at',
     ],

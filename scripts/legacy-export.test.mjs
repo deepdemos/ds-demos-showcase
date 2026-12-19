@@ -169,8 +169,11 @@ test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字�
     'description',
     'download_count',
     'external_url',
+    'gen_minutes',
+    'gen_rounds',
     'guest_name',
     'id',
+    'model_hint',
     'prompt',
     'prompt_id',
     'single_file',
@@ -179,6 +182,7 @@ test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字�
     'status',
     'title',
     'updated_at',
+    'video_url',
     'view_count',
   ]);
   assert.equal(demos[0].view_count, 120);
@@ -187,8 +191,23 @@ test('只读快照包含 WAL 已提交记录，按旧栈 schema 导出允许字�
   assert.equal(demos[0].cover_thumb_url, '/media/covers/public-web-thumb.webp');
   assert.equal(demos[0].prompt, SENTINELS.publicPrompt);
   assert.equal(demos[0].prompt_id, 1);
+  assert.equal(demos[0].video_url, SENTINELS.videoUrlWeb);
+  assert.equal(demos[0].model_hint, SENTINELS.modelHintWeb);
+  assert.equal(demos[0].gen_rounds, 3);
+  assert.equal(demos[0].gen_minutes, 12);
   assert.equal(demos[1].sites, 'deep,astra');
   assert.equal(demos[1].prompt, SENTINELS.publicPromptZip);
+  assert.equal(demos[1].video_url, SENTINELS.videoUrlZip);
+  assert.equal(demos[1].model_hint, SENTINELS.modelHintZip);
+  assert.equal(demos[1].gen_rounds, 2);
+  assert.equal(demos[1].gen_minutes, 6);
+  // F2：四项字段同时进入 allowlist 声明表与清单表结构，导出值经加密/解包后原样保留。
+  const allowlistDemos = manifest.allowlist.tables.find((item) => item.name === 'demos');
+  const manifestDemos = manifest.tables.find((item) => item.name === 'demos');
+  for (const field of ['video_url', 'model_hint', 'gen_rounds', 'gen_minutes']) {
+    assert.ok(allowlistDemos.columns.includes(field), `allowlist 缺 ${field}`);
+    assert.ok(manifestDemos.columns.includes(field), `manifest 表结构缺 ${field}`);
+  }
   assert.equal(demos[2].demo_type, 'link');
   assert.equal(demos[2].external_url, 'https://example.com/demo-link');
   assert.equal(demos[2].cover_url, '/media/covers/public-link.webp');

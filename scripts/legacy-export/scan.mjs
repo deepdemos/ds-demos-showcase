@@ -5,6 +5,7 @@ import {
   classifyTopLevelEntry,
   excludedDirReason,
   excludedFileReason,
+  normalizeRelativePath,
 } from './file-rules.mjs';
 
 /**
@@ -22,12 +23,43 @@ export function entryRequirement(demo) {
   };
 }
 
+/**
+ * 从可信存储根开始逐层 lstat 路径组件：任何一层（作品目录、files/、media/ 等）
+ * 是符号链接/junction 都立即返回 link，绝不跟随目标；不存在/非目录也显式返回。
+ */
+export async function inspectPathComponents(worksRoot, relPath) {
+  const normalized = normalizeRelativePath(relPath);
+  if (!normalized) return { invalid: true, rel: String(relPath ?? '') };
+  const segments = normalized.split('/');
+  let current = path.resolve(worksRoot);
+  for (let index = 0; index < segments.length; index += 1) {
+    current = path.join(current, segments[index]);
+    const rel = segments.slice(0, index + 1).join('/');
+    let stat;
+    try {
+      stat = await fs.lstat(current);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return { missing: true, rel, abs: current };
+      throw err;
+    }
+    if (stat.isSymbolicLink()) return { link: true, rel, abs: current };
+    if (index < segments.length - 1 && !stat.isDirectory()) {
+      return { notDirectory: true, rel, abs: current };
+    }
+    if (index === segments.length - 1) {
+      return { ok: true, rel, abs: current, stat };
+    }
+  }
+  return { invalid: true, rel: String(relPath ?? '') };
+}
+
 export async function listSiblingSkipped(worksRoot, slug) {
-  const workDir = path.join(worksRoot, 'demos', slug);
+  const workPath = await inspectPathComponents(worksRoot, `demos/${slug}`);
+  if (!workPath.ok || !workPath.stat.isDirectory()) return [];
   const skipped = [];
   let entries;
   try {
-    entries = await fs.readdir(workDir, { withFileTypes: true });
+    entries = await fs.readdir(workPath.abs, { withFileTypes: true });
   } catch (err) {
     if (err && err.code === 'ENOENT') return skipped;
     throw err;
@@ -53,28 +85,29 @@ export async function walkWorkTree({ filesDir, slug }) {
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
       const abs = path.join(absDir, entry.name);
       const storageRel = `demos/${slug}/files/${rel}`;
-      if (entry.isSymbolicLink()) {
+      // 每一个条目都重新 lstat：Windows junction 在 dirent 上未必可靠标记为 symlink。
+      const stat = await fs.lstat(abs);
+      if (stat.isSymbolicLink()) {
         symlinks.push({ rel, abs, storageRel });
         continue;
       }
-      if (entry.isDirectory()) {
+      if (stat.isDirectory()) {
         const reason = excludedDirReason(entry.name);
         if (reason) skipped.push({ path: storageRel, reason, kind: 'dir' });
         else await walk(abs, rel);
         continue;
       }
-      if (entry.isFile()) {
+      if (stat.isFile()) {
         const reason = excludedFileReason(rel);
         if (reason) {
           skipped.push({ path: storageRel, reason, kind: 'file' });
           continue;
         }
-        const st = await fs.lstat(abs);
         regular.push({
           rel,
           abs,
           storageRel,
-          stat: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino },
+          stat: { size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino },
         });
         continue;
       }

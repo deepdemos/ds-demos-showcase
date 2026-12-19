@@ -42,6 +42,10 @@ export const SENTINELS = Object.freeze({
   publicPrompt: 'PUBLIC_PROMPT_ALLOWED',
   publicPromptZip: 'PUBLIC_PROMPT_ZIP_ALLOWED',
   publicLinkPrompt: 'PUBLIC_LINK_PROMPT_ALLOWED',
+  videoUrlWeb: 'https://video.example/public-web',
+  videoUrlZip: 'https://video.example/public-zip',
+  modelHintWeb: 'deepseek-v4-hint',
+  modelHintZip: 'other-model-hint',
   tagKeyDescription: 'TAG_KEY_DESC_SHOULD_NOT_LEAK',
 });
 
@@ -175,8 +179,8 @@ export function createSyntheticLegacySite(rootDir) {
       (3,'hash-prompt-3','${SENTINELS.privatePrompt}','2026-03-01T00:00:00Z'),
       (4,'hash-prompt-4','${SENTINELS.orphanPrompt}','2026-03-02T00:00:00Z');
     INSERT INTO demos VALUES
-      (1,'public-web','公开网页作品','可公开的网页作品','/media/covers/public-web.webp','/media/covers/public-web-thumb.webp','web',NULL,'${SENTINELS.publicPrompt}',NULL,'approved',120,8,1,NULL,'${SENTINELS.idempotencyKey}','${SENTINELS.internalContentHash}',NULL,1,NULL,3,12,'web','deep','zh',0,0,10,2,5.0,1,0,'2026-01-01T00:00:00Z','2026-01-02T03:04:05Z'),
-      (2,'public-zip','公开压缩包作品','可公开的压缩包作品','/media/covers/public-zip.png',NULL,'zip',NULL,'${SENTINELS.publicPromptZip}',NULL,'approved',50,3,2,NULL,'idem-public-zip','content-hash-public-zip',NULL,1,NULL,2,6,'web','deep,astra','zh',0,0,8,2,4.0,0,0,'2026-02-01T00:00:00Z','2026-02-03T04:05:06Z'),
+      (1,'public-web','公开网页作品','可公开的网页作品','/media/covers/public-web.webp','/media/covers/public-web-thumb.webp','web',NULL,'${SENTINELS.publicPrompt}','${SENTINELS.videoUrlWeb}','approved',120,8,1,NULL,'${SENTINELS.idempotencyKey}','${SENTINELS.internalContentHash}',NULL,1,'${SENTINELS.modelHintWeb}',3,12,'web','deep','zh',0,0,10,2,5.0,1,0,'2026-01-01T00:00:00Z','2026-01-02T03:04:05Z'),
+      (2,'public-zip','公开压缩包作品','可公开的压缩包作品','/media/covers/public-zip.png',NULL,'zip',NULL,'${SENTINELS.publicPromptZip}','${SENTINELS.videoUrlZip}','approved',50,3,2,NULL,'idem-public-zip','content-hash-public-zip',NULL,1,'${SENTINELS.modelHintZip}',2,6,'web','deep,astra','zh',0,0,8,2,4.0,0,0,'2026-02-01T00:00:00Z','2026-02-03T04:05:06Z'),
       (3,'public-link','公开外链作品','可公开的外链作品','/media/covers/public-link.webp',NULL,'link','https://example.com/demo-link','${SENTINELS.publicLinkPrompt}',NULL,'approved',7,0,2,NULL,NULL,NULL,NULL,2,NULL,NULL,NULL,NULL,'deep','zh',0,0,0,0,0,0,0,'2026-02-10T00:00:00Z','2026-02-10T00:00:00Z'),
       (4,'pending-work','待审作品','',NULL,NULL,'web',NULL,'${SENTINELS.pendingPrompt}',NULL,'pending',999,99,1,NULL,NULL,NULL,NULL,3,NULL,NULL,NULL,NULL,'deep','zh',0,0,0,0,0,0,0,'2026-03-01T00:00:00Z','2026-03-01T00:00:00Z'),
       (5,'astra-work','Astra 独占作品','',NULL,NULL,'web',NULL,NULL,NULL,'approved',5,0,2,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'astra','en',0,0,0,0,0,0,0,'2026-03-02T00:00:00Z','2026-03-02T00:00:00Z'),

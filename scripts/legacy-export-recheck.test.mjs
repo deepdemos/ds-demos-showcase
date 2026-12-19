@@ -270,6 +270,96 @@ test('符号链接不跟随，按越界隔离且不复制链接目标', async (t
   assert.ok(!allText.includes(SENTINELS.outside));
 });
 
+test('目录级符号链接/junction（作品目录与媒体目录本身）不被跟随，目标内容不复制也不进允许清单', async (t) => {
+  // A) 初次收集：作品目录本身为 junction、media 目录本身为 junction。
+  const env = await setupSite(t);
+  const { site } = env;
+  const workTarget = path.join(env.base, 'linked-work-target');
+  await fs.mkdir(path.join(workTarget, 'files'), { recursive: true });
+  await fs.writeFile(path.join(workTarget, 'files', 'index.html'), 'LINKED_WORK_TARGET_SHOULD_NOT_COPY');
+  await fs.writeFile(path.join(workTarget, 'files', 'secret.txt'), 'LINKED_WORK_SECRET_SHOULD_NOT_COPY');
+  const mediaTarget = path.join(env.base, 'linked-media-target');
+  await fs.rename(path.join(site.worksRoot, 'media'), mediaTarget);
+  await fs.writeFile(
+    path.join(mediaTarget, 'covers', 'public-web.webp'),
+    'LINKED_MEDIA_TARGET_SHOULD_NOT_COPY',
+  );
+  const mediaLinked = await makeDirLink(mediaTarget, path.join(site.worksRoot, 'media'));
+  const workLinked = await makeDirLink(workTarget, path.join(site.worksRoot, 'demos', 'linked-work'));
+  if (!mediaLinked || !workLinked) {
+    t.skip('当前环境不允许创建目录链接，跳过目录级链接隔离用例');
+    return;
+  }
+  site.exec(`
+    INSERT INTO demos (id,slug,title,description,demo_type,status,sites,view_count,download_count,author_id,created_at,updated_at)
+      VALUES (12,'linked-work','链接目录作品','','web','approved','deep',1,0,1,'2026-03-07T00:00:00Z','2026-03-07T00:00:00Z');
+  `);
+  const first = await exportAndExtract(env);
+  const workQuarantine = first.manifest.quarantine.entries.find(
+    (item) => item.path === 'demos/linked-work' && item.kind === 'work',
+  );
+  assert.ok(workQuarantine);
+  assert.equal(workQuarantine.reason, 'symlink');
+  assert.match(workQuarantine.detail, /^demos\/linked-work$/);
+  assert.ok(!first.manifest.files.entries.some((item) => item.path.startsWith('demos/linked-work/')));
+  assert.ok(!first.manifest.files.entries.some((item) => item.path.startsWith('media/')));
+  assert.deepEqual(jsonl(path.join(env.extractedDir, 'data', 'demos.jsonl')).map((r) => r.id), [1, 2, 3, 7, 8]);
+  const mediaLinks = first.manifest.quarantine.entries.filter(
+    (item) => item.role === 'cover' || item.role === 'thumbnail',
+  );
+  assert.ok(mediaLinks.length >= 4);
+  assert.ok(mediaLinks.every((item) => item.reason === 'symlink' && item.blob === null));
+  assert.ok(mediaLinks.every((item) => String(item.detail).startsWith('media')));
+  const firstText = listFilesRecursive(env.extractedDir)
+    .map((rel) => fsSync.readFileSync(path.join(env.extractedDir, ...rel.split('/')), 'utf8'))
+    .join('\n');
+  assert.ok(!firstText.includes('LINKED_WORK_TARGET_SHOULD_NOT_COPY'));
+  assert.ok(!firstText.includes('LINKED_WORK_SECRET_SHOULD_NOT_COPY'));
+  assert.ok(!firstText.includes('LINKED_MEDIA_TARGET_SHOULD_NOT_COPY'));
+
+  // B) 第二轮重核：导出窗口内作品目录与媒体目录被替换为 junction。
+  const env2 = await setupSite(t);
+  const site2 = env2.site;
+  const refreshWorkTarget = path.join(env2.base, 'refresh-work-target');
+  await fs.mkdir(path.join(refreshWorkTarget, 'files'), { recursive: true });
+  await fs.writeFile(path.join(refreshWorkTarget, 'files', 'index.html'), 'REFRESH_WORK_TARGET_SHOULD_NOT_COPY');
+  const refreshMediaTarget = path.join(env2.base, 'refresh-media-target');
+  const second = await exportAndExtract(env2, {
+    hooks: {
+      async afterFirstPass() {
+        await fs.rename(path.join(site2.worksRoot, 'demos', 'public-zip'), path.join(env2.base, 'public-zip-origin'));
+        if (!(await makeDirLink(refreshWorkTarget, path.join(site2.worksRoot, 'demos', 'public-zip')))) {
+          throw new Error('无法创建目录链接');
+        }
+        await fs.rename(path.join(site2.worksRoot, 'media'), refreshMediaTarget);
+        await fs.writeFile(
+          path.join(refreshMediaTarget, 'covers', 'public-web.webp'),
+          'REFRESH_MEDIA_TARGET_SHOULD_NOT_COPY',
+        );
+        if (!(await makeDirLink(refreshMediaTarget, path.join(site2.worksRoot, 'media')))) {
+          throw new Error('无法创建目录链接');
+        }
+      },
+    },
+  });
+  const zipQuarantine = second.manifest.quarantine.entries.find(
+    (item) => item.path === 'demos/public-zip' && item.kind === 'work',
+  );
+  assert.ok(zipQuarantine);
+  assert.equal(zipQuarantine.reason, 'symlink');
+  const zipChange = second.manifest.recheck.changes.find((item) => item.workId === 2);
+  assert.equal(zipChange.action, 'excluded');
+  assert.equal(zipChange.reason, 'symlink');
+  assert.ok(!second.manifest.files.entries.some((item) => item.path.startsWith('demos/public-zip/')));
+  assert.ok(!second.manifest.files.entries.some((item) => item.path.startsWith('media/')));
+  assert.ok(!jsonl(path.join(env2.extractedDir, 'data', 'demos.jsonl')).some((row) => row.id === 2));
+  const secondText = listFilesRecursive(env2.extractedDir)
+    .map((rel) => fsSync.readFileSync(path.join(env2.extractedDir, ...rel.split('/')), 'utf8'))
+    .join('\n');
+  assert.ok(!secondText.includes('REFRESH_WORK_TARGET_SHOULD_NOT_COPY'));
+  assert.ok(!secondText.includes('REFRESH_MEDIA_TARGET_SHOULD_NOT_COPY'));
+});
+
 test('路径守卫：统一 realpath 拒绝 out/temp-dir 落入公开静态目录、仓库工作树、旧站目录', async (t) => {
   const env = await setupSite(t);
   const baseArgs = {

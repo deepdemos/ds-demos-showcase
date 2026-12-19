@@ -1,8 +1,11 @@
 // 只读收集要导出的文件：按规则排除/隔离，稳定复制进私有临时区并算摘要，第二轮按 stat 重核。
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { normalizeMediaReference } from './file-rules.mjs';
-import { entryRequirement, listSiblingSkipped, walkWorkTree } from './scan.mjs';
+import {
+  entryRequirement,
+  inspectPathComponents,
+  listSiblingSkipped,
+  walkWorkTree,
+} from './scan.mjs';
 import { DEFAULT_COPY_RETRIES, moveToBlob, processRegularFile } from './stage.mjs';
 
 export { DEFAULT_COPY_RETRIES };
@@ -43,7 +46,7 @@ function outOfBoundsEntry(role, raw, demo, reason = 'out-of-bounds-media') {
   };
 }
 
-function symlinkEntry(role, storageRel, demo, relWithinWork = undefined) {
+function symlinkEntry(role, storageRel, demo, relWithinWork = undefined, detail = undefined) {
   return {
     storageRel,
     path: storageRel,
@@ -53,6 +56,7 @@ function symlinkEntry(role, storageRel, demo, relWithinWork = undefined) {
     slug: demo.slug,
     kind: 'out-of-bounds',
     reason: 'symlink',
+    detail: detail ?? storageRel,
     size: null,
     sha256: null,
     stagedPath: null,
@@ -140,27 +144,25 @@ async function collectMedia(state, demo, { worksRoot, stageDir, hooks, maxRetrie
       state.quarantined.push(outOfBoundsEntry(role, raw, demo));
       continue;
     }
-    const abs = path.join(worksRoot, ...ref.storageRel.split('/'));
-    let st;
-    try {
-      st = await fs.lstat(abs);
-    } catch (err) {
-      if (err && err.code === 'ENOENT') {
-        state.missing.push({ path: ref.storageRel, role, reason: missingReason });
-        continue;
-      }
-      throw err;
-    }
-    if (st.isSymbolicLink()) {
-      state.quarantined.push(symlinkEntry(role, ref.storageRel, demo));
+    const check = await inspectPathComponents(worksRoot, ref.storageRel);
+    if (check.link) {
+      state.quarantined.push(symlinkEntry(role, ref.storageRel, demo, undefined, check.rel));
       continue;
     }
-    if (!st.isFile()) {
+    if (check.invalid || check.notDirectory) {
+      state.quarantined.push(outOfBoundsEntry(role, ref.storageRel, demo, 'invalid-media-file'));
+      continue;
+    }
+    if (check.missing) {
+      state.missing.push({ path: ref.storageRel, role, reason: missingReason });
+      continue;
+    }
+    if (!check.stat.isFile()) {
       state.quarantined.push(outOfBoundsEntry(role, ref.storageRel, demo, 'invalid-media-file'));
       continue;
     }
     const { record } = await processRegularFile({
-      absPath: abs,
+      absPath: check.abs,
       relWithinWork: ref.storageRel,
       storageRel: ref.storageRel,
       role,
@@ -190,6 +192,12 @@ export async function collectWorkState({
   maxRetries = DEFAULT_COPY_RETRIES,
 }) {
   const state = createEmptyState(demo);
+  // 从可信存储根开始逐层核验：作品目录本身（或其上层 demos）是符号链接/junction 时整件隔离。
+  const workPath = await inspectPathComponents(worksRoot, `demos/${demo.slug}`);
+  if (workPath.link) {
+    state.workQuarantine = { kind: 'out-of-bounds', reason: 'symlink', detail: workPath.rel };
+    return state;
+  }
   state.siblingSkipped = await listSiblingSkipped(worksRoot, demo.slug);
   state.skipped = [...state.siblingSkipped];
   if (demo.demo_type === 'link') {
@@ -211,23 +219,25 @@ export async function collectWorkState({
     return state;
   }
 
-  const filesDir = path.join(worksRoot, 'demos', demo.slug, 'files');
-  let dirStat;
-  try {
-    dirStat = await fs.lstat(filesDir);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') {
-      state.workQuarantine = { kind: 'missing', reason: 'missing-files-dir', detail: null };
-      return state;
-    }
-    throw err;
+  const filesPath = await inspectPathComponents(worksRoot, `demos/${demo.slug}/files`);
+  if (filesPath.link) {
+    state.workQuarantine = { kind: 'out-of-bounds', reason: 'symlink', detail: filesPath.rel };
+    return state;
   }
-  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+  if (filesPath.invalid || filesPath.notDirectory) {
+    state.workQuarantine = { kind: 'out-of-bounds', reason: 'invalid-files-dir', detail: null };
+    return state;
+  }
+  if (filesPath.missing) {
+    state.workQuarantine = { kind: 'missing', reason: 'missing-files-dir', detail: null };
+    return state;
+  }
+  if (!filesPath.stat.isDirectory()) {
     state.workQuarantine = { kind: 'out-of-bounds', reason: 'invalid-files-dir', detail: null };
     return state;
   }
 
-  const tree = await walkWorkTree({ filesDir, slug: demo.slug });
+  const tree = await walkWorkTree({ filesDir: filesPath.abs, slug: demo.slug });
   state.skipped.push(...tree.skipped);
   for (const file of tree.regular) {
     const { record } = await processRegularFile({
@@ -271,52 +281,45 @@ async function refreshMedia(state, demo, { worksRoot, stageDir, hooks, maxRetrie
     const prev = [...state.files, ...state.quarantined].find(
       (item) => item.role === role && item.storageRel === normalized,
     );
-    const abs = path.join(worksRoot, ...normalized.split('/'));
-    let st = null;
-    try {
-      st = await fs.lstat(abs);
-    } catch (err) {
-      if (!(err && err.code === 'ENOENT')) throw err;
-    }
-    if (!st) {
+    const check = await inspectPathComponents(worksRoot, normalized);
+    const removeExisting = () => {
       state.files = state.files.filter(
         (item) => !(item.role === role && item.storageRel === normalized),
       );
       state.quarantined = state.quarantined.filter(
         (item) => !(item.role === role && item.storageRel === normalized),
       );
+    };
+    if (check.link) {
+      removeExisting();
+      state.quarantined.push(symlinkEntry(role, normalized, demo, undefined, check.rel));
+      changes.push({ path: normalized, change: 'quarantined' });
+      continue;
+    }
+    if (check.missing || check.invalid || check.notDirectory) {
+      removeExisting();
       if (prev && !state.missing.some((item) => item.path === normalized && item.role === role)) {
         state.missing.push({ path: normalized, role, reason: missingReason });
         changes.push({ path: normalized, change: 'removed' });
       }
       continue;
     }
+    const st = check.stat;
     if (
       st.isFile() &&
-      !st.isSymbolicLink() &&
       prev &&
       !prev.kind &&
       statEquals(prev, { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino })
     ) {
       continue;
     }
-    state.files = state.files.filter(
-      (item) => !(item.role === role && item.storageRel === normalized),
-    );
-    state.quarantined = state.quarantined.filter(
-      (item) => !(item.role === role && item.storageRel === normalized),
-    );
+    removeExisting();
     state.missing = state.missing.filter(
       (item) => !(item.path === normalized && item.role === role),
     );
-    if (st.isSymbolicLink()) {
-      state.quarantined.push(symlinkEntry(role, normalized, demo));
-      changes.push({ path: normalized, change: 'modified' });
-      continue;
-    }
     if (!st.isFile()) continue;
     const { record } = await processRegularFile({
-      absPath: abs,
+      absPath: check.abs,
       relWithinWork: normalized,
       storageRel: normalized,
       role,
@@ -356,23 +359,26 @@ export async function refreshWorkState({
     return { state, changes };
   }
 
-  const filesDir = path.join(worksRoot, 'demos', demo.slug, 'files');
-  let dirStat;
-  try {
-    dirStat = await fs.lstat(filesDir);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') {
-      await demoteWorkToQuarantine(state, stageDir, {
-        kind: 'missing',
-        reason: 'missing-files-dir',
-        detail: null,
-      });
-      changes.push({ path: `demos/${demo.slug}/files`, change: 'removed' });
-      return { state, changes };
-    }
-    throw err;
+  const filesPath = await inspectPathComponents(worksRoot, `demos/${demo.slug}/files`);
+  if (filesPath.link) {
+    await demoteWorkToQuarantine(state, stageDir, {
+      kind: 'out-of-bounds',
+      reason: 'symlink',
+      detail: filesPath.rel,
+    });
+    changes.push({ path: filesPath.rel, change: 'quarantined' });
+    return { state, changes };
   }
-  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+  if (filesPath.invalid || filesPath.notDirectory || filesPath.missing) {
+    await demoteWorkToQuarantine(state, stageDir, {
+      kind: filesPath.missing ? 'missing' : 'out-of-bounds',
+      reason: filesPath.missing ? 'missing-files-dir' : 'invalid-files-dir',
+      detail: null,
+    });
+    changes.push({ path: `demos/${demo.slug}/files`, change: filesPath.missing ? 'removed' : 'quarantined' });
+    return { state, changes };
+  }
+  if (!filesPath.stat.isDirectory()) {
     await demoteWorkToQuarantine(state, stageDir, {
       kind: 'out-of-bounds',
       reason: 'invalid-files-dir',
@@ -382,7 +388,7 @@ export async function refreshWorkState({
     return { state, changes };
   }
 
-  const tree = await walkWorkTree({ filesDir, slug: demo.slug });
+  const tree = await walkWorkTree({ filesDir: filesPath.abs, slug: demo.slug });
   state.skipped = [...state.siblingSkipped, ...tree.skipped];
   const prevByRel = new Map();
   for (const record of [...state.files, ...state.quarantined]) {
