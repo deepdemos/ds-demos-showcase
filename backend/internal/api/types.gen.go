@@ -3152,8 +3152,15 @@ type UserPreferences map[string]interface{}
 
 // VerifyEmailRequest defines model for VerifyEmailRequest.
 type VerifyEmailRequest struct {
-	Code  string              `json:"code"`
-	Email openapi_types.Email `json:"email"`
+	// AutoLogin 是否在本次请求实际完成首次邮箱验证（`pending → active`）时创建登录会话。
+	// 缺省 `false` 保持旧的 `204` 行为，不创建会话；浏览器注册后的连续验证流程传
+	// `true` 以返回 `200 Me` 并 `Set-Cookie`。仅对本次真正完成激活的账号生效：
+	// 已验证账号、重复提交或验证码失败一律不创建会话。若首次激活成功但自动登录失败
+	// （建会话或回读失败），激活结果保留、本次新会话被清理，响应降级为 `204`
+	// （无 cookie）——客户端据此提示「邮箱已验证，请手动登录」，不要引导重复验证。
+	AutoLogin *bool               `json:"autoLogin,omitempty"`
+	Code      string              `json:"code"`
+	Email     openapi_types.Email `json:"email"`
 }
 
 // VerifyEmailResendRequest defines model for VerifyEmailResendRequest.

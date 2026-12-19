@@ -301,6 +301,34 @@
           "file": "backend/internal/domain/identity/integration_test.go",
           "name": "TestIntegrationVerifyEmailRejectsBadCode"
         }
+      },
+      {
+        "case": "已有其他账号有效会话时不论目标邮箱状态统一 409，不消费验证码、不激活账号",
+        "test": {
+          "file": "backend/internal/httpapi/verifyemail_autologin_integration_test.go",
+          "name": "TestIntegrationVerifyEmailAutoLoginConflictWithExistingSession"
+        }
+      },
+      {
+        "case": "已验证账号重放或拿错误验证码不能换取会话",
+        "test": {
+          "file": "backend/internal/httpapi/verifyemail_autologin_integration_test.go",
+          "name": "TestIntegrationVerifyEmailAutoLoginRejectsReplayAndVerifiedAccount"
+        }
+      },
+      {
+        "case": "自动登录建会话后回读失败：保留激活、清理本次新会话、返回 204 需手动登录",
+        "test": {
+          "file": "backend/internal/httpapi/verifyemail_autologin_degrade_integration_test.go",
+          "name": "TestIntegrationVerifyEmailAutoLoginReadbackFailureDegradesToManualLogin"
+        }
+      },
+      {
+        "case": "自动登录建会话返回错误（写入可能已提交）：保留激活、按新会话 ID 幂等清理、返回 204 需手动登录",
+        "test": {
+          "file": "backend/internal/httpapi/verifyemail_autologin_degrade_integration_test.go",
+          "name": "TestIntegrationVerifyEmailAutoLoginCreateSessionErrorDegradesToManualLogin"
+        }
       }
     ],
     "POST /api/v1/auth/verify-email/resend": [
