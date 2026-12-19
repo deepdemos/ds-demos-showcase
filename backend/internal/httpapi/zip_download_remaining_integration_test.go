@@ -6,12 +6,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
 )
@@ -154,18 +159,27 @@ func sumFileBytes(entries []zipEntry835) int64 {
 func TestIntegrationZipPackageInspection(t *testing.T) {
 	h, p, id, pool := newShapeHandler(t)
 	router := NewRouter(h, p, NewDownload(h.queries, p.files))
-	acc, sid := registerVerified(t, pool, id, registerInputFor(t, "ZIP 检查作者"))
-	t.Cleanup(func() { cleanupAuthor(t, pool, acc.Sub) })
-
-	demoCount := func() int {
+	var createdSubs []string
+	newAuthor := func(t *testing.T) string {
+		t.Helper()
+		acc, sid := registerVerified(t, pool, id, registerInputFor(t, "ZIP 检查作者"))
+		createdSubs = append(createdSubs, acc.Sub)
+		return sid
+	}
+	t.Cleanup(func() {
+		for _, sub := range createdSubs {
+			cleanupAuthor(t, pool, sub)
+		}
+	})
+	countRows := func(table string) int {
+		t.Helper()
 		var n int
-		if err := pool.QueryRow(context.Background(),
-			`SELECT count(*) FROM demos WHERE author_id = (SELECT id FROM users WHERE sub=$1)`, acc.Sub).Scan(&n); err != nil {
-			t.Fatalf("数作品行失败: %v", err)
+		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM `+table).Scan(&n); err != nil {
+			t.Fatalf("数 %s 行失败: %v", table, err)
 		}
 		return n
 	}
-	before := demoCount()
+	beforeDemos, beforeBlobs := countRows("demos"), countRows("blobs")
 
 	readme := zipEntry835{"readme.txt", "hello"}
 	config := zipEntry835{"data/config.json", `{"a":1}`}
@@ -199,6 +213,7 @@ func TestIntegrationZipPackageInspection(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			sid := newAuthor(t)
 			rec := inspect835(t, router, sid, "bundle.zip", zip835(t, tc.entries...))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("检查 = %d，想要 200：%s", rec.Code, rec.Body.String())
@@ -228,6 +243,7 @@ func TestIntegrationZipPackageInspection(t *testing.T) {
 	}
 
 	t.Run("超过 500 条只返回前 500 但计数完整", func(t *testing.T) {
+		sid := newAuthor(t)
 		entries := make([]zipEntry835, 0, 505)
 		for i := 0; i < 505; i++ {
 			entries = append(entries, zipEntry835{fmt.Sprintf("bulk/f-%04d.txt", i), "x"})
@@ -249,6 +265,7 @@ func TestIntegrationZipPackageInspection(t *testing.T) {
 	})
 
 	t.Run("拒绝分支", func(t *testing.T) {
+		sid := newAuthor(t)
 		one := zip835(t, readme)
 		if rec := inspect835(t, router, "", "bundle.zip", one); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("未登录 = %d，想要 401", rec.Code)
@@ -270,8 +287,11 @@ func TestIntegrationZipPackageInspection(t *testing.T) {
 		}
 	})
 
-	if after := demoCount(); after != before {
-		t.Fatalf("检查端点创建了草稿：作品数从 %d 变成 %d", before, after)
+	if after := countRows("demos"); after != beforeDemos {
+		t.Fatalf("检查端点创建了草稿：作品数从 %d 变成 %d", beforeDemos, after)
+	}
+	if after := countRows("blobs"); after != beforeBlobs {
+		t.Fatalf("检查端点写入了存储登记：blobs 从 %d 变成 %d", beforeBlobs, after)
 	}
 }
 
@@ -541,4 +561,208 @@ func ptrOrNil[T any](p *T) any {
 		return nil
 	}
 	return *p
+}
+
+func multipart835(t *testing.T, fileName string, data []byte) ([]byte, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreateFormFile("package", fileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes(), mw.FormDataContentType()
+}
+
+func inspectReq835(body io.Reader, contentType, sid string) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/demos/package-inspection", body)
+	req.Header.Set("Content-Type", contentType)
+	if sid != "" {
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: sid})
+	}
+	return req
+}
+
+type countingReader835 struct {
+	r io.Reader
+	n atomic.Int64
+}
+
+func (c *countingReader835) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n.Add(int64(n))
+	return n, err
+}
+
+type blockingReader835 struct {
+	data    []byte
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	pos     int
+}
+
+func (b *blockingReader835) Read(p []byte) (int, error) {
+	b.once.Do(func() { close(b.started) })
+	<-b.release
+	if b.pos >= len(b.data) {
+		return 0, io.EOF
+	}
+	n := copy(p, b.data[b.pos:])
+	b.pos += n
+	return n, nil
+}
+
+func wait835(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("等待%s超时", what)
+	}
+}
+
+// TestIntegrationZipPackageInspectionRateLimit 覆盖 #872 的频率/并发限额：超限不读请求体
+// 不解压、账号隔离、占满并发与失败/取消释放名额，且限额不创建草稿。
+func TestIntegrationZipPackageInspectionRateLimit(t *testing.T) {
+	h, p, _, pool := newShapeHandler(t)
+	router := NewRouter(h, p, NewDownload(h.queries, p.files))
+	newAccount := func(t *testing.T, tag string) string {
+		t.Helper()
+		sub := "it835-" + tag + "-" + uniq()
+		mkAccount(t, pool, sub, sub, "835"+tag+uniq(), "user")
+		t.Cleanup(func() {
+			_, _ = pool.Exec(context.Background(), `DELETE FROM web_sessions WHERE account_sub = $1`, sub)
+			cleanupAuthor(t, pool, sub)
+		})
+		return sub
+	}
+	valid := zip835(t, zipEntry835{"readme.txt", "hello"})
+	validBody, validType := multipart835(t, "bundle.zip", valid)
+	corruptBody, corruptType := multipart835(t, "broken.zip", []byte("not a zip"))
+	assert429 := func(t *testing.T, rec *httptest.ResponseRecorder) int {
+		t.Helper()
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("检查 = %d，想要 429：%s", rec.Code, rec.Body.String())
+		}
+		var e api.Error
+		if err := json.Unmarshal(rec.Body.Bytes(), &e); err != nil || e.Code != api.RateLimited {
+			t.Fatalf("429 响应体 = %s，想要 code=rate_limited", rec.Body.String())
+		}
+		n, err := strconv.Atoi(rec.Header().Get("Retry-After"))
+		if err != nil || n < 1 {
+			t.Fatalf("Retry-After = %q，想要正整数", rec.Header().Get("Retry-After"))
+		}
+		return n
+	}
+
+	// 频率：同一账号 5 次/分钟；第 6 次即使带坏 ZIP 也 429 且读取 0 字节（未解压）。
+	sidA := newAccount(t, "a")
+	for i := 0; i < 5; i++ {
+		if rec := inspect835(t, router, sidA, "bundle.zip", valid); rec.Code != http.StatusOK {
+			t.Fatalf("第 %d 次检查 = %d：%s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+	cr := &countingReader835{r: bytes.NewReader(corruptBody)}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, inspectReq835(cr, corruptType, sidA))
+	if sec := assert429(t, rec); sec > 60 {
+		t.Fatalf("分钟限流 Retry-After = %d，想要 1..60", sec)
+	}
+	if n := cr.n.Load(); n != 0 {
+		t.Fatalf("超限请求读取了 %d 字节请求体，想要 0", n)
+	}
+	sidB := newAccount(t, "b")
+	if rec := inspect835(t, router, sidB, "bundle.zip", valid); rec.Code != http.StatusOK {
+		t.Fatalf("账号 A 限流后账号 B = %d：%s", rec.Code, rec.Body.String())
+	}
+
+	// 并发：账号 C 占住名额后同账号第二个请求 429（不读请求体），账号 D 仍可检查；
+	// 取消第一个请求后名额释放，后续同账号成功；坏包 422 失败同样释放名额。
+	sidC, sidD := newAccount(t, "c"), newAccount(t, "d")
+	block := &blockingReader835{data: validBody, started: make(chan struct{}), release: make(chan struct{})}
+	ctxC, cancelC := context.WithCancel(context.Background())
+	doneC := make(chan struct{})
+	recC := httptest.NewRecorder()
+	go func() {
+		defer close(doneC)
+		router.ServeHTTP(recC, inspectReq835(block, validType, sidC).WithContext(ctxC))
+	}()
+	wait835(t, block.started, "C 请求进入读取上传体")
+	crBusy := &countingReader835{r: bytes.NewReader(corruptBody)}
+	recBusy := httptest.NewRecorder()
+	router.ServeHTTP(recBusy, inspectReq835(crBusy, corruptType, sidC))
+	if sec := assert429(t, recBusy); sec != 1 {
+		t.Fatalf("并发忙 Retry-After = %d，想要 1", sec)
+	}
+	if n := crBusy.n.Load(); n != 0 {
+		t.Fatalf("并发拒绝读取了 %d 字节请求体，想要 0", n)
+	}
+	if rec := inspect835(t, router, sidD, "bundle.zip", valid); rec.Code != http.StatusOK {
+		t.Fatalf("账号 C 占用并发时账号 D = %d：%s", rec.Code, rec.Body.String())
+	}
+	cancelC()
+	close(block.release)
+	wait835(t, doneC, "C 被取消的请求返回")
+	if recC.Code == http.StatusOK {
+		t.Fatalf("被取消的检查不应成功：%d", recC.Code)
+	}
+	if rec := inspect835(t, router, sidC, "bundle.zip", valid); rec.Code != http.StatusOK {
+		t.Fatalf("取消释放名额后账号 C 检查 = %d：%s", rec.Code, rec.Body.String())
+	}
+	if rec := inspect835(t, router, sidC, "broken.zip", []byte("not a zip")); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("坏包失败 = %d，想要 422", rec.Code)
+	}
+	if rec := inspect835(t, router, sidC, "bundle.zip", valid); rec.Code != http.StatusOK {
+		t.Fatalf("失败释放名额后账号 C 检查 = %d：%s", rec.Code, rec.Body.String())
+	}
+
+	// 全进程并发 4：4 个账号占满后第 5 个账号 429（不读请求体），释放一路后可继续。
+	blocks := make([]*blockingReader835, 4)
+	cancels := make([]context.CancelFunc, 4)
+	dones := make([]chan struct{}, 4)
+	for i := 0; i < 4; i++ {
+		sid := newAccount(t, fmt.Sprintf("g%d", i+1))
+		b := &blockingReader835{data: validBody, started: make(chan struct{}), release: make(chan struct{})}
+		blocks[i] = b
+		ctx, cancel := context.WithCancel(context.Background())
+		cancels[i] = cancel
+		done := make(chan struct{})
+		dones[i] = done
+		req := inspectReq835(b, validType, sid).WithContext(ctx)
+		go func() {
+			defer close(done)
+			router.ServeHTTP(httptest.NewRecorder(), req)
+		}()
+	}
+	for i := range blocks {
+		wait835(t, blocks[i].started, fmt.Sprintf("全局并发请求 %d 进入读取", i+1))
+	}
+	sid5 := newAccount(t, "g5")
+	crGlobal := &countingReader835{r: bytes.NewReader(corruptBody)}
+	recGlobal := httptest.NewRecorder()
+	router.ServeHTTP(recGlobal, inspectReq835(crGlobal, corruptType, sid5))
+	if sec := assert429(t, recGlobal); sec != 1 {
+		t.Fatalf("全局并发满 Retry-After = %d，想要 1", sec)
+	}
+	if n := crGlobal.n.Load(); n != 0 {
+		t.Fatalf("全局并发拒绝读取了 %d 字节请求体，想要 0", n)
+	}
+	cancels[0]()
+	close(blocks[0].release)
+	wait835(t, dones[0], "全局并发释放")
+	if rec := inspect835(t, router, sid5, "bundle.zip", valid); rec.Code != http.StatusOK {
+		t.Fatalf("释放全局并发后账号 5 检查 = %d：%s", rec.Code, rec.Body.String())
+	}
+	for i := 1; i < 4; i++ {
+		cancels[i]()
+		close(blocks[i].release)
+		wait835(t, dones[i], fmt.Sprintf("全局并发收尾 %d", i+1))
+	}
 }

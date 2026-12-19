@@ -1263,6 +1263,14 @@ removed）只有**作者本人**或持有 `demo.review` 权限的角色能看。
 - 作者草稿列表 `MyDemoSummary` 与审核队列 / 收件箱 `ReviewQueueItem` 带可选 `downloadOnly`
   （按当前版本 `demo_type` + `entry_path` 判定）。仅下载版本在审核队列里的 `previewPath`
   是空串而不是虚假的 `/preview/...` 地址；页面隐藏预览入口与展示文件清单由 #836 跟进。
+- 包检查限流（#872）：`POST /api/v1/demos/package-inspection` 在 `identity.Me` 鉴权后、
+  `uploadLimitsFor` / 读取请求体 / 落临时文件 / 解压之前，经 `demo.Service` 的进程内限额器
+  按 `account.UserID` 申请名额与频率：同一账号 5 次/分钟且 20 次/小时（滑动窗口；429 与并发
+  拒绝不计数，准入后解析/解压失败也计一次）；在途并发每账号 1、全进程 4。超额不排队立即
+  429 `rate_limited` + `Retry-After`（频率给窗口剩余秒数、忙给 1 秒），请求结束/失败/取消
+  通过 `defer release` 释放名额，账号 A 不阻塞账号 B。限额器只在当前 API 进程内存中
+  （无迁移/无依赖），重启清空且不跨实例共享；当前单 API 部署下的边界与常量登记在
+  `docs/运行手册-可变常量.md` §7.12。既有投稿/换包路径不受此限流影响（已知松点第 65 条不变）。
 
 形态由 `backend/internal/domain/demo/shapes.go` 一处决定（`singleFileKinds` /
 `stagedName` / `isRootIndex` / `analyzeZip` / `classifyZip`），投稿、提交前检查与预览都从它取值，读侧**不再自己推导**。
