@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
@@ -214,6 +215,111 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		ModerationState:  api.SubmissionResultModerationState(res.ModerationState),
 		LifecycleState:   api.LifecycleState(res.LifecycleState),
 		ModelProposalIds: proposalIDsPtr(res.ModelProposalIDs),
+	})
+}
+
+// InspectDemoPackage 检查 ZIP 包并返回候选入口与安全文件清单，不创建草稿。
+//
+// 与投稿共用登录门、冻结上传上限、multipart 解析、临时文件落盘与解压安全校验；
+// 唯一区别是它只暂存检查，不落库也不写存储。
+func (h *Handler) InspectDemoPackage(w http.ResponseWriter, r *http.Request) {
+	if h.demos == nil {
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return
+	}
+	if h.identity == nil {
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return
+	}
+	// 先认人再读请求体：未登录的请求不该先吃掉 200 MiB 带宽。
+	account, err := h.identity.Me(r.Context(), readSessionCookie(r))
+	if err != nil {
+		h.writeIdentityError(w, err)
+		return
+	}
+
+	// 频率/并发闸在 uploadLimitsFor、读取请求体、落盘与解压之前（#872）：
+	// 超限请求不碰请求体与临时目录；release 覆盖成功、4xx/5xx、解析/解压失败、取消与 panic。
+	release, retryAfter, admitted := h.demos.AcquireInspection(account.UserID)
+	if !admitted {
+		seconds := int(math.Ceil(retryAfter.Seconds()))
+		if seconds < 1 {
+			seconds = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeError(w, http.StatusTooManyRequests, api.RateLimited, "检查请求太频繁或已有检查在进行，请稍后再试")
+		return
+	}
+	defer release()
+
+	uploadLimits := h.uploadLimitsFor(r.Context())
+	maxBytes := uploadLimits.MaxPackageBytes
+	r.Body = http.MaxBytesReader(w, r.Body, multipartBodyLimit(maxBytes))
+	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, api.PayloadTooLarge, "作品包超过体积上限")
+			return
+		}
+		writeError(w, http.StatusBadRequest, api.InvalidParam, "请求格式不对（需要 multipart/form-data）")
+		return
+	}
+	defer func() {
+		//nolint:errcheck // 清理临时文件失败不该影响响应
+		_ = r.MultipartForm.RemoveAll()
+	}()
+
+	file, header, err := r.FormFile("package")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, api.InvalidParam, "缺少作品文件 package")
+		return
+	}
+	defer func() { _ = file.Close() }()
+
+	pkgPath, pkgSize, err := spillToTemp(file, maxBytes)
+	if err != nil {
+		var tooLarge *spillTooLarge
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, api.PayloadTooLarge, "作品包超过体积上限")
+			return
+		}
+		slog.Error("save upload failed", "err", err)
+		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
+		return
+	}
+	defer func() { _ = os.Remove(pkgPath) }()
+
+	ctx, cancel := context.WithTimeout(r.Context(), demo.SubmitTimeout)
+	defer cancel()
+	res, err := h.demos.InspectPackage(ctx, demo.InspectInput{
+		PackagePath: pkgPath,
+		PackageName: header.Filename,
+		PackageSize: pkgSize,
+	}, uploadLimits)
+	if err != nil {
+		h.writeDemoError(w, err)
+		return
+	}
+
+	var entry *string
+	if res.EntryPath != "" {
+		entry = &res.EntryPath
+	}
+	files := make([]api.DemoFile, 0, len(res.Files))
+	for _, f := range res.Files {
+		files = append(files, api.DemoFile{Path: f.Path, Size: f.Size, Mime: f.Mime})
+	}
+	candidates := res.Candidates
+	if candidates == nil {
+		candidates = []string{}
+	}
+	writeJSON(w, http.StatusOK, api.PackageInspection{
+		Format:     api.PackageInspectionFormat(res.Format),
+		EntryPath:  entry,
+		Candidates: candidates,
+		FileCount:  res.FileCount,
+		TotalBytes: res.TotalBytes,
+		Files:      files,
 	})
 }
 

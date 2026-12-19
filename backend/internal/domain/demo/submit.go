@@ -52,6 +52,8 @@ type Service struct {
 	// 只能在其内收紧。
 	maxPackageBytes int64
 	log             *slog.Logger
+	// inspectGate 是 package-inspection 的进程内频率/并发闸（#872）。
+	inspectGate *inspectGate
 }
 
 // New 组装服务。files 与 q 都必须非 nil——投稿没有「降级运行」这一说。
@@ -59,7 +61,7 @@ func New(pool *pgxpool.Pool, q *store.Queries, files storage.Store, limits stora
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{pool: pool, q: q, files: files, limits: limits, maxPackageBytes: maxPackageBytes, log: log}
+	return &Service{pool: pool, q: q, files: files, limits: limits, maxPackageBytes: maxPackageBytes, log: log, inspectGate: newInspectGate()}
 }
 
 // staged 是一次投稿在本地暂存出来的东西。
@@ -250,14 +252,8 @@ func (s *Service) stageWithLimits(ctx context.Context, in SubmitInput, limits st
 	zr, zipErr := zip.OpenReader(in.PackagePath)
 	if zipErr == nil {
 		defer func() { _ = zr.Close() }()
-		contentDir := filepath.Join(dir, "content")
-		st.contentDir = contentDir
-		stats, exErr := storage.ExtractZip(ctx, &zr.Reader, contentDir, limits)
-		if exErr != nil {
-			return st, cleanup, mapExtractError(exErr, limits)
-		}
-		st.totalBytes = stats.Uncompressed
-		if err := s.collect(contentDir, &st); err != nil {
+		st, err = s.extractZipInto(ctx, limits, dir, &zr.Reader)
+		if err != nil {
 			return st, cleanup, err
 		}
 		st.format, st.entryPath, err = classifyZip(st.files, in.EntryPath)
@@ -269,7 +265,7 @@ func (s *Service) stageWithLimits(ctx context.Context, in SubmitInput, limits st
 		}
 		// manifest 按「内容清单」算，不按 zip 字节算：同样的内容换个打包工具
 		// 或换台机器的 mtime，zip 哈希就变了，而设计要求它与打包方式无关。
-		st.manifest, err = canonicalManifest(contentDir, st.files)
+		st.manifest, err = canonicalManifest(st.contentDir, st.files)
 		if err != nil {
 			return st, cleanup, fmt.Errorf("demo: 计算清单哈希失败: %w", err)
 		}
@@ -320,6 +316,21 @@ func (s *Service) stageWithLimits(ctx context.Context, in SubmitInput, limits st
 		return st, cleanup, fmt.Errorf("demo: 计算清单哈希失败: %w", err)
 	}
 	return st, cleanup, nil
+}
+
+// extractZipInto 把已打开的 ZIP 安全解压到暂存目录并列出成员，供投稿/换包与
+// 提交前检查共用：两处必须走同一套安全闸，否则检查通过的包提交时却可能被拒。
+func (s *Service) extractZipInto(ctx context.Context, limits storage.Limits, dir string, zr *zip.Reader) (staged, error) {
+	st := staged{dir: dir, contentDir: filepath.Join(dir, "content")}
+	stats, err := storage.ExtractZip(ctx, zr, st.contentDir, limits)
+	if err != nil {
+		return staged{}, mapExtractError(err, limits)
+	}
+	st.totalBytes = stats.Uncompressed
+	if err := s.collect(st.contentDir, &st); err != nil {
+		return staged{}, err
+	}
+	return st, nil
 }
 
 // collect 列出解压目录下的全部普通文件（相对路径，`/` 分隔）。

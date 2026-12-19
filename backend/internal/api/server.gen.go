@@ -218,6 +218,9 @@ type ServerInterface interface {
 	// 投稿（multipart，连文件一起上传）
 	// (POST /api/v1/demos)
 	SubmitDemo(w http.ResponseWriter, r *http.Request, params SubmitDemoParams)
+	// 检查 ZIP 包（候选入口与安全文件清单，不创建草稿）
+	// (POST /api/v1/demos/package-inspection)
+	InspectDemoPackage(w http.ResponseWriter, r *http.Request)
 	// 删除作品（软删，可恢复）
 	// (DELETE /api/v1/demos/{slug})
 	DeleteDemo(w http.ResponseWriter, r *http.Request, slug string)
@@ -755,6 +758,12 @@ func (_ Unimplemented) ListDemos(w http.ResponseWriter, r *http.Request, params 
 // 投稿（multipart，连文件一起上传）
 // (POST /api/v1/demos)
 func (_ Unimplemented) SubmitDemo(w http.ResponseWriter, r *http.Request, params SubmitDemoParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 检查 ZIP 包（候选入口与安全文件清单，不创建草稿）
+// (POST /api/v1/demos/package-inspection)
+func (_ Unimplemented) InspectDemoPackage(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3035,6 +3044,26 @@ func (siw *ServerInterfaceWrapper) SubmitDemo(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// InspectDemoPackage operation middleware
+func (siw *ServerInterfaceWrapper) InspectDemoPackage(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InspectDemoPackage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteDemo operation middleware
 func (siw *ServerInterfaceWrapper) DeleteDemo(w http.ResponseWriter, r *http.Request) {
 
@@ -4570,6 +4599,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/demos", wrapper.SubmitDemo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/demos/package-inspection", wrapper.InspectDemoPackage)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/demos/{slug}", wrapper.DeleteDemo)
