@@ -40,6 +40,8 @@ type ModelRef struct {
 type modelDeclaration struct {
 	ModelID      int64
 	CheckpointID int64
+	// Config 是作者对这一版该模型填写的生成配置（#831）；零值 = 未填写。
+	Config generationConfig
 }
 
 // 模型声明挂在版本上（`demo_revision_models`，MODEL-007），所以下面几个函数
@@ -57,13 +59,17 @@ type modelDeclaration struct {
 // 「作品建好了、模型声明丢了」或「声明写了、调用没记」。
 //
 // carryOver 是「上一版给这些模型记过的版本」，改稿时传，投稿时传 nil。
+// carryOverConfigs 同理是上一版的生成配置（#831）：请求里显式给了某模型的配置就整体
+// 覆盖（含显式清空），没给的模型沿用上一版，避免旧客户端只改标题时把配置静默抹掉。
 func applyModelDeclarations(
 	ctx context.Context,
 	q *store.Queries,
 	revisionID int64,
 	slugs []string,
 	rawCalls []string,
+	rawConfigs []string,
 	carryOver map[int64]int64,
+	carryOverConfigs map[int64]generationConfig,
 ) error {
 	calls, err := parseModelCalls(rawCalls)
 	if err != nil {
@@ -73,22 +79,35 @@ func applyModelDeclarations(
 	if err != nil {
 		return err
 	}
+	configs, err := parseModelConfigs(rawConfigs)
+	if err != nil {
+		return err
+	}
 	slugRefs, err := cleanModelRefs(slugs)
 	if err != nil {
 		return err
 	}
 
-	// 指称合集：modelSlugs 的顺序在前，端点上报里没出现过的补在后面。
+	// 指称合集：modelSlugs 的顺序在前，端点上报与生成配置里没出现过的补在后面。
 	// 顺序决定详情页的声明顺序，所以不能靠 map 迭代。
-	refs := make([]string, 0, len(slugRefs)+len(prepared))
-	seenRef := make(map[string]struct{}, len(slugRefs)+len(prepared))
-	for _, r := range append(append([]string{}, slugRefs...), callRefs(prepared)...) {
+	refs := make([]string, 0, len(slugRefs)+len(prepared)+len(configs))
+	seenRef := make(map[string]struct{}, len(slugRefs)+len(prepared)+len(configs))
+	addRef := func(r string) {
 		key := strings.ToLower(r)
 		if _, dup := seenRef[key]; dup {
-			continue
+			return
 		}
 		seenRef[key] = struct{}{}
 		refs = append(refs, r)
+	}
+	for _, r := range slugRefs {
+		addRef(r)
+	}
+	for _, r := range callRefs(prepared) {
+		addRef(r)
+	}
+	for _, c := range configs {
+		addRef(c.ModelRef)
 	}
 
 	resolved, err := resolveModelRefs(ctx, q, refs)
@@ -114,6 +133,24 @@ func applyModelDeclarations(
 		cpIDs[key] = id
 	}
 
+	// 显式给了的生成配置按模型归并；同一模型出现多次时后一条覆盖前一条（与 modelCalls
+	// 的「后一次覆盖前一次」一致）。目录服务商在这里才查库换成 id：未知 / 已停用一律 400，
+	// 整个事务随之中止，不会出现「声明写了、配置丢了」。
+	explicit := make(map[int64]generationConfig, len(configs))
+	providerCache := make(map[string]int64)
+	for _, c := range configs {
+		modelID := resolved[strings.ToLower(c.ModelRef)]
+		cfg := c.generationConfig
+		if c.ProviderSlug != "" {
+			id, err := resolveActiveProviderID(ctx, q, c.ProviderSlug, providerCache)
+			if err != nil {
+				return err
+			}
+			cfg.ProviderID = id
+		}
+		explicit[modelID] = cfg
+	}
+
 	// 声明：同一个模型只挂一条（两个写法指向同一个模型时按第一次出现算）。
 	decls := make([]modelDeclaration, 0, len(refs))
 	seenModel := make(map[int64]struct{}, len(refs))
@@ -123,9 +160,14 @@ func applyModelDeclarations(
 			continue
 		}
 		seenModel[modelID] = struct{}{}
+		cfg, ok := explicit[modelID]
+		if !ok {
+			cfg = carryOverConfigs[modelID]
+		}
 		decls = append(decls, modelDeclaration{
 			ModelID:      modelID,
 			CheckpointID: declarationCheckpoint(modelID, prepared, resolved, cpIDs, carryOver),
+			Config:       cfg,
 		})
 	}
 	if err := attachModels(ctx, q, revisionID, decls); err != nil {
@@ -190,12 +232,25 @@ func checkpointKey(modelID int64, label string) string {
 }
 
 // attachModels 把这些声明挂到刚建好的版本上。
+//
+// 生成配置（#831）与声明同一条 INSERT：未填字段落 NULL；目录服务商把 id 写进
+// provider_id（自定义列留 NULL），自定义服务商反之——库层 CHECK 保证两套形态不混。
 func attachModels(ctx context.Context, q *store.Queries, revisionID int64, decls []modelDeclaration) error {
 	for _, d := range decls {
+		cfg := d.Config
 		if err := q.InsertRevisionModel(ctx, store.InsertRevisionModelParams{
-			RevisionID:   revisionID,
-			ModelID:      d.ModelID,
-			CheckpointID: checkpointArg(d.CheckpointID),
+			RevisionID:           revisionID,
+			ModelID:              d.ModelID,
+			ProviderID:           int8Arg(cfg.ProviderID),
+			ProviderName:         textArg(cfg.ProviderName),
+			ProviderKind:         textArg(cfg.ProviderKind),
+			InferenceProvider:    textArg(cfg.InferenceProvider),
+			ThinkingMode:         textArg(cfg.ThinkingMode),
+			ReasoningEffort:      textArg(cfg.ReasoningEffort),
+			ThinkingBudgetTokens: int4Arg(cfg.ThinkingBudgetTokens),
+			ToolsUsed:            cfg.Tools,
+			Quantization:         textArg(cfg.Quantization),
+			CheckpointID:         checkpointArg(d.CheckpointID),
 		}); err != nil {
 			return fmt.Errorf("写模型声明失败: %w", err)
 		}
