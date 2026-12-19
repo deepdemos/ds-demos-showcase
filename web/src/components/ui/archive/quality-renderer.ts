@@ -31,6 +31,7 @@ export function resizeQuality(
   quality: RenderQuality,
   superPerformance = false,
   pixelBudget?: number,
+  adaptiveScale = 1,
 ) {
   const width = Math.max(1, host.clientWidth),
     height = Math.max(1, host.clientHeight);
@@ -42,6 +43,7 @@ export function resizeQuality(
     devicePixelRatio,
     renderer.capabilities.maxTextureSize,
     pixelBudget ?? (superPerformance ? 921_600 : 8_294_400),
+    adaptiveScale,
   );
   renderer.setPixelRatio(dimensions.ratio);
   renderer.setSize(width, height);
@@ -50,6 +52,7 @@ export function resizeQuality(
   renderer.transmissionResolutionScale = quality.transmission;
   host.dataset.renderQuality = JSON.stringify({
     ...dimensions,
+    adaptiveScale,
     antialias: quality.antialias,
     transmission: quality.transmission,
     anisotropy: Math.min(quality.anisotropy, renderer.capabilities.getMaxAnisotropy()),

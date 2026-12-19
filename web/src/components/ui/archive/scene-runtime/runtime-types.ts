@@ -161,6 +161,7 @@ export interface ArchiveSceneRuntime {
   pulseGain: number;
   idleGain: number;
   lastInteraction: number;
+  readonly overviewCamera: import('../overview-camera').OverviewCamera;
   cameraAim: THREE.Vector3;
   fixedDetailCameraHeld: boolean;
   detailCameraMove: { value: number; velocity: number };
@@ -538,6 +539,7 @@ export interface ArchiveSceneRuntime {
   renderFullBadgeCanvas(canvas: HTMLCanvasElement, index: number, scale: number): number | null;
   drawFullOverviewBadge(index: number): void;
   ensureInstanceCapacity(required: number): void;
+  adaptiveScale: number;
   readonly useCleanEcoBudget: boolean;
   shouldEnableBokeh(): boolean;
   readonly transmissionScale: number;
