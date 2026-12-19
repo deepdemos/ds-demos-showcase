@@ -68,6 +68,34 @@ function hasConclusionsSection(review) {
   return typeof review?.body === 'string' && HEADING.test(review.body);
 }
 
+/**
+ * 正式有效批准：同一可辨认非作者账号、晚于最新 commit、正文达标且结论落地校验通过的 APPROVED。
+ * 普通短评、空批准、无效结论、已撤销、作者自评或过期的批准都不算。
+ */
+function isValidApproval(review, headTime, prAuthorLogin) {
+  return (
+    review?.state === 'APPROVED' &&
+    isSubmittedAfterHead(review, headTime) &&
+    isIndependentReview(review, prAuthorLogin) &&
+    hasMinimumBody(review) &&
+    hasConclusionsSection(review) &&
+    checkConclusions(review.body ?? '').ok
+  );
+}
+
+/** 某条 CHANGES_REQUESTED 是否被同一评审人时间严格更晚的有效批准解除。 */
+function isClearedByLaterApproval(review, reviews, headTime, prAuthorLogin) {
+  const reviewer = reviewLogin(review);
+  const blockedAt = reviewTime(review);
+  if (!reviewer || !Number.isFinite(blockedAt)) return false;
+  return reviews.some(
+    (candidate) =>
+      reviewLogin(candidate) === reviewer &&
+      reviewTime(candidate) > blockedAt &&
+      isValidApproval(candidate, headTime, prAuthorLogin),
+  );
+}
+
 /** 最新一条非作者评审（含已撤销 / 待提交 / 未知状态），用于判定提示与撤销拦截。 */
 function latestIndependentReview(reviews, prAuthorLogin) {
   if (!Array.isArray(reviews)) return null;
@@ -257,7 +285,8 @@ export async function runReviewGuard({
     (review) =>
       review?.state === 'CHANGES_REQUESTED' &&
       isIndependentReview(review, prAuthorLogin) &&
-      (!Number.isFinite(reviewTime(review)) || reviewTime(review) > headTime),
+      (!Number.isFinite(reviewTime(review)) || reviewTime(review) > headTime) &&
+      !isClearedByLaterApproval(review, reviews, headTime, prAuthorLogin),
   );
   if (blocking.length > 0) {
     return {
