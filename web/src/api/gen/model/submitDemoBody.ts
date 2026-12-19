@@ -132,6 +132,50 @@ export type SubmitDemoBody = {
      */
   modelCalls?: string[];
   /**
+     * 这一版按模型填写的**生成配置**（#831），语义是**整体替换**
+     * （与 `modelSlugs` / `modelCalls` 同一套版本声明语义）。每一项是一个
+     * JSON 对象的字符串形式，形如
+     * `{"model":"deepseek-v4-flash","provider":{"slug":"deepseek"},"thinkingMode":"on","reasoningEffort":"high","thinkingBudgetTokens":1024,"tools":["Claude Code"],"quantization":"fp8"}`。
+     *
+     * 为什么同样按项 JSON 编码：multipart 的字段值只能是字符串，理由与
+     * `modelCalls` 相同。
+     *
+     * - `model`（必填）：模型指称（slug / 展示名 / 别名，大小写不敏感），
+     *   与 `modelSlugs` 走同一套解析；解析不到一律 400。**一条生成配置也算
+     *   该模型的声明**（与 `modelCalls` 相同），同一模型重复出现时后一条覆盖
+     *   前一条。
+     * - `provider`（可空）：服务商，两种形态二选一：
+     *   - 目录服务商：`{"slug":"deepseek"}`，slug 必须是 `providers` 表里
+     *     `status='active'` 的条目，否则 400；此时不能再给 `name` / `kind`。
+     *   - 自定义服务商：`{"name":"本地 Ollama","kind":"self_hosted"}`，
+     *     `name` 与 `kind` 必须同时给出；`kind` 取
+     *     `official` / `aggregator` / `self_hosted` / `other`。自定义名称只
+     *     存在这一版的声明上，不写入 `providers` 主数据。
+     *   - 留空或 `null` = 未填写服务商。
+     *   服务商名称是公开的自述标签，不能是网址或含凭据（含 `://`、`@`、
+     *   `?`、`#` 或控制字符）——私人接口地址与凭据不进公开契约。
+     * - `inferenceProvider`（可空）：使用聚合平台时另填的实际推理提供方
+     *   （自由文本，最长 100 字）；自动路由不清楚时留空，不推断。
+     * - `thinkingMode`（可空）：`on` / `off` / `auto` / `unknown`；留空
+     *   表示未声明（响应为 `null`），显式选「未知」写 `unknown`，两者不混用。
+     * - `reasoningEffort`（可空）：推理强度档位，按模型原生档位原样填写
+     *   （如 `low` / `medium` / `high` / `max`，也允许自定义值，最长 64 字）；
+     *   不做枚举校验、不把未知值映射成默认档位。
+     * - `thinkingBudgetTokens`（可空）：按 token 设置思考预算时的正整数
+     *   （1–10000000）。
+     * - `tools`（可空）：使用工具名称数组（最多 20 项，每项 1–64 字）。
+     * - `quantization`（可空）：量化方式（如 `fp8` / `Q4_K_M`，最长 64 字）。
+     * - `thinkingMode = "off"` 时**禁止**同时给 `reasoningEffort` 或
+     *   `thinkingBudgetTokens`（400）：关闭思考后不留下残留档位。
+     *
+     * 最多 50 条，单条 JSON 最长 4096 个字符；不传或空数组合法（未填写配置）。
+     * 任何未知键、类型错误、取值越界一律 400。模型版本继续复用
+     * `modelCalls.checkpoint`，不在 `modelConfigs` 重复。
+     * @maxItems 50
+     * @items.maxLength 4096
+     */
+  modelConfigs?: string[];
+  /**
      * 作者在投稿时顺带提出的**模型收录提案**（`proposals.kind = 'new_model'`，#590）。
      * 每一项是一个 JSON 对象的字符串形式，形如
      * `{"name":"DeepSeek V4 Preview","vendor":"DeepSeek","source":"models.dev","providerId":"deepseek","externalId":"deepseek-v4-preview"}`

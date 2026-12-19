@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 
@@ -25,7 +24,9 @@ import (
 const (
 	notificationPageSizeDefault = 20
 	notificationPageSizeMax     = 100
-	notificationRetentionDays   = 90
+	// notificationRetentionDaysMax 是保留天数上限（约 100 年），保证清理 SQL 的
+	// now() - make_interval(days => @days) 不超出 PostgreSQL timestamp 可表示范围。
+	notificationRetentionDaysMax = 36500
 )
 
 // objectTypeDemo 是作品对象的类型键。只有它走公开可见性判据（见 ListNotifications 的 SQL）；
@@ -45,24 +46,32 @@ type notificationObject struct {
 	Title string
 }
 
-func (h *Handler) notificationRetentionDays(ctx context.Context) int32 {
-	raw, err := h.queries.GetSiteSettingNumber(ctx, "notification.retention_days")
+// notificationRetentionDays 读当前账号的有效保留天数：
+// 无用户偏好行时取站点生效值；有用户偏好行时取站点与用户的较小者。
+// 默认值只在 setting_keys 注册表里；查询或取值异常时跳过清理，不拿硬编码天数误删通知。
+func (h *Handler) notificationRetentionDays(ctx context.Context, accountID int64) (int32, bool) {
+	days, err := h.queries.GetNotificationRetentionDays(ctx, accountID)
 	if err != nil {
-		return notificationRetentionDays
+		slog.Warn("读取通知保留天数失败", "account", accountID, "err", err)
+		return 0, false
 	}
-	days, err := strconv.ParseInt(raw, 10, 32)
-	if err != nil || days <= 0 {
-		return notificationRetentionDays
+	if days <= 0 {
+		slog.Warn("通知保留天数无效", "account", accountID, "days", days)
+		return 0, false
 	}
-	return int32(days)
+	return days, true
 }
 
 // cleanupNotifications 读时清理过期通知：列表与未读计数都先删再查，
 // 过期行就不会被看到，也不需要常驻调度器。
 func (h *Handler) cleanupNotifications(ctx context.Context, accountID int64) {
+	days, ok := h.notificationRetentionDays(ctx, accountID)
+	if !ok {
+		return
+	}
 	if _, err := h.queries.DeleteExpiredNotifications(ctx, store.DeleteExpiredNotificationsParams{
 		AccountID: accountID,
-		Days:      h.notificationRetentionDays(ctx),
+		Days:      days,
 	}); err != nil {
 		slog.Warn("清理过期通知失败", "account", accountID, "err", err)
 	}

@@ -23,6 +23,8 @@ WHERE k.scope = 'user';
 
 -- name: UpdateUserPreferences :execrows
 -- 校验与整批写入共用一条语句，且按键加锁，避免并发多键更新的锁顺序相反。
+-- notify.retention_days 必须是 1..36500 的整数且不长于站点有效值；站点遗留非法值
+-- 按读侧同一口径回退注册表默认值，避免写校验与清理读取看到两个不同的站点上限。
 WITH requested AS (
     SELECT entry.key, entry.value FROM jsonb_each(@preferences::jsonb) AS entry(key, value)
 ), valid AS (
@@ -34,8 +36,16 @@ WITH requested AS (
         ELSE jsonb_typeof(r.value) = k.value_type
     END
     AND CASE WHEN r.key = 'notify.retention_days' AND jsonb_typeof(r.value) = 'number'
-        THEN (r.value #>> '{}')::numeric <= (
-            SELECT (COALESCE(s.value, sk.default_value) #>> '{}')::numeric
+        THEN (r.value #>> '{}')::numeric BETWEEN 1 AND 36500
+         AND (r.value #>> '{}')::numeric = trunc((r.value #>> '{}')::numeric)
+         AND (r.value #>> '{}')::numeric <= (
+            SELECT CASE
+                WHEN s.value IS NOT NULL
+                 AND (s.value #>> '{}')::numeric BETWEEN 1 AND 36500
+                 AND (s.value #>> '{}')::numeric = trunc((s.value #>> '{}')::numeric)
+                    THEN (s.value #>> '{}')::numeric
+                ELSE (sk.default_value #>> '{}')::numeric
+            END
             FROM setting_keys sk
             LEFT JOIN site_settings s ON s.key = sk.key
             WHERE sk.key = 'notify.retention_days' AND sk.scope = 'site' AND sk.value_type = 'number'

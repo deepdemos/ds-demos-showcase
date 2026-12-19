@@ -32,6 +32,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { GenerationConfig } from './generationConfig';
 import type { ModelCheckpoint } from './modelCheckpoint';
 import type { ModelRef } from './modelRef';
 
@@ -81,4 +82,14 @@ export type Model = ModelRef & ({
      * 展示必须落到「未固定」。
      */
   checkpoint: ModelCheckpoint | null;
+  /**
+     * 这一版给这个模型记录的**生成配置**（#831）；未填写时缺省（或 `null`）。
+     *
+     * 只有作品详情里可能非空——配置挂在「作品版本 × 模型」这条关系上
+     * （见 `DemoDetail.models`）；模型目录接口不返回它（缺省 / `null`）。
+     * 作者看当前版本、访客看对外版本，与 `checkpoint` 同一口径。
+     * 内容全部是作者自述：未填/未知不推断成默认档位；服务商只给可公开的
+     * `slug` / `name` / `kind`，不含内部数字 id、接口地址或凭据。
+     */
+  generationConfig?: GenerationConfig | null;
 });
