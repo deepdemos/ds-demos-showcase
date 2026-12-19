@@ -1,3 +1,9 @@
+import { MIST_RETURN_DURATION_MS } from './archive/mist-etch-dissolve';
+import { ArchivePaperColumns } from './archive/components/archive-showcase/ArchivePaperColumns';
+import {
+  prefersReducedMotion,
+  useSystemReducedMotion,
+} from './archive/components/archive-showcase/use-reduced-motion';
 import {
   Component,
   lazy,
@@ -16,8 +22,6 @@ import { Button } from './button';
 import { EmptyState } from './empty-state';
 
 export type { ArchiveDatasetInput, ArchiveRecord, ArchiveRecordInput } from './archive';
-
-const FALLBACK_REVEAL_DURATION_MS = 460;
 
 function createArchiveShowcaseLazy() {
   return lazy(async () => {
@@ -56,14 +60,6 @@ class ArchiveErrorBoundary extends Component<ArchiveErrorBoundaryProps, { failed
   }
 }
 
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-}
-
 function ArchiveLoadingFallback({
   reducedMotion = false,
   skipReveal = false,
@@ -75,10 +71,11 @@ function ArchiveLoadingFallback({
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
-  const markRef = useRef<HTMLDivElement | null>(null);
-  const labelRef = useRef<HTMLSpanElement | null>(null);
   const barRef = useRef<HTMLElement | null>(null);
   const skipRevealOnMountRef = useRef(skipReveal);
+  const revealConsumedRef = useRef(false);
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
 
@@ -89,45 +86,25 @@ function ArchiveLoadingFallback({
   useLayoutEffect(() => {
     const root = rootRef.current;
     const header = headerRef.current;
-    if (
-      !root ||
-      !header ||
-      skipRevealOnMountRef.current ||
-      reducedMotion ||
-      prefersReducedMotion()
-    ) {
-      if (root) root.dataset.dissolving = 'false';
+    if (!root || !header) return;
+    if (revealConsumedRef.current) {
+      root.dataset.dissolving = 'false';
+      return;
+    }
+    revealConsumedRef.current = true;
+    if (skipRevealOnMountRef.current || reducedMotion || prefersReducedMotion()) {
+      root.dataset.dissolving = 'false';
       return;
     }
 
     const blocks: MistDissolveBlockSpec[] = [];
-    if (markRef.current) {
-      blocks.push({
-        el: markRef.current,
-        variant: 'text',
-        cols: 12,
-        rows: 4,
-        delay: 0,
-        span: 0.78,
-      });
-    }
-    if (labelRef.current) {
-      blocks.push({
-        el: labelRef.current,
-        variant: 'text',
-        cols: 10,
-        rows: 3,
-        delay: 0.1,
-        span: 0.78,
-      });
-    }
     if (barRef.current) {
       blocks.push({
         el: barRef.current,
         variant: 'text',
         cols: 10,
         rows: 2,
-        delay: 0.18,
+        delay: 0,
         span: 0.74,
       });
     }
@@ -135,7 +112,7 @@ function ArchiveLoadingFallback({
     const surface = new MistDissolveSurface({
       svgHost: header,
       blocks,
-      revealDuration: FALLBACK_REVEAL_DURATION_MS,
+      revealDuration: MIST_RETURN_DURATION_MS,
       mode: 'state',
     });
     root.dataset.dissolving = 'true';
@@ -145,6 +122,8 @@ function ArchiveLoadingFallback({
 
     return () => {
       surface.dispose();
+      // StrictMode 会模拟重挂后立即再执行一次 setup；仍允许动效时放行第二次真实显现。
+      if (!reducedMotionRef.current) revealConsumedRef.current = false;
     };
   }, [reducedMotion]);
 
@@ -161,20 +140,6 @@ function ArchiveLoadingFallback({
     >
       <div className={startupStyles.loadingBackdrop} aria-hidden="true" />
       <div ref={headerRef} className={`loading-header ${startupStyles.loadingHeader}`}>
-        <div
-          ref={markRef}
-          className={`loading-mark ${startupStyles.loadingMark}`}
-          role="img"
-          aria-label="DeepDemos — AI Demo Archive"
-        >
-          <span className={`loading-wordmark ${startupStyles.loadingWordmark}`}>DEEPDEMOS</span>
-          <span className={`loading-subtitle ${startupStyles.loadingSubtitle}`}>
-            AI DEMO ARCHIVE
-          </span>
-        </div>
-        <span ref={labelRef} className={startupStyles.loadingLabel}>
-          CONNECTING TO DEEPDEMOS
-        </span>
         <i ref={barRef} className={startupStyles.loadingBar} aria-hidden="true" />
       </div>
     </div>
@@ -210,6 +175,14 @@ export function ArchiveShowcase({
   onError,
   ...props
 }: ArchiveShowcaseProps) {
+  const systemReducedMotion = useSystemReducedMotion();
+  // 九列入场只在挂载时决定是否播放一次；系统偏好变化由 ArchivePaperColumns 清理并锁存。
+  const [entranceAllowed, setEntranceAllowed] = useState(
+    () => !(Boolean(props.reducedMotion) || prefersReducedMotion()),
+  );
+  useEffect(() => {
+    if (props.reducedMotion) setEntranceAllowed(false);
+  }, [props.reducedMotion]);
   const [LazyArchiveShowcase, setLazyArchiveShowcase] = useState(createArchiveShowcaseLazy);
   const [runtimeFailed, setRuntimeFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -242,12 +215,13 @@ export function ArchiveShowcase({
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
   }
 
-  const reducedMotion = Boolean(props.reducedMotion);
+  const reducedMotion = Boolean(props.reducedMotion) || systemReducedMotion;
   const wrapperClassName = `relative overflow-hidden ${containerClassName || 'min-h-[480px]'}`;
 
   if (loading) {
     return (
       <div className={wrapperClassName}>
+        {entranceAllowed && !props.reducedMotion && <ArchivePaperColumns entering />}
         <ArchiveLoadingFallback
           reducedMotion={reducedMotion}
           skipReveal={fallbackShown}
@@ -259,6 +233,7 @@ export function ArchiveShowcase({
 
   return (
     <div className={wrapperClassName}>
+      {entranceAllowed && !props.reducedMotion && <ArchivePaperColumns entering />}
       <ArchiveErrorBoundary
         key={attempt}
         fallback={<ArchiveRuntimeFallback onRetry={retry} />}

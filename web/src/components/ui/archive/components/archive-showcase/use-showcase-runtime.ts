@@ -397,10 +397,7 @@ export function useShowcaseRuntime(options: ShowcaseRuntimeOptions) {
 
     void (async () => {
       try {
-        await Promise.all([
-          scene.load(),
-          document.fonts?.load?.('700 40px MiSans', 'DEEPDEMOS AI DEMO ARCHIVE').catch(() => []),
-        ]);
+        await scene.load();
         if (cancelled) return;
         modelVotesRef.current?.resize();
         await document.fonts
