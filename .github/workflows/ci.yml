@@ -405,22 +405,33 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: 收集完整改动文件清单（分页核对）
+      - name: 收集完整改动文件清单（版本快照与分页核对）
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           # gh pr view --json files 只返回第一页（最多 100 个），#795 的 312 个文件因此只看到 14 个手写。
-          # 用 REST files 接口分页拉全，随后 check-pr.mjs 会与 payload 的 changed_files 核对总数。
+          # 取清单前后各取一次 PR 快照，与事件 head SHA / changed_files 对齐，防止并发 push 或重跑把新旧版本错配。
+          if ! gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '{head_sha: .head.sha, changed_files: .changed_files}' > pr-snapshot-before.json; then
+            echo "::error title=CI 门禁::读取 PR 抓取前版本快照失败，pr-guard 无法核对清单版本，门禁失败。"
+            exit 1
+          fi
+          # 用 REST files 接口分页拉全，随后 check-pr.mjs 会与快照和事件 head SHA / changed_files 核对。
           # 每行输出一个 JSON 字符串（@json），文件名里的换行、竖线、首尾空格由 JSON 转义，避免被逐行/按竖线切分误读。
           if ! gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename | @json' > changed-files.txt; then
             echo "::error title=CI 门禁::拉取 PR 改动文件全部分页失败，pr-guard 无法核对完整清单，门禁失败。"
             exit 1
           fi
+          if ! gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '{head_sha: .head.sha, changed_files: .changed_files}' > pr-snapshot-after.json; then
+            echo "::error title=CI 门禁::读取 PR 抓取后版本快照失败，pr-guard 无法核对清单版本，门禁失败。"
+            exit 1
+          fi
       - name: PR 门禁（issue / 标题类型 / 文件数）
         env:
           CHANGED_FILES_PATH: changed-files.txt
+          PR_SNAPSHOT_BEFORE_PATH: pr-snapshot-before.json
+          PR_SNAPSHOT_AFTER_PATH: pr-snapshot-after.json
         run: node scripts/check-pr.mjs
       - name: PR 必须有晚于最新 commit 的非作者独立 review 评论
         env:
@@ -429,4 +440,4 @@ jobs:
         run: node scripts/check-review.mjs
       - name: 失败处理指引
         if: failure()
-        run: echo "::error title=CI 门禁::PR 门禁失败。先读 docs/development-workflow.md：PR 必须关联 issue、单一类型、**手写部分**改动文件数不超限（生成物不计入，行数不限）、改动清单必须完整且与 GitHub changed_files 一致（分页失败/截断/不一致直接失败）、必须有晚于最新 commit 且由非 PR 作者提交且结论落地的有效 review 评论（作者自评、已撤销或身份无法确认的不算）；CI 红或发现 bug 必须先建 issue；不确定的问题先 ask。"
+        run: echo "::error title=CI 门禁::PR 门禁失败。先读 docs/development-workflow.md：PR 必须关联 issue、单一类型、**手写部分**改动文件数不超限（生成物不计入，行数不限）、改动清单必须完整无重复且与事件 head SHA/changed_files 的抓取前后版本快照一致（分页失败/截断/版本漂移/重复路径/不一致直接失败）、必须有晚于最新 commit 且由非 PR 作者提交且结论落地的有效 review 评论（作者自评、已撤销或身份无法确认的不算）；CI 红或发现 bug 必须先建 issue；不确定的问题先 ask。"

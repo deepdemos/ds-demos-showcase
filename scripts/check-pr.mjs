@@ -69,7 +69,59 @@ export function handwrittenFiles(files) {
   };
 }
 
-export function validatePullRequest(pr) {
+/**
+ * 核对改动清单与事件、抓取前后 PR 版本快照是否来自同一提交：
+ * 并发 push / 重跑时事件里的 head SHA 与 changed_files 可能和实时抓取的清单错配，
+ * 必须在分页抓取前后各取一次快照并全部对齐；任何漂移都明确失败。
+ */
+export function validateFileListSnapshot(pr, files, snapshot) {
+  const errors = [];
+  const eventHeadSha = typeof pr?.head?.sha === 'string' ? pr.head.sha.trim() : '';
+  if (!eventHeadSha) {
+    errors.push('PR payload 缺少 head SHA，无法核对改动清单版本，门禁失败。');
+    return errors;
+  }
+  const isSnapshot = (value) =>
+    value &&
+    typeof value === 'object' &&
+    typeof value.head_sha === 'string' &&
+    value.head_sha.trim().length > 0 &&
+    Number.isInteger(value.changed_files) &&
+    value.changed_files >= 0;
+  const before = snapshot?.before;
+  const after = snapshot?.after;
+  if (!isSnapshot(before) || !isSnapshot(after)) {
+    errors.push('PR 版本快照缺少有效的 head SHA 或 changed_files，无法核对改动清单版本，门禁失败。');
+    return errors;
+  }
+  if (before.head_sha !== after.head_sha) {
+    errors.push(
+      `PR 版本在抓取改动清单前后发生变化（head SHA ${before.head_sha} → ${after.head_sha}），清单不可信，门禁失败。`,
+    );
+  }
+  if (before.head_sha !== eventHeadSha || after.head_sha !== eventHeadSha) {
+    errors.push(
+      `PR head SHA 与事件快照不一致（事件 ${eventHeadSha}，抓取前 ${before.head_sha}，抓取后 ${after.head_sha}），版本漂移，门禁失败。`,
+    );
+  }
+  if (before.changed_files !== after.changed_files) {
+    errors.push(
+      `PR 改动数在抓取改动清单前后发生变化（${before.changed_files} → ${after.changed_files}），门禁失败。`,
+    );
+  }
+  if (
+    before.changed_files !== pr.changed_files ||
+    after.changed_files !== pr.changed_files ||
+    files.length !== before.changed_files
+  ) {
+    errors.push(
+      `PR 改动数不一致（事件 ${pr.changed_files}，抓取前 ${before.changed_files}，抓取后 ${after.changed_files}，清单 ${files.length}），版本漂移或清单截断，门禁失败。`,
+    );
+  }
+  return errors;
+}
+
+export function validatePullRequest(pr, snapshot) {
   const errors = [];
   const title = typeof pr.title === 'string' ? pr.title : '';
   const rawBody = typeof pr.body === 'string' ? pr.body : '';
@@ -102,11 +154,31 @@ export function validatePullRequest(pr) {
     errors.push('改动文件清单包含无法识别的条目，无法核对完整变更，门禁失败。');
     return errors;
   }
+  const seen = new Set();
+  const duplicates = new Set();
+  for (const filePath of paths) {
+    if (seen.has(filePath)) duplicates.add(filePath);
+    seen.add(filePath);
+  }
+  if (duplicates.size > 0) {
+    const sample = [...duplicates].slice(0, 3).join('、');
+    errors.push(
+      `改动文件清单包含重复路径（${sample}${duplicates.size > 3 ? ' 等' : ''}），不能以重复项抵消总数，门禁失败。`,
+    );
+    return errors;
+  }
   if (paths.length !== pr.changed_files) {
     errors.push(
       `改动文件清单不完整（可能被分页截断或与 GitHub 不一致）：读取到 ${paths.length} 个，GitHub 报告 changed_files=${pr.changed_files} 个，门禁失败。`,
     );
     return errors;
+  }
+  if (snapshot) {
+    const snapshotErrors = validateFileListSnapshot(pr, paths, snapshot);
+    if (snapshotErrors.length > 0) {
+      errors.push(...snapshotErrors);
+      return errors;
+    }
   }
 
   if (isDocsOnly(paths)) {
@@ -150,6 +222,10 @@ function readChangedFiles(file) {
   return parseChangedFiles(fs.readFileSync(file, 'utf8'));
 }
 
+function readSnapshot(file) {
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
 function main() {
   if (!process.env.GITHUB_EVENT_PATH) {
     console.log('pr-guard skipped: GITHUB_EVENT_PATH is not set (local run)');
@@ -172,7 +248,24 @@ function main() {
     console.error(`pr-guard failed (1). 处理指引：先读 ${DOC}。`);
     process.exit(1);
   }
-  const errors = validatePullRequest({ ...pr, files });
+  const beforeSnapshotFile = process.env.PR_SNAPSHOT_BEFORE_PATH;
+  const afterSnapshotFile = process.env.PR_SNAPSHOT_AFTER_PATH;
+  let snapshot;
+  try {
+    if (!beforeSnapshotFile || !afterSnapshotFile) {
+      throw new Error('缺少 PR_SNAPSHOT_BEFORE_PATH / PR_SNAPSHOT_AFTER_PATH');
+    }
+    snapshot = {
+      before: readSnapshot(beforeSnapshotFile),
+      after: readSnapshot(afterSnapshotFile),
+    };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.log(`::error::无法读取 PR 版本快照（${reason}），拒绝按可能错配的改动清单放行。`);
+    console.error(`pr-guard failed (1). 处理指引：先读 ${DOC}。`);
+    process.exit(1);
+  }
+  const errors = validatePullRequest({ ...pr, files }, snapshot);
   if (errors.length > 0) {
     for (const error of errors) console.log(`::error::${error}`);
     console.error(`pr-guard failed (${errors.length}). 处理指引：先读 ${DOC}。`);
