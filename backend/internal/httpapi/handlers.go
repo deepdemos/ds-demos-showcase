@@ -4,11 +4,6 @@
 // 路由注册不在这里，在 internal/httpapi/router.go——那里把实现塞进生成的路由表。
 package httpapi
 
-// Package httpapi 实现 api/openapi.yaml 定义的端点。
-//
-// 分层：这个包只负责「HTTP ↔ 领域判定」，SQL 在 internal/store（sqlc 生成）。
-// 路由注册不在这里，在 internal/httpapi/router.go——那里把实现塞进生成的路由表。
-
 import (
 	"context"
 	"encoding/json"
