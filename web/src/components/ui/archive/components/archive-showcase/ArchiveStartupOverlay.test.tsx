@@ -150,6 +150,9 @@ describe('ArchiveStartupOverlay', () => {
 
     const root = container.querySelector<HTMLElement>('#loading');
     expect(root?.dataset.dissolving).toBe('false');
+    const veil = container.querySelector(`.${styles.paperVeil}`);
+    expect(veil?.querySelectorAll('span')).toHaveLength(9);
+    expect(container.querySelector(`.${styles.paperEntry}`)).toBeNull();
 
     rerender(
       <ArchiveStartupOverlay

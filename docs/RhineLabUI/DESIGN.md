@@ -61,7 +61,7 @@
 减弱动效、`document.hidden` 或对应动效键关闭时，显隐必须同步落定，不启动
 新的 `requestAnimationFrame` 溶解循环。
 
-加载态验收范围：进入时九列暖纸按「阵列与入场」节奏浮起并在 `animationend` 后移除；显式 `reducedMotion` 或系统 `prefers-reduced-motion: reduce` 时不挂载 `paperEntry` 并跳过波浪与微蚀溶解；`document.hidden` 时不挂载入场层；`animationcancel` 或运行期切换为减少动态效果时立即清理九列节点。列表与模块加载接力时不重播入场。
+加载态验收范围：进入时九列暖纸按「阵列与入场」节奏浮起并在 `animationend` 后移除；显式 `reducedMotion` 或系统 `prefers-reduced-motion: reduce` 时不挂载 `paperEntry` 并跳过波浪与微蚀溶解。系统 reduce 对加载遮罩始终生效（包括显式传 `reducedMotion={false}`）。`document.hidden` 时不挂载入场层，页面隐藏时立即清理并锁存结束；`animationcancel` 或运行期切换为减少动态效果时同样立即清理，切回后不重播。列表与模块加载接力时不重播入场。
 
 退场中的元素立即获得 `pointer-events: none` 和 `inert`，隐藏前把焦点移到仍可见
 的目标；完成、取消和 dispose 时清除 `mask-image`、`transform`、`filter`、

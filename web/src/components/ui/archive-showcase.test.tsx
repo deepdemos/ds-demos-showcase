@@ -21,6 +21,25 @@ vi.mock('./archive', async () => {
   };
 });
 
+function mockDocumentHidden(initial: boolean) {
+  let hidden = initial;
+  const ownDescriptor = Object.getOwnPropertyDescriptor(document, 'hidden');
+  Object.defineProperty(document, 'hidden', {
+    configurable: true,
+    get: () => hidden,
+  });
+  return {
+    set(next: boolean) {
+      hidden = next;
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+    restore() {
+      if (ownDescriptor) Object.defineProperty(document, 'hidden', ownDescriptor);
+      else delete (document as { hidden?: boolean }).hidden;
+    },
+  };
+}
+
 test('场景错误显示中文 fallback 并保留作品库入口', async () => {
   const onError = vi.fn();
 
@@ -58,7 +77,7 @@ test('加载时九列暖纸从右向左揭开，结束后移除，减弱动效�
   expect(reduced.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
 });
 
-test('系统减少动态效果且未显式传 reducedMotion 时，不挂载九列入场层', () => {
+test('系统减少动态效果且未显式传 reducedMotion 时，不挂载九列入场层', async () => {
   const original = window.matchMedia;
   window.matchMedia = ((query: string) => ({
     matches: query === '(prefers-reduced-motion: reduce)',
@@ -68,8 +87,47 @@ test('系统减少动态效果且未显式传 reducedMotion 时，不挂载九�
     expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
     expect(screen.getByRole('status', { name: '正在加载档案场景' })).toBeInTheDocument();
     view.unmount();
+    const explicitFalse = render(<ArchiveShowcase records={[]} loading reducedMotion={false} />);
+    expect(explicitFalse.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+    explicitFalse.unmount();
+    const suspense = render(
+      <ArchiveShowcase
+        records={[
+          { id: 'example', title: '示例作品', source: 'https://example.test/demos/example' },
+        ]}
+      />,
+    );
+    expect(suspense.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+    expect(await screen.findByText('档案场景不可用')).toBeInTheDocument();
+    expect(suspense.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+    suspense.unmount();
   } finally {
     window.matchMedia = original;
+  }
+});
+
+test('页面隐藏后清理九列节点，恢复可见不重播', async () => {
+  const view = render(<ArchiveShowcase records={[]} loading />);
+  expect(view.container.querySelector(`.${styles.paperEntry}`)).not.toBeNull();
+  const hidden = mockDocumentHidden(false);
+  try {
+    act(() => hidden.set(true));
+    await waitFor(() => expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull());
+    act(() => hidden.set(false));
+    expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+  } finally {
+    hidden.restore();
+  }
+});
+
+test('初始页面隐藏时不挂载九列入场层', () => {
+  const hidden = mockDocumentHidden(true);
+  try {
+    const view = render(<ArchiveShowcase records={[]} loading />);
+    expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+    view.unmount();
+  } finally {
+    hidden.restore();
   }
 });
 
