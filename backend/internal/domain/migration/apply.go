@@ -37,20 +37,6 @@ func markChangeStatus(ctx context.Context, q *store.Queries, p store.UpsertMigra
 	return err
 }
 
-// failChange 统一把变更记为 failed/conflict 并更新返回值，避免每个分支重复写同一段错误处理。
-func (e *Engine) failChange(ctx context.Context, q *store.Queries, res ChangeItem, p store.UpsertMigrationChangeParams, status, reason string, err error) (ChangeItem, error) {
-	msg := ""
-	if err != nil {
-		msg = err.Error()
-	}
-	if status == ChangeConflict {
-		msg = ""
-	}
-	_ = markChangeStatus(ctx, q, p, status, reason, msg)
-	res.Status, res.Reason, res.Error = status, reason, msg
-	return res, err
-}
-
 func (e *Engine) applyCreate(ctx context.Context, q *store.Queries, adapter Adapter, batchID int64, batchName string, opts TargetOptions, entity SourceEntity, item PlanItem) (ChangeItem, error) {
 	res := ChangeItem{EntityType: entity.EntityType, OldID: entity.OldID, NewID: entity.NewID, Slug: entity.Slug, Action: ActionCreate, Version: item.Version}
 	var rec store.MigrationRecord
@@ -114,7 +100,12 @@ func (e *Engine) applyCreate(ctx context.Context, q *store.Queries, adapter Adap
 	case readErr == nil:
 		if target.Digest != entity.DesiredDigest {
 			res.Reason = "target-id-conflict"
-			return e.failChange(ctx, q, res, params, ChangeConflict, res.Reason, ErrTargetModified)
+			if cerr := recordConflictChange(ctx, q, opts, batchID, entity.EntityType, entity.OldID, entity.NewID,
+				res.Reason, target.Digest, entity.ContentDigest, versionAfter); cerr != nil {
+				return e.failChange(ctx, q, res, params, ChangeFailed, item.Reason, cerr)
+			}
+			res.Status = ChangeConflict
+			return res, ErrTargetModified
 		}
 		alreadyWritten = true
 	case errors.Is(readErr, ErrTargetObjectNotFound):
@@ -122,7 +113,12 @@ func (e *Engine) applyCreate(ctx context.Context, q *store.Queries, adapter Adap
 			return e.failChange(ctx, q, res, params, ChangeFailed, item.Reason, ferr)
 		} else if found && foundID != entity.NewID {
 			res.Reason = "target-slug-conflict:" + foundID
-			return e.failChange(ctx, q, res, params, ChangeConflict, res.Reason, ErrTargetModified)
+			if cerr := recordConflictChange(ctx, q, opts, batchID, entity.EntityType, entity.OldID, entity.NewID,
+				res.Reason, entity.DesiredDigest, entity.ContentDigest, versionAfter); cerr != nil {
+				return e.failChange(ctx, q, res, params, ChangeFailed, item.Reason, cerr)
+			}
+			res.Status = ChangeConflict
+			return res, ErrTargetModified
 		}
 	default:
 		return e.failChange(ctx, q, res, params, ChangeFailed, item.Reason, readErr)
@@ -203,6 +199,10 @@ func (e *Engine) applyUpdate(ctx context.Context, q *store.Queries, adapter Adap
 		// 该更新批次已被回滚（记录已恢复为旧批次/旧摘要），再次导入时按新一次 update 重放。
 		hasChange, existing = false, store.MigrationChange{}
 	}
+	if hasChange && !reusableUpdateChange(existing) {
+		// 冲突行或 before-image 被清空的旧 update 行不可复用：按当前目标与账本值重建 before-image。
+		hasChange, existing = false, store.MigrationChange{}
+	}
 	var params store.UpsertMigrationChangeParams
 	if hasChange {
 		params = store.UpsertMigrationChangeParams{
@@ -227,16 +227,16 @@ func (e *Engine) applyUpdate(ctx context.Context, q *store.Queries, adapter Adap
 			if current.Digest == entity.DesiredDigest {
 				reason = "resume-without-change-row"
 			}
-			conflictParams := store.UpsertMigrationChangeParams{
-				BatchID: batchID, Env: opts.Env, Source: opts.Source, EntityType: entity.EntityType, OldID: entity.OldID,
-				NewID: newID, Action: ActionUpdate, Reason: reason,
-				TargetDigestBefore: current.Digest, TargetDigestAfter: entity.DesiredDigest,
-				ContentDigestBefore: rec.ContentDigest, ContentDigestAfter: entity.ContentDigest,
-				VersionBefore: rec.Version, VersionAfter: rec.Version + 1, BatchBefore: rec.Batch,
-				TargetBefore: current.Raw, TargetAfter: entity.Desired,
+			if cerr := recordConflictChange(ctx, q, opts, batchID, entity.EntityType, entity.OldID, newID,
+				reason, current.Digest, rec.ContentDigest, rec.Version); cerr != nil {
+				return e.failChange(ctx, q, res, store.UpsertMigrationChangeParams{
+					BatchID: batchID, Env: opts.Env, Source: opts.Source, EntityType: entity.EntityType, OldID: entity.OldID,
+					NewID: newID, Action: ActionUpdate, TargetBefore: current.Raw, TargetAfter: entity.Desired,
+				}, ChangeFailed, item.Reason, cerr)
 			}
 			res.ManualConflict = reason == "manual-modification"
-			return e.failChange(ctx, q, res, conflictParams, ChangeConflict, reason, ErrTargetModified)
+			res.Status, res.Reason, res.Error = ChangeConflict, reason, ""
+			return res, ErrTargetModified
 		}
 		params = store.UpsertMigrationChangeParams{
 			BatchID: batchID, Env: opts.Env, Source: opts.Source, EntityType: entity.EntityType, OldID: entity.OldID,
@@ -261,8 +261,14 @@ func (e *Engine) applyUpdate(ctx context.Context, q *store.Queries, adapter Adap
 	if foundID, found, ferr := adapter.FindBySlug(ctx, entity.EntityType, entity.Slug); ferr != nil {
 		return e.failChange(ctx, q, res, params, ChangeFailed, item.Reason, ferr)
 	} else if found && foundID != newID {
+		reason := "target-slug-conflict:" + foundID
+		if cerr := recordConflictChange(ctx, q, opts, batchID, entity.EntityType, entity.OldID, newID,
+			reason, current.Digest, rec.ContentDigest, rec.Version); cerr != nil {
+			return e.failChange(ctx, q, res, params, ChangeFailed, item.Reason, cerr)
+		}
 		res.ManualConflict = false
-		return e.failChange(ctx, q, res, params, ChangeConflict, "target-slug-conflict:"+foundID, ErrTargetModified)
+		res.Status, res.Reason, res.Error = ChangeConflict, reason, ""
+		return res, ErrTargetModified
 	}
 	alreadyWritten := false
 	switch current.Digest {
@@ -271,8 +277,13 @@ func (e *Engine) applyUpdate(ctx context.Context, q *store.Queries, adapter Adap
 	case params.TargetDigestBefore:
 		// 尚未写目标
 	default:
+		if cerr := recordConflictChange(ctx, q, opts, batchID, entity.EntityType, entity.OldID, newID,
+			"manual-modification", current.Digest, rec.ContentDigest, rec.Version); cerr != nil {
+			return e.failChange(ctx, q, res, params, ChangeFailed, item.Reason, cerr)
+		}
 		res.ManualConflict = true
-		return e.failChange(ctx, q, res, params, ChangeConflict, "manual-modification", ErrTargetModified)
+		res.Status, res.Reason, res.Error = ChangeConflict, "manual-modification", ""
+		return res, ErrTargetModified
 	}
 	if !alreadyWritten {
 		written, err := adapter.Write(ctx, TargetWrite{

@@ -466,7 +466,7 @@ func TestIncrementalWithdrawDeleteIncompleteAndManualConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get batch-004: %v", err)
 	}
-	changeConflict, err := te.engine.queries().GetMigrationChange(ctx, store.GetMigrationChangeParams{BatchID: batch4.ID, EntityType: FixtureEntityType, OldID: "1", Action: ActionUpdate})
+	changeConflict, err := te.engine.queries().GetMigrationChange(ctx, store.GetMigrationChangeParams{BatchID: batch4.ID, EntityType: FixtureEntityType, OldID: "1", Action: ActionConflict})
 	if err != nil || changeConflict.Status != ChangeConflict || changeConflict.Reason != "manual-modification" {
 		t.Fatalf("conflict change row unexpected: %+v err=%v", changeConflict, err)
 	}

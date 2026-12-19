@@ -115,7 +115,7 @@ CREATE TABLE migration_changes (
 
     CONSTRAINT uq_migration_changes UNIQUE (batch_id, entity_type, old_id, action),
     CONSTRAINT ck_migration_changes_action CHECK (
-        action IN ('create', 'update', 'withdraw', 'delete', 'rollback')
+        action IN ('create', 'update', 'withdraw', 'delete', 'rollback', 'conflict')
     ),
     CONSTRAINT ck_migration_changes_status CHECK (
         status IN ('pending', 'applied', 'failed', 'skipped', 'conflict', 'rolled_back')

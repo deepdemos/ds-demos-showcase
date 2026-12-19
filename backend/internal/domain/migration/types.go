@@ -38,6 +38,8 @@ const (
 	ActionWithdraw = "withdraw"
 	ActionDelete   = "delete"
 	ActionRollback = "rollback"
+	// ActionConflict 只存放冲突报告，与 create/update 等变更行分开，避免覆盖已有 before-image/续跑记录。
+	ActionConflict = "conflict"
 )
 
 // migration_changes.status / migration_records.state 的取值。

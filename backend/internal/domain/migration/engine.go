@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -114,6 +115,41 @@ func (e *Engine) adapterFor(entityType string) (Adapter, error) {
 	return nil, fmt.Errorf("%w: %s", ErrUnsupportedEntity, entityType)
 }
 
+// recordConflictChange 把冲突报告写入独立的 action=conflict 行，绝不覆盖同批次同实体的
+// create/update/withdraw/delete 行，从而保留已应用或待续跑行的 before-image 与状态。
+func recordConflictChange(ctx context.Context, q *store.Queries, opts TargetOptions, batchID int64, entityType, oldID, newID, reason, targetDigest, contentDigest string, version int64) error {
+	_, err := q.UpsertMigrationChange(ctx, store.UpsertMigrationChangeParams{
+		BatchID: batchID, Env: opts.Env, Source: opts.Source, EntityType: entityType, OldID: oldID,
+		NewID: newID, Action: ActionConflict, Status: ChangeConflict, Reason: reason,
+		TargetDigestBefore: targetDigest, TargetDigestAfter: targetDigest,
+		ContentDigestBefore: contentDigest, ContentDigestAfter: contentDigest,
+		VersionBefore: version, VersionAfter: version,
+		TargetBefore: []byte("null"), TargetAfter: []byte("null"),
+	})
+	return err
+}
+
+// reusableUpdateChange 只有真正处于 pending/failed 且带合法 before-image 的 update 行才可续跑；
+// 冲突行或 before-image 被清空（null/空）的旧行必须按当前目标与账本值重建 before-image。
+func reusableUpdateChange(ch store.MigrationChange) bool {
+	if ch.Status != ChangePending && ch.Status != ChangeFailed {
+		return false
+	}
+	trimmed := bytes.TrimSpace(ch.TargetBefore)
+	return len(trimmed) > 0 && string(trimmed) != "null"
+}
+
+// failChange 统一把变更记为 failed 并更新返回值，避免每个分支重复写同一段错误处理。
+func (e *Engine) failChange(ctx context.Context, q *store.Queries, res ChangeItem, p store.UpsertMigrationChangeParams, status, reason string, err error) (ChangeItem, error) {
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	_ = markChangeStatus(ctx, q, p, status, reason, msg)
+	res.Status, res.Reason, res.Error = status, reason, msg
+	return res, err
+}
+
 func normalizeTargetOptions(opts TargetOptions) TargetOptions {
 	if strings.TrimSpace(opts.Source) == "" {
 		opts.Source = DefaultSource
@@ -207,25 +243,18 @@ func (e *Engine) Import(ctx context.Context, opts TargetOptions, pkg *Package) (
 				Action: PlanUnchanged, Status: ChangeSkipped, Reason: item.Reason, Version: item.Version,
 			})
 		case PlanConflict:
-			action := item.IntendedAction
-			if action == "" {
-				action = ActionCreate
+			intended := item.IntendedAction
+			if intended == "" {
+				intended = ActionCreate
 			}
-			before := []byte("null")
-			after := []byte("null")
-			if _, err := q.UpsertMigrationChange(ctx, store.UpsertMigrationChangeParams{
-				BatchID: batchID, Env: opts.Env, Source: opts.Source, EntityType: item.EntityType, OldID: item.OldID,
-				NewID: item.NewID, Action: action, Status: ChangeConflict, Reason: item.Reason,
-				TargetDigestBefore: item.TargetDigest, TargetDigestAfter: item.TargetDigest,
-				ContentDigestBefore: item.ContentDigest, ContentDigestAfter: item.ContentDigest,
-				VersionBefore: item.Version, VersionAfter: item.Version, TargetBefore: before, TargetAfter: after,
-			}); err != nil {
+			if err := recordConflictChange(ctx, q, opts, batchID, item.EntityType, item.OldID, item.NewID,
+				item.Reason, item.TargetDigest, item.ContentDigest, item.Version); err != nil {
 				return res, fmt.Errorf("记录冲突失败: %w", err)
 			}
 			res.Counts.Conflicts++
 			res.Items = append(res.Items, ChangeItem{
 				EntityType: item.EntityType, OldID: item.OldID, NewID: item.NewID, Slug: item.Slug,
-				Action: action, Status: ChangeConflict, Reason: item.Reason, Version: item.Version, ManualConflict: item.ManualConflict,
+				Action: intended, Status: ChangeConflict, Reason: item.Reason, Version: item.Version, ManualConflict: item.ManualConflict,
 			})
 		case PlanCreate, PlanUpdate, PlanWithdraw, PlanDelete:
 			entity := entityByOld[item.OldID]
