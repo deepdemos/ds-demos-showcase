@@ -169,3 +169,12 @@ test('入场期间系统切换为减少动态效果时移除九列节点', async
     window.matchMedia = original;
   }
 });
+
+test('显式 reducedMotion 关闭再打开后不重播九列入场层', () => {
+  const view = render(<ArchiveShowcase records={[]} loading />);
+  expect(view.container.querySelector(`.${styles.paperEntry}`)).not.toBeNull();
+  view.rerender(<ArchiveShowcase records={[]} loading reducedMotion />);
+  expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+  view.rerender(<ArchiveShowcase records={[]} loading reducedMotion={false} />);
+  expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+});

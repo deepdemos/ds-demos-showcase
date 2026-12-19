@@ -73,6 +73,7 @@ function ArchiveLoadingFallback({
   const headerRef = useRef<HTMLDivElement | null>(null);
   const barRef = useRef<HTMLElement | null>(null);
   const skipRevealOnMountRef = useRef(skipReveal);
+  const revealConsumedRef = useRef(false);
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
 
@@ -83,14 +84,14 @@ function ArchiveLoadingFallback({
   useLayoutEffect(() => {
     const root = rootRef.current;
     const header = headerRef.current;
-    if (
-      !root ||
-      !header ||
-      skipRevealOnMountRef.current ||
-      reducedMotion ||
-      prefersReducedMotion()
-    ) {
-      if (root) root.dataset.dissolving = 'false';
+    if (!root || !header) return;
+    if (revealConsumedRef.current) {
+      root.dataset.dissolving = 'false';
+      return;
+    }
+    revealConsumedRef.current = true;
+    if (skipRevealOnMountRef.current || reducedMotion || prefersReducedMotion()) {
+      root.dataset.dissolving = 'false';
       return;
     }
 
@@ -172,9 +173,12 @@ export function ArchiveShowcase({
 }: ArchiveShowcaseProps) {
   const systemReducedMotion = useSystemReducedMotion();
   // 九列入场只在挂载时决定是否播放一次；系统偏好变化由 ArchivePaperColumns 清理并锁存。
-  const [entranceAllowed] = useState(
+  const [entranceAllowed, setEntranceAllowed] = useState(
     () => !(Boolean(props.reducedMotion) || prefersReducedMotion()),
   );
+  useEffect(() => {
+    if (props.reducedMotion) setEntranceAllowed(false);
+  }, [props.reducedMotion]);
   const [LazyArchiveShowcase, setLazyArchiveShowcase] = useState(createArchiveShowcaseLazy);
   const [runtimeFailed, setRuntimeFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
