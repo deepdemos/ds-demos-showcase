@@ -31,7 +31,7 @@
 - PR 标题必须是单一 Conventional Commit 类型（scope 允许字母/数字/点/连字符，可用 !）。
 - 一个 PR 只允许一类修改：功能、重构、格式化、文档不能混在一起；review 必须确认。
 - pr-guard 只限**改动文件数**：**手写部分** ≤20 个文件；超过直接打回，按“一类一 PR”拆分。
-- **改动文件清单按完整分页核对**：CI 用 `gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename | @json'` 拉全量文件名（每行一个 JSON 字符串，文件名里的换行、竖线、首尾空格等由 JSON 转义，避免被逐行或按竖线切分误读）；`gh pr view --json files` 只返回第一页（最多 100 个），不能当完整清单。`pr-guard` 在任何豁免之前核对清单条数与 PR payload 的 `changed_files`：清单格式非法、读取失败、请求失败、截断或数量不一致一律直接失败，不按部分结果放行，也不退回 `changed_files` 估算。纯文档豁免与生成目录/字体分片规则只在清单完整核对通过后生效。
+- **改动文件清单按完整分页核对**：CI 用 `gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename | @json'` 拉全量文件名（每行一个 JSON 字符串，文件名里的换行、竖线、首尾空格等由 JSON 转义，避免被逐行或按竖线切分误读）；`gh pr view --json files` 只返回第一页（最多 100 个），不能当完整清单。CI 在抓取清单前后各读取一次 PR 快照（`head.sha` / `changed_files`），要求两次一致且等于事件 payload 的 `pull_request.head.sha` / `changed_files`；`pr-guard` 在任何豁免之前核对清单条数与 `changed_files` 且拒绝重复路径：快照缺失/无效、版本漂移、清单格式非法、读取失败、请求失败、截断、重复路径或数量不一致一律直接失败，不按部分结果放行，也不退回 `changed_files` 估算。纯文档豁免与生成目录/字体分片规则只在清单完整核对通过后生效。
 - **pr-guard 不限行数**。行数曾是「可 review 性」的代理，但在本仓库被生成物证明不可靠——一次契约改动会连带重生成上百行机器产物，按总量卡只会逼人砍测试。**单个文件多大由 `file-size` 管**（>500 行警告，>800 行失败），那才是「读不动」的直接判据。
 - **生成物不计入文件数**：`backend/internal/api/`（oapi-codegen）、`backend/internal/store/`（sqlc）、`web/src/api/gen/`（orval）三个目录下的文件不参与统计。它们不靠人眼 review，而是由 `contract` job「重新生成后 `git diff --exit-code`」校验，那道门禁比任何行数规则都可靠。往这份白名单加路径 = 声明该目录不再手写，需在 PR 说明里讲清；要放的是手写文件，正确做法是把它挪出去。当前 default（classic）的源码在 `web/`；其余前端源码由 `frontends.json.sources` 决定（目标态），每套前端有各自的生成目录，分别按同一规则校验。
 - **纯文档 PR 豁免规模上限**：改动全部位于 `docs/` 下时只校验标题类型与 issue 关联，不校验行数与文件数——设计文档天然上千行，按 500 行切会把一份连贯的设计切碎。混入任何非 `docs/` 文件即恢复规模校验（fail-closed）。
@@ -177,9 +177,9 @@ SQL（`backend/db/queries/demos.sql`）、Go（`backend/internal/httpapi/publish
 
 - dev / main / release 保留 PR 锁：只能经 PR 合并，required checks + 对话解决必须通过；不强制其他 owner approve。
 - 所有 review 结论必须用 gh pr review 提交到 PR（--comment / --request-changes；本地查看分支可用 SSH git fetch），普通 issue comment 不算，不能只在聊天里说“看过了”；作者可在无阻断项后自行合并。
-- 独立评审必须由非 PR 作者（GitHub 登录名与 PR 作者不同，大小写不敏感）提交；作者自己的 COMMENTED / APPROVED 不能充当独立评审。不强制 APPROVE 门槛，独立评审提交 CHANGES_REQUESTED 时仍由分支规则阻止合并。
-- review 评论必须晚于最新 commit；push 后旧 review 失效，必须重新 review。已撤销（DISMISSED）、待提交（PENDING）或身份无法确认（缺少 user.login）的 review 不能充当独立评审。review 提交后重跑 pr-guard（gh run rerun <run-id> --failed）或等下一次 CI，避免旧红色结果留在 required check 上。
-- CI 的 pr-guard 会分页读取全部 review，要求 PR 上至少有一条非 PR 作者、晚于最新 commit、body ≥10 字符的有效 review，并校验最新有效独立 review 的结论落地；只有作者自评、评审过期、已撤销或缺身份记录都会直接红。作者随后提交的评论不会覆盖独立评审的结论。
+- 独立评审必须由非 PR 作者（GitHub 登录名与 PR 作者不同，大小写不敏感）提交；作者自己的 COMMENTED / APPROVED 不能充当独立评审。不强制 APPROVE 门槛；非 PR 作者提交未撤销的 CHANGES_REQUESTED（请求修改）阻断评审时 pr-guard 直接失败（分支规则同样阻止合并）。
+- review 评论必须晚于最新 commit；push 后旧 review 失效，必须重新 review。已撤销（DISMISSED）、待提交（PENDING）或身份无法确认（缺少 user.login）的 review 不能充当独立评审；后到的撤销不会被较早的有效评审掩盖，缺失原因按最新一条非作者评审状态提示（历史 DISMISSED 不覆盖更晚的过期/待提交状态）。review 提交后重跑 pr-guard（gh run rerun <run-id> --failed）或等下一次 CI，避免旧红色结果留在 required check 上。
+- CI 的 pr-guard 会分页读取全部 review，要求 PR 上至少有一条非 PR 作者、晚于最新 commit、body ≥10 字符的有效 review，并校验有效独立 review 的结论落地；后续没有结论落地段落的普通非作者短评（COMMENTED / APPROVED）不会覆盖较早带结论落地的有效评审，但新的 CHANGES_REQUESTED 阻断评审、后到的撤销、过期、结论格式错误、只有作者自评或缺身份记录都会直接红。作者随后提交的评论不会覆盖独立评审的结论。
 - review 中遇到不确定的问题，必须要求作者先 ask 用户/负责人并记录结论；未经确认的假设视为潜在问题，禁止合并。
 
 ### review 结论落地（`check-review.mjs` 会校验）
@@ -238,7 +238,7 @@ review 正文里必须有一段 `## 结论落地`：
 - [ ] 手写部分改动 ≤20 个文件（三个生成目录不计入）；改动清单已按完整分页核对且与 GitHub `changed_files` 一致；行数不限，但单文件 >500 行会告警，>800 行直接失败。
 - [ ] file-size 警告文件是否被触碰；>800 行是否拆分。
 - [ ] CI 全绿：backend / frontend / ui-contract / file-size / contract / pr-guard / e2e（e2e 也是 required check）。
-- [ ] review 评论晚于最新 commit、由非 PR 作者提交；push 后已重新独立 review。
+- [ ] review 评论晚于最新 commit、由非 PR 作者提交且无未撤销的请求修改；push 后已重新独立 review。
 - [ ] 不确定的问题已 ask 并记录；没有未经确认的假设。
 - [ ] 有测试；bug 修复有复现测试；无占位/未使用代码。
 - [ ] 输入/上传/鉴权/SQL/密钥等安全边界无缺口。
@@ -254,7 +254,7 @@ review 正文里必须有一段 `## 结论落地`：
 | ui-contract | 控件库、Dev Room、注册名、接线检查（按变种/每套前端分别跑） |
 | file-size | 单文件 >500 警告，>800 失败；脚本自检 |
 | contract | 契约（目录表引用一致）、表结构静态检查、可变常量锚点、迁移门禁、**契约兼容**、**真库校验** |
-| pr-guard | issue 关联、单一标题、完整分页改动清单核对（与 `changed_files` 一致，失败/截断/不一致直接红）、手写部分 ≤20 文件（生成物不计，行数不限）、必须存在晚于最新 commit、由非 PR 作者提交且结论落地的有效 review 评论（分页读取） |
+| pr-guard | issue 关联、单一标题、完整分页改动清单核对（抓取前后快照与事件 `head.sha` / `changed_files` 一致、无重复路径，失败/截断/版本漂移/不一致直接红）、手写部分 ≤20 文件（生成物不计，行数不限）、必须存在晚于最新 commit、由非 PR 作者提交且结论落地的有效 review 评论（分页读取；普通短评不覆盖有效评审，但不忽略新的阻断、撤销、过期或结论格式错误） |
 | e2e | 浏览器用例（真 Chromium + 真 API + 真 PG）：六个页面能打开、跳转落点对、代理没漏配，以及投稿→审核→发布→公开可见整条闭环。**required check** |
 
 - required checks：backend、frontend、ui-contract、file-size、contract、pr-guard、e2e（三个长期分支都启用）。`contract` 自 2026-11-01 起加入（ruleset `protect-dev` / `protect-main-release` 同步更新）。
