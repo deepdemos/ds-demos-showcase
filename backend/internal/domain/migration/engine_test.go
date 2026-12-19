@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -496,5 +497,159 @@ func TestIncrementalWithdrawDeleteIncompleteAndManualConflict(t *testing.T) {
 	rec2 := te.record("2")
 	if rec2.State != RecordWithdrawn || te.object(rec2.NewID).Visible {
 		t.Fatalf("withdrawn object must stay hidden: %+v %+v", rec2, te.object(rec2.NewID))
+	}
+}
+
+// 用 #868 的真实导出器从合成旧站导出批次包（不携带 #868 提交，仅在脚本存在或通过
+// LEGACY_EXPORT_SCRIPT_DIR 指向只读快照时执行），验证真实 manifest 的 skipped 数组/
+// 摘要/文件完全兼容，且破坏后仍按 incomplete-export 处理。
+func TestLoadPackageActualLegacyExportPackage(t *testing.T) {
+	scriptDir := os.Getenv("LEGACY_EXPORT_SCRIPT_DIR")
+	if scriptDir == "" {
+		repoRoot, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+		if err != nil {
+			t.Fatal(err)
+		}
+		scriptDir = filepath.Join(repoRoot, "scripts")
+	}
+	for _, rel := range []string{"legacy-export.mjs", filepath.Join("legacy-export", "test-fixture.mjs")} {
+		if _, err := os.Stat(filepath.Join(scriptDir, rel)); err != nil {
+			t.Skipf("#868 导出脚本不在当前工作树（%s），跳过真实导出回归: %v", rel, err)
+		}
+	}
+	root := t.TempDir()
+	nodeScript := `
+import path from 'node:path';
+import fsp from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { randomBytes } from 'node:crypto';
+const scripts = process.env.LEGACY_EXPORT_SCRIPT_DIR;
+const root = process.env.LEGACY_EXPORT_OUT_ROOT;
+const { createSyntheticLegacySite } = await import(pathToFileURL(path.join(scripts, 'legacy-export', 'test-fixture.mjs')).href);
+const { runExport } = await import(pathToFileURL(path.join(scripts, 'legacy-export', 'export.mjs')).href);
+const { extractPackage } = await import(pathToFileURL(path.join(scripts, 'legacy-export', 'bundle.mjs')).href);
+const { excludedDirReason, excludedFileReason } = await import(pathToFileURL(path.join(scripts, 'legacy-export', 'file-rules.mjs')).href);
+async function exportSite(site, base, batch) {
+  const key = randomBytes(32);
+  const result = await runExport({ sqlitePath: site.sqlitePath, worksRoot: site.worksRoot, outDir: path.join(base, 'out'), tempRoot: path.join(base, 'tmp'), batch, key });
+  const extracted = path.join(base, 'extracted');
+  await extractPackage({ packageDir: result.packageDir, key, destDir: extracted });
+  return extracted;
+}
+const nonEmptySite = createSyntheticLegacySite(path.join(root, 'nonempty-site'));
+try {
+  const extractedNonEmpty = await exportSite(nonEmptySite, path.join(root, 'nonempty'), 'batch-868-e2e');
+  process.stdout.write('EXTRACTED_NONEMPTY=' + extractedNonEmpty + '\n');
+} finally { nonEmptySite.close(); }
+const cleanSite = createSyntheticLegacySite(path.join(root, 'clean-site'));
+try {
+  const allow = new Set(['demos','prompts','users','models','model_aliases','demo_models','tags','demo_tags','tasks','demo_tasks']);
+  const rows = cleanSite.db.prepare('SELECT id, slug, status, sites FROM demos').all();
+  const keepSlugs = new Set();
+  const removeIds = [];
+  for (const row of rows) {
+    const tokens = String(row.sites || '').split(',').map((s) => s.trim().toLowerCase());
+    const validSlug = typeof row.slug === 'string' && row.slug && row.slug !== '.' && row.slug !== '..' && !/[/\\\0]/.test(row.slug);
+    if (row.status === 'approved' && tokens.includes('deep') && validSlug) keepSlugs.add(row.slug);
+    else removeIds.push(row.id);
+  }
+  for (const id of removeIds) {
+    for (const rel of ['demo_models','demo_tags','demo_tasks']) cleanSite.db.prepare('DELETE FROM ' + rel + ' WHERE demo_id = ?').run(id);
+    cleanSite.db.prepare('DELETE FROM demos WHERE id = ?').run(id);
+  }
+  const tables = cleanSite.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
+  for (const name of tables) if (!allow.has(name)) cleanSite.db.exec('DROP TABLE "' + name.replaceAll('"', '""') + '"');
+  const worksRoot = cleanSite.worksRoot;
+  for (const entry of await fsp.readdir(worksRoot)) {
+    if (entry !== 'demos' && entry !== 'media') await fsp.rm(path.join(worksRoot, entry), { recursive: true, force: true });
+  }
+  async function prune(dir, relPrefix) {
+    let entries = [];
+    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const rel = relPrefix ? relPrefix + '/' + entry.name : entry.name;
+      const full = path.join(dir, entry.name);
+      const st = await fsp.lstat(full);
+      if (st.isSymbolicLink() || (!st.isDirectory() && !st.isFile())) { await fsp.rm(full, { recursive: true, force: true }); continue; }
+      if (st.isDirectory()) {
+        if (excludedDirReason(entry.name)) { await fsp.rm(full, { recursive: true, force: true }); continue; }
+        await prune(full, rel);
+      } else if (excludedFileReason(rel)) {
+        await fsp.rm(full, { force: true });
+      }
+    }
+  }
+  const demosDir = path.join(worksRoot, 'demos');
+  for (const entry of await fsp.readdir(demosDir, { withFileTypes: true })) {
+    const full = path.join(demosDir, entry.name);
+    if (!keepSlugs.has(entry.name) || !entry.isDirectory()) { await fsp.rm(full, { recursive: true, force: true }); continue; }
+    for (const sub of await fsp.readdir(full)) if (sub !== 'files') await fsp.rm(path.join(full, sub), { recursive: true, force: true });
+    try { await prune(path.join(full, 'files'), ''); } catch {}
+  }
+  try { await prune(path.join(worksRoot, 'media'), ''); } catch {}
+  const extractedEmpty = await exportSite(cleanSite, path.join(root, 'empty'), 'batch-868-empty');
+  process.stdout.write('EXTRACTED_EMPTY=' + extractedEmpty + '\n');
+} finally { cleanSite.close(); }
+`
+	cmd := exec.Command("node", "--input-type=module", "-e", nodeScript)
+	cmd.Env = append(os.Environ(), "LEGACY_EXPORT_SCRIPT_DIR="+scriptDir, "LEGACY_EXPORT_OUT_ROOT="+root)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("执行 #868 合成数据导出失败: %v\n%s", err, out)
+	}
+	extractedNonEmpty, extractedEmpty := "", ""
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(line, "EXTRACTED_NONEMPTY=") {
+			extractedNonEmpty = strings.TrimSpace(strings.TrimPrefix(line, "EXTRACTED_NONEMPTY="))
+		}
+		if strings.HasPrefix(line, "EXTRACTED_EMPTY=") {
+			extractedEmpty = strings.TrimSpace(strings.TrimPrefix(line, "EXTRACTED_EMPTY="))
+		}
+	}
+	if extractedNonEmpty == "" || extractedEmpty == "" {
+		t.Fatalf("未找到 #868 导出目录标记: %s", out)
+	}
+	pkgNonEmpty, err := LoadPackage(extractedNonEmpty)
+	if err != nil || !pkgNonEmpty.Complete {
+		t.Fatalf("真实 #868 非空跳过项导出包必须完整可读: err=%v reasons=%v", err, pkgNonEmpty.CompletenessReasons)
+	}
+	if pkgNonEmpty.Manifest.AllowlistVersion != "old-stack-docs-v3" ||
+		len(pkgNonEmpty.Manifest.Skipped.Filesystem) == 0 || len(pkgNonEmpty.Manifest.Skipped.Tables) == 0 {
+		t.Fatalf("真实导出 skipped 数组/allowlist 未按预期解析: version=%s skipped=%+v",
+			pkgNonEmpty.Manifest.AllowlistVersion, pkgNonEmpty.Manifest.Skipped)
+	}
+	pkgEmpty, err := LoadPackage(extractedEmpty)
+	if err != nil || !pkgEmpty.Complete {
+		t.Fatalf("真实 #868 空跳过项导出包必须完整可读: err=%v reasons=%v", err, pkgEmpty.CompletenessReasons)
+	}
+	if pkgEmpty.Manifest.Skipped.Filesystem == nil || len(pkgEmpty.Manifest.Skipped.Filesystem) != 0 ||
+		pkgEmpty.Manifest.Skipped.Tables == nil || len(pkgEmpty.Manifest.Skipped.Tables) != 0 ||
+		pkgEmpty.Manifest.Skipped.Demos == nil || len(pkgEmpty.Manifest.Skipped.Demos) != 0 || pkgEmpty.Manifest.Skipped.Items != 0 {
+		t.Fatalf("真实导出空 skipped 数组未按预期解析: %+v", pkgEmpty.Manifest.Skipped)
+	}
+	extracted := extractedNonEmpty
+	manifestPath := filepath.Join(extracted, "manifest.json")
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["source"].(map[string]any)["second"] = nil
+	patched, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath, append(patched, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	incomplete, err := LoadPackage(extracted)
+	if err != nil || incomplete.Complete || !strings.Contains(strings.Join(incomplete.CompletenessReasons, "|"), "missing-second-snapshot") {
+		t.Fatalf("不完整的真实导出包必须按 incomplete-export 拒绝: err=%v complete=%v reasons=%v", err, incomplete.Complete, incomplete.CompletenessReasons)
+	}
+	if insp := Inspect(incomplete); insp.Status != StatusIncompleteExport {
+		t.Fatalf("incomplete inspect status=%s", insp.Status)
 	}
 }

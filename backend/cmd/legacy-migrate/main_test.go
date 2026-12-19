@@ -100,7 +100,7 @@ func TestRunCLIInspectSyntheticPackage(t *testing.T) {
 		"files":        map[string]any{"count": 0, "bytes": 0, "digest": sha256HexTest(nil), "entries": []any{}},
 		"quarantine":   map[string]any{"count": 0},
 		"missingFiles": []any{},
-		"skipped":      map[string]any{"demos": []any{}},
+		"skipped":      map[string]any{"items": 0, "byReason": map[string]any{}, "filesystem": []any{}, "demos": []any{}, "tables": []any{}},
 		"recheck":      map[string]any{"changes": []any{}, "appeared": []any{}, "summary": map[string]any{}},
 		"summary": map[string]any{
 			"candidateWorks": 1, "exportedWorks": 1, "quarantinedWorks": 0, "excludedDemos": 0,
@@ -220,7 +220,7 @@ func writeCLIIncoming(t *testing.T, root, batch string, demoIDs []int, excluded 
 		"files":        map[string]any{"count": 0, "bytes": 0, "digest": emptySHA, "entries": []any{}},
 		"quarantine":   map[string]any{"count": 0},
 		"missingFiles": []any{},
-		"skipped":      map[string]any{"items": len(excludedDemos), "byReason": byReason, "demos": excludedDemos, "filesystem": 0, "tables": 0},
+		"skipped":      map[string]any{"items": len(excludedDemos), "byReason": byReason, "filesystem": []any{}, "demos": excludedDemos, "tables": []any{}},
 		"recheck":      map[string]any{"changes": []any{}, "appeared": []any{}, "summary": map[string]any{}},
 		"summary": map[string]any{
 			"candidateWorks": len(ids) + len(excludedDemos), "exportedWorks": len(ids), "quarantinedWorks": 0, "excludedDemos": len(excludedDemos),

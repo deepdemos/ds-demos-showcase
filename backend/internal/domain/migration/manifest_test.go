@@ -55,20 +55,22 @@ type testRecheckSpec struct {
 }
 
 type testPackageSpec struct {
-	Batch            string
-	CreatedAt        string
-	SourceCapturedAt string
-	Demos            []testDemoSpec
-	Excluded         []testExcludedSpec
-	RecheckChanges   []testRecheckSpec
-	MissingFiles     []ManifestMissing
-	OmitSecond       bool
-	TamperDemosSHA   bool
-	MissingDemosFile bool
-	TamperFirstFile  bool
-	OmitTable        string
-	FileOrder        []string
-	PatchManifest    func(map[string]any)
+	Batch             string
+	CreatedAt         string
+	SourceCapturedAt  string
+	Demos             []testDemoSpec
+	Excluded          []testExcludedSpec
+	RecheckChanges    []testRecheckSpec
+	MissingFiles      []ManifestMissing
+	SkippedFilesystem []SkippedFileEntry
+	SkippedTables     []SkippedTableEntry
+	OmitSecond        bool
+	TamperDemosSHA    bool
+	MissingDemosFile  bool
+	TamperFirstFile   bool
+	OmitTable         string
+	FileOrder         []string
+	PatchManifest     func(map[string]any)
 }
 
 func sha256String(data []byte) string {
@@ -233,6 +235,25 @@ func writeTestPackage(t *testing.T, root string, spec testPackageSpec) string {
 		excluded = append(excluded, map[string]any{"id": ex.ID, "slug": ex.Slug, "reason": ex.Reason, "scope": "demo"})
 		excludedReasons[ex.Reason]++
 	}
+	filesystemSkipped := spec.SkippedFilesystem
+	if filesystemSkipped == nil {
+		filesystemSkipped = []SkippedFileEntry{}
+	}
+	tableSkipped := spec.SkippedTables
+	if tableSkipped == nil {
+		tableSkipped = []SkippedTableEntry{}
+	}
+	byReason := map[string]int{}
+	for _, ex := range spec.Excluded {
+		byReason[ex.Reason]++
+	}
+	for _, item := range filesystemSkipped {
+		byReason[item.Reason]++
+	}
+	for _, item := range tableSkipped {
+		byReason[item.Reason]++
+	}
+	skippedItems := len(excluded) + len(filesystemSkipped) + len(tableSkipped)
 	recheckChanges := make([]map[string]any, 0, len(spec.RecheckChanges))
 	recheckSummary := map[string]int{"edited": 0, "withdrawn": 0, "deleted": 0, "filesChanged": 0, "reExported": 0, "excluded": 0, "quarantinedUnstable": 0}
 	for _, ch := range spec.RecheckChanges {
@@ -285,7 +306,7 @@ func writeTestPackage(t *testing.T, root string, spec testPackageSpec) string {
 		"quarantine":   map[string]any{"count": 0, "blobCount": 0, "blobBytes": 0, "entries": []any{}},
 		"missingFiles": missing,
 		"skipped": map[string]any{
-			"items": len(excluded), "byReason": excludedReasons, "demos": excluded, "filesystem": 0, "tables": 0,
+			"items": skippedItems, "byReason": byReason, "filesystem": filesystemSkipped, "demos": excluded, "tables": tableSkipped,
 		},
 		"recheck": map[string]any{
 			"changes": recheckChanges, "appeared": []any{}, "summary": recheckSummary,
@@ -456,6 +477,75 @@ func TestLoadPackageIncompleteVariants(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoadPackageAcceptsLegacyExportSkippedArrays(t *testing.T) {
+	t.Run("empty skipped arrays remain complete", func(t *testing.T) {
+		pkgDir := writeTestPackage(t, filepath.Join(t.TempDir(), "incoming"), testPackageSpec{
+			Demos: []testDemoSpec{{ID: 1, Slug: "alpha", Title: "Alpha"}},
+		})
+		pkg, err := LoadPackage(pkgDir)
+		if err != nil || !pkg.Complete {
+			t.Fatalf("empty skipped arrays must load complete: err=%v reasons=%v", err, pkg.CompletenessReasons)
+		}
+		if pkg.Manifest.Skipped.Filesystem == nil || len(pkg.Manifest.Skipped.Filesystem) != 0 ||
+			pkg.Manifest.Skipped.Tables == nil || len(pkg.Manifest.Skipped.Tables) != 0 {
+			t.Fatalf("empty skipped arrays must decode as non-nil empty slices: %+v", pkg.Manifest.Skipped)
+		}
+	})
+	t.Run("non-empty skipped arrays and demos load complete", func(t *testing.T) {
+		pkgDir := writeTestPackage(t, filepath.Join(t.TempDir(), "incoming"), testPackageSpec{
+			Demos:    []testDemoSpec{{ID: 1, Slug: "alpha", Title: "Alpha"}},
+			Excluded: []testExcludedSpec{{ID: 9, Slug: "private", Reason: "status-pending"}},
+			SkippedFilesystem: []SkippedFileEntry{
+				{Path: "downloads", Reason: "temp-download", Kind: "dir", Scope: "top-level"},
+				{Path: "demos/alpha/files/tmp", Reason: "temp-download", Kind: "dir", Scope: "work"},
+			},
+			SkippedTables: []SkippedTableEntry{{Table: "session_logs", Reason: "session-trail", Scope: "table"}},
+		})
+		pkg, err := LoadPackage(pkgDir)
+		if err != nil || !pkg.Complete {
+			t.Fatalf("non-empty skipped arrays must load complete: err=%v reasons=%v", err, pkg.CompletenessReasons)
+		}
+		if len(pkg.Manifest.Skipped.Filesystem) != 2 || len(pkg.Manifest.Skipped.Tables) != 1 ||
+			pkg.Manifest.Skipped.Items != 4 || pkg.Manifest.Skipped.ByReason["temp-download"] != 2 {
+			t.Fatalf("skipped arrays not preserved: %+v", pkg.Manifest.Skipped)
+		}
+	})
+	t.Run("missing skipped arrays make package incomplete", func(t *testing.T) {
+		pkgDir := writeTestPackage(t, filepath.Join(t.TempDir(), "incoming"), testPackageSpec{
+			Demos: []testDemoSpec{{ID: 1, Slug: "alpha", Title: "Alpha"}},
+			PatchManifest: func(m map[string]any) {
+				skipped := m["skipped"].(map[string]any)
+				delete(skipped, "filesystem")
+				delete(skipped, "tables")
+			},
+		})
+		pkg, err := LoadPackage(pkgDir)
+		if err != nil {
+			t.Fatalf("missing skipped arrays should report incomplete, not parse error: %v", err)
+		}
+		joined := strings.Join(pkg.CompletenessReasons, "|")
+		if pkg.Complete || !strings.Contains(joined, "missing-skipped-filesystem") || !strings.Contains(joined, "missing-skipped-tables") {
+			t.Fatalf("missing skipped arrays reasons unexpected: complete=%v reasons=%v", pkg.Complete, pkg.CompletenessReasons)
+		}
+		if insp := Inspect(pkg); insp.Status != StatusIncompleteExport {
+			t.Fatalf("inspect status expected incomplete-export, got %s", insp.Status)
+		}
+	})
+	t.Run("old integer skipped fields are rejected by parser", func(t *testing.T) {
+		pkgDir := writeTestPackage(t, filepath.Join(t.TempDir(), "incoming"), testPackageSpec{
+			Demos: []testDemoSpec{{ID: 1, Slug: "alpha", Title: "Alpha"}},
+			PatchManifest: func(m map[string]any) {
+				skipped := m["skipped"].(map[string]any)
+				skipped["filesystem"] = 0
+				skipped["tables"] = 0
+			},
+		})
+		if _, err := LoadPackage(pkgDir); err == nil {
+			t.Fatal("integer skipped.filesystem/tables must fail JSON decode")
+		}
+	})
 }
 
 func TestLoadPackageRejectsBadManifestAndUnsafeFilePaths(t *testing.T) {

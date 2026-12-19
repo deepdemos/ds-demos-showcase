@@ -387,12 +387,8 @@ func TestRollbackCreateManualEditAndSlugConflictProtection(t *testing.T) {
 		if err != nil || conflictRow.Status != ChangeConflict || !strings.Contains(conflictRow.Reason, "target-slug-conflict:pre-taken") {
 			t.Fatalf("slug conflict must be recorded as separate conflict action row: %+v err=%v", conflictRow, err)
 		}
-		if _, err := te.engine.queries().UpsertMigrationChange(ctx, store.UpsertMigrationChangeParams{
-			BatchID: batch2.ID, Env: "pre", Source: "legacy", EntityType: FixtureEntityType, OldID: "1", NewID: rec.NewID,
-			Action: ActionUpdate, Status: ChangeConflict, Reason: "legacy-cleared-before-image",
-			TargetBefore: []byte("null"), TargetAfter: []byte("null"),
-		}); err != nil {
-			t.Fatalf("seed legacy conflict update row: %v", err)
+		if _, err := te.engine.queries().GetMigrationChange(ctx, store.GetMigrationChangeParams{BatchID: batch2.ID, EntityType: FixtureEntityType, OldID: "1", Action: ActionUpdate}); err == nil {
+			t.Fatal("first slug conflict must not create an update row that could overwrite before-image")
 		}
 		te.editObject("pre-taken", func(o *FixtureObject) { o.Slug = "taken-other" })
 		planRetry, err := te.engine.Plan(ctx, te.opts(), pkg2)
@@ -427,6 +423,50 @@ func TestRollbackCreateManualEditAndSlugConflictProtection(t *testing.T) {
 		}
 		if restored := te.record("1"); restored.Version != rec.Version || restored.Batch != "batch-001" || restored.ContentDigest != rec.ContentDigest {
 			t.Fatalf("rollback after slug-conflict retry record unexpected: %+v", restored)
+		}
+	})
+
+	t.Run("legacy cleared-before-image conflict update row is rebuilt on retry", func(t *testing.T) {
+		te := newTestEnv(t)
+		ctx := context.Background()
+		pkg1 := te.pkg(testPackageSpec{Batch: "batch-001", Demos: []testDemoSpec{{ID: 1, Slug: "alpha", Title: "V1"}}})
+		if _, err := te.engine.Import(ctx, te.opts(), pkg1); err != nil {
+			t.Fatalf("import batch1: %v", err)
+		}
+		rec := te.record("1")
+		pkg2 := te.pkg(testPackageSpec{Batch: "batch-002", Demos: []testDemoSpec{{ID: 1, Slug: "alpha", Title: "V2"}}})
+		batchID, err := te.engine.queries().InsertMigrationBatch(ctx, store.InsertMigrationBatchParams{
+			Env: "pre", Source: "legacy", Batch: "batch-002", ManifestSha256: pkg2.ManifestSHA256,
+			AllowlistVersion: pkg2.Manifest.AllowlistVersion, Status: BatchImporting, Report: []byte("{}"),
+		})
+		if err != nil {
+			t.Fatalf("seed batch-002: %v", err)
+		}
+		if _, err := te.engine.queries().UpsertMigrationChange(ctx, store.UpsertMigrationChangeParams{
+			BatchID: batchID, Env: "pre", Source: "legacy", EntityType: FixtureEntityType, OldID: "1", NewID: rec.NewID,
+			Action: ActionUpdate, Status: ChangeConflict, Reason: "legacy-cleared-before-image",
+			TargetBefore: []byte("null"), TargetAfter: []byte("null"),
+		}); err != nil {
+			t.Fatalf("seed legacy conflict update row: %v", err)
+		}
+		imp, err := te.engine.Import(ctx, te.opts(), pkg2)
+		if err != nil || imp.Counts.Updated != 1 || imp.Counts.Conflicts != 0 {
+			t.Fatalf("retry with legacy conflict row unexpected: err=%v %+v", err, imp)
+		}
+		updRow, err := te.engine.queries().GetMigrationChange(ctx, store.GetMigrationChangeParams{BatchID: batchID, EntityType: FixtureEntityType, OldID: "1", Action: ActionUpdate})
+		if err != nil || updRow.Status != ChangeApplied {
+			t.Fatalf("update row after retry unexpected: %+v err=%v", updRow, err)
+		}
+		var beforeObj FixtureObject
+		if err := json.Unmarshal(updRow.TargetBefore, &beforeObj); err != nil || beforeObj.Title != "V1" {
+			t.Fatalf("before-image was not rebuilt: %s err=%v", updRow.TargetBefore, err)
+		}
+		rb, err := te.engine.Rollback(ctx, te.rollbackOpts("batch-002"))
+		if err != nil || rb.Status != StatusRolledBack || rb.Counts.Restored != 1 {
+			t.Fatalf("rollback after legacy row retry unexpected: err=%v %+v", err, rb)
+		}
+		if obj := te.object(rec.NewID); obj.Title != "V1" {
+			t.Fatalf("rollback must restore V1: %+v", obj)
 		}
 	})
 
@@ -475,8 +515,15 @@ func TestRollbackCreateManualEditAndSlugConflictProtection(t *testing.T) {
 		if err != nil || rbConflict.Status != StatusRollbackPartial || rbConflict.Counts.Conflicts != 1 || rbConflict.Counts.Restored != 0 {
 			t.Fatalf("rollback must report manual conflict instead of silently skipping: err=%v %+v", err, rbConflict)
 		}
+		if len(rbConflict.Items) != 1 || rbConflict.Items[0].Status != ChangeConflict || rbConflict.Items[0].Reason != "manual-modification" {
+			t.Fatalf("rollback must explicitly report manual-modification item: %+v", rbConflict.Items)
+		}
 		if obj := te.object(rec2.NewID); obj.Title != "HUMAN V3" {
 			t.Fatalf("manual edit must be preserved during conflicted rollback: %+v", obj)
+		}
+		updAfterConflict, err := te.engine.queries().GetMigrationChange(ctx, store.GetMigrationChangeParams{BatchID: batch2.ID, EntityType: FixtureEntityType, OldID: "1", Action: ActionUpdate})
+		if err != nil || updAfterConflict.Status != ChangeApplied || !strings.Contains(string(updAfterConflict.TargetBefore), "V1") {
+			t.Fatalf("applied update before-image must survive conflicted rollback: %+v err=%v", updAfterConflict, err)
 		}
 		te.editObject(rec2.NewID, func(o *FixtureObject) { o.Title = "V2" })
 		target, err := te.adapter.Read(ctx, FixtureEntityType, rec2.NewID)

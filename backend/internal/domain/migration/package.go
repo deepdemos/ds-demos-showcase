@@ -412,3 +412,70 @@ func BuildFixtureEntities(pkg *Package, env, source string) ([]SourceEntity, err
 	}
 	return entities, nil
 }
+
+func (p *Package) validateSkipped() {
+	m := &p.Manifest
+	if m.Skipped == nil {
+		p.addReason("missing-skipped-block")
+	} else {
+		if m.Skipped.Demos == nil {
+			p.addReason("missing-skipped-demos")
+		}
+		if m.Skipped.Filesystem == nil {
+			p.addReason("missing-skipped-filesystem")
+		}
+		if m.Skipped.Tables == nil {
+			p.addReason("missing-skipped-tables")
+		}
+		if m.Skipped.ByReason == nil {
+			p.addReason("missing-skipped-by-reason")
+		}
+		for _, item := range m.Skipped.Filesystem {
+			if strings.TrimSpace(item.Path) == "" || strings.TrimSpace(item.Reason) == "" {
+				p.addReason("invalid-skipped-filesystem-entry")
+				break
+			}
+		}
+		for _, item := range m.Skipped.Tables {
+			if strings.TrimSpace(item.Table) == "" || strings.TrimSpace(item.Reason) == "" {
+				p.addReason("invalid-skipped-table-entry")
+				break
+			}
+		}
+		totalSkipped := len(m.Skipped.Filesystem) + len(m.Skipped.Demos) + len(m.Skipped.Tables)
+		if m.Skipped.Items != totalSkipped {
+			p.addReason("skipped-items-mismatch:%d!=%d", m.Skipped.Items, totalSkipped)
+		}
+		expectedByReason := map[string]int{}
+		for _, item := range m.Skipped.Filesystem {
+			expectedByReason[item.Reason]++
+		}
+		for _, item := range m.Skipped.Tables {
+			expectedByReason[item.Reason]++
+		}
+		for _, item := range m.Skipped.Demos {
+			reason := item.Reason
+			if reason == "" {
+				reason = "excluded"
+			}
+			expectedByReason[reason]++
+			p.excludedCounts[reason]++
+			if item.ID != "" {
+				if _, exists := p.excludedByID[string(item.ID)]; !exists {
+					p.excludedByID[string(item.ID)] = reason
+				}
+			}
+		}
+		if m.Skipped.ByReason != nil {
+			for reason, want := range expectedByReason {
+				if m.Skipped.ByReason[reason] != want {
+					p.addReason("skipped-by-reason-mismatch:%s", reason)
+					break
+				}
+			}
+			if len(m.Skipped.ByReason) != len(expectedByReason) {
+				p.addReason("skipped-by-reason-keys-mismatch")
+			}
+		}
+	}
+}

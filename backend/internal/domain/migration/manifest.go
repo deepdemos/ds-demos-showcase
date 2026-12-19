@@ -70,12 +70,27 @@ type ExcludedDemo struct {
 	Scope  string   `json:"scope"`
 }
 
+type SkippedFileEntry struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+	Kind   string `json:"kind"`
+	Scope  string `json:"scope"`
+}
+
+type SkippedTableEntry struct {
+	Table  string `json:"table"`
+	Reason string `json:"reason"`
+	Scope  string `json:"scope"`
+}
+
+// ManifestSkipped 对齐 #868 manifest.mjs：filesystem/tables 是跳过项数组（不是数量）；
+// 数量只在 summary.skipped 里。空数组也必须是 []，解析失败或缺失按不完整导出拒绝。
 type ManifestSkipped struct {
-	Items      int            `json:"items"`
-	ByReason   map[string]int `json:"byReason"`
-	Demos      []ExcludedDemo `json:"demos"`
-	Filesystem int            `json:"filesystem"`
-	Tables     int            `json:"tables"`
+	Items      int                 `json:"items"`
+	ByReason   map[string]int      `json:"byReason"`
+	Filesystem []SkippedFileEntry  `json:"filesystem"`
+	Demos      []ExcludedDemo      `json:"demos"`
+	Tables     []SkippedTableEntry `json:"tables"`
 }
 
 type RecheckChange struct {
@@ -419,25 +434,7 @@ func (p *Package) validate() {
 	// ---- 文件清单：数量 / 字节 / 摘要与包内实物逐项一致 ----
 	p.validateFiles()
 
-	if m.Skipped == nil {
-		p.addReason("missing-skipped-block")
-	} else {
-		if m.Skipped.Demos == nil {
-			p.addReason("missing-skipped-demos")
-		}
-		for _, item := range m.Skipped.Demos {
-			reason := item.Reason
-			if reason == "" {
-				reason = "excluded"
-			}
-			p.excludedCounts[reason]++
-			if item.ID != "" {
-				if _, exists := p.excludedByID[string(item.ID)]; !exists {
-					p.excludedByID[string(item.ID)] = reason
-				}
-			}
-		}
-	}
+	p.validateSkipped()
 	if m.Recheck == nil {
 		p.addReason("missing-recheck-block")
 	} else {
