@@ -4,7 +4,7 @@
 // 不确定的问题必须先 ask，不允许在 review 里默认作者假设。
 import { pathToFileURL } from 'node:url';
 
-import { checkConclusions } from './review-conclusions.mjs';
+import { HEADING, checkConclusions } from './review-conclusions.mjs';
 
 export const MIN_REVIEW_BODY = 10;
 export const REVIEWS_PER_PAGE = 100;
@@ -41,11 +41,46 @@ function hasMinimumBody(review) {
   return typeof review?.body === 'string' && review.body.trim().length >= MIN_REVIEW_BODY;
 }
 
+function reviewTime(review) {
+  return Date.parse(review?.submitted_at ?? '');
+}
+
+/** 无法比较提交时间时保留接口返回顺序（GitHub 按提交时间升序返回），避免未带时间的记录被忽略。 */
+function latestBySubmittedAt(reviews) {
+  let latest = null;
+  for (const review of reviews) {
+    if (!latest) {
+      latest = review;
+      continue;
+    }
+    const latestTime = reviewTime(latest);
+    const candidateTime = reviewTime(review);
+    if (Number.isFinite(latestTime) && Number.isFinite(candidateTime)) {
+      if (candidateTime >= latestTime) latest = review;
+    } else {
+      latest = review;
+    }
+  }
+  return latest;
+}
+
+function hasConclusionsSection(review) {
+  return typeof review?.body === 'string' && HEADING.test(review.body);
+}
+
+/** 最新一条非作者评审（含已撤销 / 待提交 / 未知状态），用于判定提示与撤销拦截。 */
+function latestIndependentReview(reviews, prAuthorLogin) {
+  if (!Array.isArray(reviews)) return null;
+  return latestBySubmittedAt(reviews.filter((review) => isIndependentReview(review, prAuthorLogin)));
+}
+
 /**
  * 取「晚于最新 commit、身份可确认且非 PR 作者」的最新有效 review，用来验正文与结论落地。
  *
  * 作者随后提交的 review 不参与选择，不能用后来的评论覆盖他人的有效结论；
  * 最新提交前、已撤销（DISMISSED）、待提交（PENDING）或缺少 user.login 的记录都不算。
+ * 后续没有结论落地段落的普通非作者短评（COMMENTED / APPROVED）不覆盖较早带结论落地的有效评审；
+ * 但带结论落地段落（即使格式错误）的新评审、或新的阻断评审（CHANGES_REQUESTED）必须被看到。
  * 登录名按 GitHub 规则大小写不敏感地比较。
  */
 export function latestReview(reviews, headCommitDate, prAuthorLogin) {
@@ -59,8 +94,14 @@ export function latestReview(reviews, headCommitDate, prAuthorLogin) {
         isIndependentReview(review, author) &&
         hasMinimumBody(review),
     )
-    .sort((a, b) => Date.parse(a.submitted_at) - Date.parse(b.submitted_at));
-  return eligible.length > 0 ? eligible[eligible.length - 1] : null;
+    .sort((a, b) => reviewTime(a) - reviewTime(b));
+  if (eligible.length === 0) return null;
+  for (let i = eligible.length - 1; i >= 0; i -= 1) {
+    const review = eligible[i];
+    if (review.state === 'CHANGES_REQUESTED' || hasConclusionsSection(review)) return review;
+  }
+  // 没有任何评审写过结论落地段落时仍取最新一条，让 checkConclusions 报出缺失/格式问题。
+  return eligible[eligible.length - 1];
 }
 
 /** 是否存在至少一条晚于最新 commit、非 PR 作者提交且正文达标的独立评审。 */
@@ -76,36 +117,40 @@ function missingReviewReason(reviews, headCommitDate, prAuthorLogin) {
     return '无法确认 PR 作者身份（缺少 user.login），不能判定评审是否独立，门禁 fail-closed。';
   }
   const list = Array.isArray(reviews) ? reviews : [];
+  const latestIndependent = latestIndependentReview(list, author);
+  if (latestIndependent) {
+    if (latestIndependent.state === 'DISMISSED') {
+      return '最新非 PR 作者评审已被撤销（DISMISSED），不能充当独立评审；必须重新提交独立 review。';
+    }
+    if (REVIEW_STATES.has(latestIndependent.state)) {
+      const submittedAt = reviewTime(latestIndependent);
+      if (!Number.isFinite(submittedAt)) {
+        return `最新非 PR 作者评审缺少可解析的提交时间，不能证明晚于最新 commit；必须提交有效 review（body >=${MIN_REVIEW_BODY} 字符）。`;
+      }
+      if (submittedAt <= headTime) {
+        return '最新独立 review 早于最新 commit，push 后必须重新独立 review。';
+      }
+      if (!hasMinimumBody(latestIndependent)) {
+        return `非 PR 作者的独立评审正文不足 ${MIN_REVIEW_BODY} 字符；必须提交有效独立 review（body >=${MIN_REVIEW_BODY} 字符）。`;
+      }
+      return `PR 上必须有非 PR 作者提交、晚于最新 commit 的有效 review 评论（body >=${MIN_REVIEW_BODY} 字符）。`;
+    }
+    if (latestIndependent.state === 'PENDING') {
+      return '最新非 PR 作者评审尚未提交（PENDING），不能充当独立评审；必须提交已提交的独立 review。';
+    }
+    return `最新非 PR 作者评审状态未知（${String(latestIndependent.state ?? '缺失')}），不能充当独立评审，门禁 fail-closed。`;
+  }
   const afterHead = list.filter(
     (review) =>
       REVIEW_STATES.has(review?.state) &&
-      Number.isFinite(Date.parse(review?.submitted_at ?? '')) &&
-      Date.parse(review.submitted_at) > headTime,
+      Number.isFinite(reviewTime(review)) &&
+      reviewTime(review) > headTime,
   );
-  const independentAfterHead = afterHead.filter((review) => {
-    const login = reviewLogin(review);
-    return login.length > 0 && login !== author;
-  });
-  if (independentAfterHead.length > 0) {
-    return `非 PR 作者的独立评审正文不足 ${MIN_REVIEW_BODY} 字符；必须提交有效独立 review（body >=${MIN_REVIEW_BODY} 字符）。`;
-  }
   if (afterHead.some((review) => reviewLogin(review) === author)) {
     return 'PR 上只有作者自己的 review，不能充当独立评审；必须由非 PR 作者提交评审。';
   }
   if (afterHead.some((review) => reviewLogin(review).length === 0)) {
     return 'PR 上存在无法确认身份（缺少 user.login）的 review，不能充当独立评审。';
-  }
-  const independentEver = list.filter((review) => isIndependentReview(review, author));
-  if (independentEver.some((review) => review?.state === 'DISMISSED')) {
-    return '非 PR 作者的 review 已被撤销（DISMISSED），不能充当独立评审；必须重新提交独立 review。';
-  }
-  if (
-    independentEver.some(
-      (review) =>
-        REVIEW_STATES.has(review?.state) && Number.isFinite(Date.parse(review?.submitted_at ?? '')),
-    )
-  ) {
-    return '最新独立 review 早于最新 commit，push 后必须重新独立 review。';
   }
   return `PR 上必须有非 PR 作者提交、晚于最新 commit 的有效 review 评论（body >=${MIN_REVIEW_BODY} 字符）。`;
 }
@@ -185,6 +230,43 @@ export async function runReviewGuard({
       reason: '无法确认 PR 作者身份（缺少 user.login），不能判定评审是否独立，门禁 fail-closed。',
       conclusionProblems: [],
       review: null,
+      declared: null,
+      landed: 0,
+    };
+  }
+
+  const headTime = Date.parse(headCommitDate);
+  const latestIndependent = latestIndependentReview(reviews, prAuthorLogin);
+  if (
+    latestIndependent?.state === 'DISMISSED' &&
+    (!Number.isFinite(reviewTime(latestIndependent)) || reviewTime(latestIndependent) > headTime)
+  ) {
+    return {
+      ok: false,
+      headCommitDate,
+      reason: '最新非 PR 作者评审已被撤销（DISMISSED），不能充当独立评审；必须重新提交独立 review。',
+      conclusionProblems: [],
+      review: null,
+      declared: null,
+      landed: 0,
+    };
+  }
+
+  // 新的阻断评审不能被较早的有效评审掩盖：未撤销的 CHANGES_REQUESTED 直接失败。
+  const blocking = reviews.filter(
+    (review) =>
+      review?.state === 'CHANGES_REQUESTED' &&
+      isIndependentReview(review, prAuthorLogin) &&
+      (!Number.isFinite(reviewTime(review)) || reviewTime(review) > headTime),
+  );
+  if (blocking.length > 0) {
+    return {
+      ok: false,
+      headCommitDate,
+      reason:
+        'PR 上存在非 PR 作者提交的阻断评审（CHANGES_REQUESTED，请求修改），不能放行；请解决后重新提交独立 review。',
+      conclusionProblems: [],
+      review: latestBySubmittedAt(blocking),
       declared: null,
       landed: 0,
     };
