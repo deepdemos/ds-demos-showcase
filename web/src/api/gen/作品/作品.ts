@@ -865,6 +865,11 @@ export type inspectDemoPackageResponse422 = {
   status: 422
 }
 
+export type inspectDemoPackageResponse429 = {
+  data: Error
+  status: 429
+}
+
 export type inspectDemoPackageResponse503 = {
   data: Error
   status: 503
@@ -873,7 +878,7 @@ export type inspectDemoPackageResponse503 = {
 export type inspectDemoPackageResponseSuccess = (inspectDemoPackageResponse200) & {
   headers: Headers;
 };
-export type inspectDemoPackageResponseError = (inspectDemoPackageResponse400 | inspectDemoPackageResponse401 | inspectDemoPackageResponse413 | inspectDemoPackageResponse415 | inspectDemoPackageResponse422 | inspectDemoPackageResponse503) & {
+export type inspectDemoPackageResponseError = (inspectDemoPackageResponse400 | inspectDemoPackageResponse401 | inspectDemoPackageResponse413 | inspectDemoPackageResponse415 | inspectDemoPackageResponse422 | inspectDemoPackageResponse429 | inspectDemoPackageResponse503) & {
   headers: Headers;
 };
 
@@ -900,6 +905,12 @@ export const getInspectDemoPackageUrl = () => {
  *
  * 包内成员按内容清单口径列出（最多 500 条，完整计数见 `fileCount` / `totalBytes`）；
  * 内部原始包 `source.zip` 不在文件清单与计数里。
+ *
+ * 限流（#872，按登录账号的进程内内存限额，仅当前 API 进程有效、不跨实例/重启共享）：
+ * 同一账号 5 次/分钟且 20 次/小时（滑动窗口；被并发拒绝或返回 429 不计数，准入后
+ * 解析/落盘/解压失败也计数）；同时在途检查每账号 1 路、全进程 4 路。超限在读取
+ * 请求体、落临时文件与解压之前立即返回 429 `rate_limited` 与 `Retry-After`
+ * （频率为窗口剩余秒数，并发已满为 1 秒），不排队；名额在请求结束、失败或取消时释放。
  * @summary 检查 ZIP 包（候选入口与安全文件清单，不创建草稿）
  */
 export const inspectDemoPackage = async (inspectDemoPackageBody: InspectDemoPackageBody, options?: RequestInit): Promise<inspectDemoPackageResponse> => {

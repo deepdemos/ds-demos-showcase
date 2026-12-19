@@ -52,6 +52,8 @@ type Service struct {
 	// 只能在其内收紧。
 	maxPackageBytes int64
 	log             *slog.Logger
+	// inspectGate 是 package-inspection 的进程内频率/并发闸（#872）。
+	inspectGate *inspectGate
 }
 
 // New 组装服务。files 与 q 都必须非 nil——投稿没有「降级运行」这一说。
@@ -59,7 +61,7 @@ func New(pool *pgxpool.Pool, q *store.Queries, files storage.Store, limits stora
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{pool: pool, q: q, files: files, limits: limits, maxPackageBytes: maxPackageBytes, log: log}
+	return &Service{pool: pool, q: q, files: files, limits: limits, maxPackageBytes: maxPackageBytes, log: log, inspectGate: newInspectGate()}
 }
 
 // staged 是一次投稿在本地暂存出来的东西。

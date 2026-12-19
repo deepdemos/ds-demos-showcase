@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
@@ -231,10 +232,25 @@ func (h *Handler) InspectDemoPackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 先认人再读请求体：未登录的请求不该先吃掉 200 MiB 带宽。
-	if _, err := h.identity.Me(r.Context(), readSessionCookie(r)); err != nil {
+	account, err := h.identity.Me(r.Context(), readSessionCookie(r))
+	if err != nil {
 		h.writeIdentityError(w, err)
 		return
 	}
+
+	// 频率/并发闸在 uploadLimitsFor、读取请求体、落盘与解压之前（#872）：
+	// 超限请求不碰请求体与临时目录；release 覆盖成功、4xx/5xx、解析/解压失败、取消与 panic。
+	release, retryAfter, admitted := h.demos.AcquireInspection(account.UserID)
+	if !admitted {
+		seconds := int(math.Ceil(retryAfter.Seconds()))
+		if seconds < 1 {
+			seconds = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeError(w, http.StatusTooManyRequests, api.RateLimited, "检查请求太频繁或已有检查在进行，请稍后再试")
+		return
+	}
+	defer release()
 
 	uploadLimits := h.uploadLimitsFor(r.Context())
 	maxBytes := uploadLimits.MaxPackageBytes
