@@ -25,10 +25,13 @@ const PRODUCTION_CSP_DIRECTIVES = [
 export const GLB_MIN_BYTES = 1_000_000;
 // 退出详情后观察窗口：至少覆盖几个 2Hz 心跳帧与多次 rAF。
 export const POST_EXIT_OBSERVE_MS = 1_400;
-// 退出窗口的阻塞上限会按就绪后静置窗口的实测基线放大（SwiftShader 下单帧软件渲染本身
-// 就要数百毫秒）；硬件 GPU 上基线很小，仍按这里的最小值判定。
-export const MIN_POST_EXIT_LONG_TASK_MS = 800;
-export const MIN_POST_EXIT_GAP_MS = 1_500;
+// 退出窗口的阻塞上限会按就绪后静置窗口的实测基线放大；静置时场景 idle 会跳过 draw，
+// 基线可能是 0ms，而 Linux CI 的 SwiftShader 单个退出首帧软件渲染实测约 1018ms
+// （探针确认期间没有任何新 linkProgram/compileShader，是软件光栅化耗时而非着色器重编译）。
+// 因此保留下限放宽到覆盖单帧软件渲染（2500ms / 3000ms）；着色器重编译卡死仍由
+// 「Escape 前基线到观察窗结束零新增 link/compile」与唤醒重绘等结构性断言严格拦截。
+export const MIN_POST_EXIT_LONG_TASK_MS = 2_500;
+export const MIN_POST_EXIT_GAP_MS = 3_000;
 export const BASELINE_MULTIPLIER = 4;
 
 export const FIRST_TITLE = '严格 CSP 贴图回归';
