@@ -147,6 +147,10 @@ type DemoRow struct {
 	ExternalURL   string   `json:"external_url"`
 	Prompt        string   `json:"prompt"`
 	PromptID      IDString `json:"prompt_id"`
+	VideoURL      string   `json:"video_url"`
+	ModelHint     string   `json:"model_hint"`
+	GenRounds     int64    `json:"gen_rounds"`
+	GenMinutes    int64    `json:"gen_minutes"`
 	Status        string   `json:"status"`
 	Sites         string   `json:"sites"`
 	SingleFile    string   `json:"single_file"`

@@ -79,7 +79,7 @@ func TestRunCLIInspectSyntheticPackage(t *testing.T) {
 	// 用领域包 LoadPackage 校验同构清单结构；这里直接构造最小完整 manifest。
 	manifest := map[string]any{
 		"format": "legacy-export-manifest/v1", "batch": "batch-cli", "createdAt": "2026-12-18T08:00:00Z",
-		"allowlistVersion": "old-stack-docs-v2",
+		"allowlistVersion": "old-stack-docs-v3",
 		"source": map[string]any{
 			"capturedAt": "2026-12-18T07:59:00Z", "journalMode": "wal", "walPresent": true, "walSizeAtCapture": 0,
 			"first":  map[string]any{"label": "snapshot-1", "capturedAt": "2026-12-18T07:59:00Z", "size": 1, "sha256": shaA},
@@ -210,7 +210,7 @@ func writeCLIIncoming(t *testing.T, root, batch string, demoIDs []int, excluded 
 	shaA, shaB := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	manifest := map[string]any{
 		"format": migration.ManifestFormat, "batch": batch, "createdAt": "2026-12-19T08:00:00Z",
-		"allowlistVersion": "old-stack-docs-v2",
+		"allowlistVersion": "old-stack-docs-v3",
 		"source": map[string]any{
 			"capturedAt": "2026-12-19T07:59:00Z", "journalMode": "wal", "walPresent": true, "walSizeAtCapture": 0,
 			"first":  map[string]any{"label": "snapshot-1", "capturedAt": "2026-12-19T07:59:00Z", "size": 1, "sha256": shaA},

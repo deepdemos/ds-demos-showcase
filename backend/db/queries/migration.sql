@@ -1,4 +1,4 @@
--- 迁移账本查询（#842）。账本表结构见 db/migrations/0052_migration_ledger.sql。
+-- 迁移账本查询（#842）。账本表结构见 db/migrations/0053_migration_ledger.sql。
 -- 工具本身不写 audit_log、不新增权限键；这些查询只服务迁移 CLI 的预演/导入/校验/回滚。
 
 -- name: GetMigrationTargetIdentity :one

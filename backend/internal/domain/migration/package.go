@@ -391,7 +391,9 @@ func BuildFixtureEntities(pkg *Package, env, source string) ([]SourceEntity, err
 		obj := FixtureObject{
 			ID: newID, Slug: row.Slug, Title: row.Title, Description: row.Description,
 			DemoType: row.DemoType, ExternalURL: row.ExternalURL, SingleFile: row.SingleFile,
-			Prompt: row.Prompt, AuthorOldID: string(row.AuthorID), GuestName: row.GuestName,
+			Prompt: row.Prompt, VideoURL: row.VideoURL, ModelHint: row.ModelHint,
+			GenRounds: row.GenRounds, GenMinutes: row.GenMinutes,
+			AuthorOldID: string(row.AuthorID), GuestName: row.GuestName,
 			SourceCreatedAt: row.CreatedAt, SourceUpdatedAt: row.UpdatedAt,
 			Visible: true, Withdrawn: false,
 			Interactions: FixtureInteractions{Views: row.ViewCount, Downloads: row.DownloadCount},

@@ -37,6 +37,10 @@ type FixtureObject struct {
 	ExternalURL     string              `json:"externalUrl,omitempty"`
 	SingleFile      string              `json:"singleFile,omitempty"`
 	Prompt          string              `json:"prompt,omitempty"`
+	VideoURL        string              `json:"videoUrl,omitempty"`
+	ModelHint       string              `json:"modelHint,omitempty"`
+	GenRounds       int64               `json:"genRounds,omitempty"`
+	GenMinutes      int64               `json:"genMinutes,omitempty"`
 	AuthorOldID     string              `json:"authorOldId,omitempty"`
 	GuestName       string              `json:"guestName,omitempty"`
 	SourceCreatedAt string              `json:"sourceCreatedAt,omitempty"`

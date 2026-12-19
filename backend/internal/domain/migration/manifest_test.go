@@ -29,6 +29,10 @@ type testDemoSpec struct {
 	ExternalURL   string
 	SingleFile    string
 	Prompt        string
+	VideoURL      string
+	ModelHint     string
+	GenRounds     int64
+	GenMinutes    int64
 	ViewCount     int64
 	DownloadCount int64
 	AuthorID      int
@@ -120,7 +124,9 @@ func writeTestPackage(t *testing.T, root string, spec testPackageSpec) string {
 			"id": d.ID, "slug": d.Slug, "title": d.Title, "description": d.Description,
 			"cover_url": nil, "cover_thumb_url": nil, "demo_type": demoType,
 			"external_url": nilOrString(d.ExternalURL), "prompt": nilOrString(d.Prompt),
-			"prompt_id": nil, "status": "approved", "sites": "deep",
+			"prompt_id": nil, "video_url": nilOrString(d.VideoURL), "model_hint": nilOrString(d.ModelHint),
+			"gen_rounds": nilOrInt64(d.GenRounds), "gen_minutes": nilOrInt64(d.GenMinutes),
+			"status": "approved", "sites": "deep",
 			"single_file": nilOrString(d.SingleFile), "view_count": d.ViewCount,
 			"download_count": d.DownloadCount, "author_id": nilOrInt(d.AuthorID),
 			"guest_name": nilOrString(d.GuestName),
@@ -160,7 +166,8 @@ func writeTestPackage(t *testing.T, root string, spec testPackageSpec) string {
 				archive = "data/demos.jsonl"
 			}
 			tables = append(tables, map[string]any{
-				"name": "demos", "columns": []string{"id", "slug", "title"},
+				"name": "demos", "columns": []string{"id", "slug", "title", "external_url", "prompt", "video_url",
+					"model_hint", "gen_rounds", "gen_minutes", "status", "sites", "view_count", "download_count"},
 				"rows": len(demos), "bytes": len(demoBytes), "sha256": sum, "archivePath": archive,
 			})
 			byTable["demos"] = int64(len(demos))
@@ -266,13 +273,13 @@ func writeTestPackage(t *testing.T, root string, spec testPackageSpec) string {
 	}
 	manifest := map[string]any{
 		"format": ManifestFormat, "batch": spec.Batch, "createdAt": spec.CreatedAt,
-		"allowlistVersion": "old-stack-docs-v2",
+		"allowlistVersion": "old-stack-docs-v3",
 		"source": map[string]any{
 			"capturedAt": spec.SourceCapturedAt, "journalMode": "wal", "walPresent": true, "walSizeAtCapture": 0,
 			"first":  map[string]any{"label": "snapshot-1", "capturedAt": spec.SourceCapturedAt, "size": 10, "sha256": shaA},
 			"second": second,
 		},
-		"allowlist":    map[string]any{"version": "old-stack-docs-v2", "tables": []any{}},
+		"allowlist":    map[string]any{"version": "old-stack-docs-v3", "tables": []any{}},
 		"tables":       tables,
 		"files":        filesZone,
 		"quarantine":   map[string]any{"count": 0, "blobCount": 0, "blobBytes": 0, "entries": []any{}},
@@ -316,6 +323,13 @@ func nilOrInt(v int) any {
 	return v
 }
 
+func nilOrInt64(v int64) any {
+	if v == 0 {
+		return nil
+	}
+	return v
+}
+
 func writeRecoveryPoint(t *testing.T, dir, env, targetID, backupID, artifactContent string) string {
 	t.Helper()
 	artifactPath := filepath.Join(dir, backupID+".backup")
@@ -341,6 +355,7 @@ func TestLoadPackageCompleteAndInspect(t *testing.T) {
 		},
 		Demos: []testDemoSpec{
 			{ID: 1, Slug: "alpha", Title: "Alpha", ViewCount: 10, DownloadCount: 2, AuthorID: 7,
+				VideoURL: "https://video.example/alpha.mp4", ModelHint: "demo-model", GenRounds: 12, GenMinutes: 3,
 				Files: []testFileSpec{
 					{Path: "files/index.html", Content: "<h1>alpha</h1>"},
 					{Path: "files/README.md", Content: "readme"},
@@ -399,6 +414,11 @@ func TestLoadPackageCompleteAndInspect(t *testing.T) {
 	}
 	if len(entities[0].Files) != 5 || len(entities[0].TargetFiles) != 5 {
 		t.Fatalf("entity files unexpected: %+v", entities[0])
+	}
+	var fixtureObj FixtureObject
+	if err := json.Unmarshal(entities[0].Desired, &fixtureObj); err != nil || fixtureObj.VideoURL != "https://video.example/alpha.mp4" ||
+		fixtureObj.ModelHint != "demo-model" || fixtureObj.GenRounds != 12 || fixtureObj.GenMinutes != 3 {
+		t.Fatalf("v3 runtime metadata must be preserved: %+v err=%v", fixtureObj, err)
 	}
 }
 

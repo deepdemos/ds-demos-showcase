@@ -61,5 +61,5 @@
   "db/migrations/0050_zip_download.sql": "59abd3252b417cd67710d4430ac1f9fe1f3ce88d9bcb47995ea167c83972f770",
   "db/migrations/0051_inactive_unwired_settings.sql": "341dd194658907485272c2cd123a117fa5ecf99ea9142fcaff8d1b584096da8c",
   "db/migrations/0052_model_generation_config.sql": "fe1cef46e12306a1fa02f069685f11e24e1118f601e540d77743b3afde9f6038",
-  "db/migrations/0052_migration_ledger.sql": "9448bb1594c9be6f4acb35b6dae166d5e27afd0a01bc7bc17e8a9d93a8bccd3e"
+  "db/migrations/0053_migration_ledger.sql": "d3811f655d8ea31707ee8bc99a8a1d7ec70de1a22d5dd980c6c4c7ad67bf8f97"
 }

@@ -31,7 +31,7 @@ const (
 	MaxRecoverySpecSize = int64(1 * Mebibyte)
 )
 
-// migration_changes.action 的取值（与 0052 迁移 CHECK 一致）。
+// migration_changes.action 的取值（与 0053 迁移 CHECK 一致）。
 const (
 	ActionCreate   = "create"
 	ActionUpdate   = "update"
