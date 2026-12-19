@@ -134,6 +134,12 @@ export const inputSceneMethods = {
         bestCell = o.cell;
       }
     }
+    const slide = this.slide.mesh;
+    if (this.slide.interactive) {
+      slide.updateMatrixWorld();
+      const hit = this.raycaster.intersectObject(slide, false)[0];
+      if (hit && hit.distance ** 2 < bestDistSq) return { ...this.selectedCell, slide: true };
+    }
     return bestCell ? { ...bestCell } : null;
   },
   trackCoordinate(this: ArchiveSceneRuntime, axis: DragAxis, value: number) {

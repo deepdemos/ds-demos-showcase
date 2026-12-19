@@ -325,6 +325,7 @@ export interface ArchiveSceneRuntime {
     | 'apple',
     HTMLImageElement
   >;
+  readonly slide: import('../archive-slide').ArchiveSlide;
   cardPhotos: Map<number, HTMLImageElement | null>;
   cardPhotoSrc: Map<number, string>;
   cardPhotoTokens: Map<number, number>;

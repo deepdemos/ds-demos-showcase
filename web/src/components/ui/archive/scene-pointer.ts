@@ -55,7 +55,7 @@ export interface ScenePointerHost {
   clearCachedCanvasRect(): void;
   canBrowse(): boolean;
   canvasRect(): DOMRect;
-  pickCell(x: number, y: number): ArchiveCell | null;
+  pickCell(x: number, y: number): (ArchiveCell & { slide?: boolean }) | null;
   setHover(cell: ArchiveCell | null): void;
   pickDetailHotspot(x: number, y: number): DetailHotspot | null;
   setDetailHover(hit: DetailHotspot | null): void;
@@ -379,7 +379,7 @@ export function bindScenePointerEvents(host: ScenePointerHost): BoundPointerCont
             const prev = host.getLastPress();
             const repeat = prev.file === file && now - prev.time < DOUBLE_PRESS_MS;
             host.setLastPress({ file, time: now });
-            if (repeat) {
+            if (cell.slide || repeat) {
               host.setLastPress({ file: -1, time: now });
               host.onOpen?.(file);
             } else {

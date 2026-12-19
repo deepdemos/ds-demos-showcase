@@ -284,6 +284,23 @@ export const frameRenderSceneMethods = {
       });
       this.renderState.invalidate();
     }
+    const photo =
+      this.camera.aspect >= 1.05 && !this.rearrange && !this.intro
+        ? this.cardPhotos.get(this.selectedIndex)
+        : null;
+    if (
+      this.slide.update(
+        photo,
+        this.model,
+        this.lift.value,
+        Math.max(detail, this.targetDetail),
+        detailFrame.selectedDirectLight * this.overviewSlotLightGain.value,
+        this.clock * 1000,
+        this.selectedIndex,
+        !this.motion.surfaceTransitions || document.hidden || this.camera.aspect < 1.05,
+      )
+    )
+      this.renderState.invalidate();
     const renderResult = executeSceneRenderPass({
       scene: this.scene,
       camera: this.camera,
