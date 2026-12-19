@@ -68,8 +68,25 @@ ORDER BY id;
 -- 不是「默认最新版」。它由端点上报（#445 的 4d）或改稿时从上一版带过来，投稿表单本身
 -- 不强制填。复合外键 `(checkpoint_id, model_id)` 保证「选的版本属于声明的那个模型」，
 -- 写错模型直接 23503，不用每个写入方自己记得先查一遍。
-INSERT INTO demo_revision_models (revision_id, model_id, provider_id, serving_note, source, checkpoint_id)
-VALUES (sqlc.arg(revision_id), sqlc.arg(model_id), NULL, '', 'api', sqlc.narg(checkpoint_id))
+--
+-- 生成配置（#831）与 checkpoint 同粒度，全部可空：NULL = 作者没填；provider_id 与
+-- provider_name / provider_kind 互斥（目录服务商 vs 自定义公开名称），由库层 CHECK 兜底。
+INSERT INTO demo_revision_models (
+    revision_id, model_id, provider_id, provider_name, provider_kind,
+    inference_provider, thinking_mode, reasoning_effort, thinking_budget_tokens,
+    tools_used, quantization, serving_note, source, checkpoint_id
+) VALUES (
+    sqlc.arg(revision_id), sqlc.arg(model_id), sqlc.narg(provider_id),
+    sqlc.narg(provider_name), sqlc.narg(provider_kind),
+    sqlc.narg(inference_provider), sqlc.narg(thinking_mode), sqlc.narg(reasoning_effort),
+    sqlc.narg(thinking_budget_tokens),
+    -- pgx 会把 nil 的 []string 编码成空数组 '{}'，而「未填写」在库层是 NULL（且有
+    -- cardinality 1..20 的 CHECK）；这里显式把空数组折回 NULL，别让没填配置的
+    -- 旧投稿撞 CHECK。
+    NULLIF(sqlc.narg(tools_used)::text[], '{}'::text[]),
+    sqlc.narg(quantization),
+    '', 'api', sqlc.narg(checkpoint_id)
+)
 ON CONFLICT ON CONSTRAINT demo_revision_models_pkey DO NOTHING;
 
 -- name: CopyRevisionModels :exec
@@ -82,8 +99,16 @@ ON CONFLICT ON CONSTRAINT demo_revision_models_pkey DO NOTHING;
 -- `checkpoint_id` 必须一起复制（#445 的 4d 起才有写入方）：不复制的话，回滚一次会把
 -- 「用的是哪一版」静默变回「未固定」——内容回到旧版、版本声明却丢了，与「回滚到那一版」
 -- 的语义相反。这条是 `docs/已知松点.md` 第 64 条点名的两处之一。
-INSERT INTO demo_revision_models (revision_id, model_id, provider_id, serving_note, source, checkpoint_id)
-SELECT sqlc.arg(target_revision_id), m.model_id, m.provider_id, m.serving_note, m.source, m.checkpoint_id
+--
+-- 生成配置（#831）同理：回滚是「内容回到那一版」，那一版的模型配置也是内容的一部分。
+INSERT INTO demo_revision_models (
+    revision_id, model_id, provider_id, provider_name, provider_kind,
+    inference_provider, thinking_mode, reasoning_effort, thinking_budget_tokens,
+    tools_used, quantization, serving_note, source, checkpoint_id
+)
+SELECT sqlc.arg(target_revision_id), m.model_id, m.provider_id, m.provider_name, m.provider_kind,
+       m.inference_provider, m.thinking_mode, m.reasoning_effort, m.thinking_budget_tokens,
+       m.tools_used, m.quantization, m.serving_note, m.source, m.checkpoint_id
 FROM demo_revision_models m
 WHERE m.revision_id = sqlc.arg(source_revision_id)
 ON CONFLICT ON CONSTRAINT demo_revision_models_pkey DO NOTHING;
@@ -91,7 +116,7 @@ ON CONFLICT ON CONSTRAINT demo_revision_models_pkey DO NOTHING;
 -- name: ListRevisionModels :many
 -- 详情页用：某一版的模型声明（作者视图看当前版本、访客看对外版本）。
 --
--- 字段面与 ListModels **逐字一致**（前 11 列同名同序；ListModels 的 SELECT 正好 11 列），**外加这一版用的 checkpoint**。
+-- 字段面与 ListModels **逐字一致**（前 11 列同名同序；ListModels 的 SELECT 正好 11 列），**外加这一版用的 checkpoint 与生成配置**。
 -- checkpoint 挂在「版本 × 模型」这条关系上（`demo_revision_models.checkpoint_id`），
 -- 不是模型的属性：同一个模型在两个作品里可以是不同的一版。它照样走 `Model.checkpoint`
 -- 这个字段（契约里 Model 就带它，目录那一侧恒为 null）——不另开一个 schema，是因为
@@ -100,6 +125,10 @@ ON CONFLICT ON CONSTRAINT demo_revision_models_pkey DO NOTHING;
 -- 三个 checkpoint 列的 NULL 有意义：`checkpoint_id IS NULL` 就是「这一版没说用的是
 -- 哪一版模型」，展示要落到「未固定」，不能默认成最新版。LEFT JOIN 保证没填
 -- checkpoint 的声明照样出现（否则填不填会改变「作品用了几行模型」）。
+--
+-- 生成配置（#831）：provider 的公开面只暴露 provider_slug / provider_name / provider_kind
+-- （目录服务商取 providers 行，自定义服务商取版本行上的自定义列），**不暴露 provider_id
+-- 数字主键，也不读 model_offerings 里的 endpoint/base_url**。其余配置列的 NULL = 未填。
 --
 -- 排序按名字，让同一个作品两次打开的顺序一致。
 SELECT mo.id,
@@ -118,13 +147,29 @@ SELECT mo.id,
        mo.updated_at,
        rm.checkpoint_id,
        c.label AS checkpoint_label,
-       c.released_on AS checkpoint_released_on
+       c.released_on AS checkpoint_released_on,
+       COALESCE(p.slug, '')::text AS provider_slug,
+       CASE
+           WHEN rm.provider_id IS NOT NULL THEN COALESCE(p.name, '')
+           ELSE COALESCE(rm.provider_name, '')
+       END::text AS provider_name,
+       CASE
+           WHEN rm.provider_id IS NOT NULL THEN COALESCE(p.kind, '')
+           ELSE COALESCE(rm.provider_kind, '')
+       END::text AS provider_kind,
+       COALESCE(rm.inference_provider, '')::text AS inference_provider,
+       COALESCE(rm.thinking_mode, '')::text AS thinking_mode,
+       COALESCE(rm.reasoning_effort, '')::text AS reasoning_effort,
+       COALESCE(rm.thinking_budget_tokens, 0)::integer AS thinking_budget_tokens,
+       COALESCE(rm.tools_used, '{}'::text[]) AS tools_used,
+       COALESCE(rm.quantization, '')::text AS quantization
 FROM demo_revision_models rm
 JOIN models mo ON mo.id = rm.model_id
 LEFT JOIN vendors v ON v.id = mo.vendor_id
 LEFT JOIN model_merge_targets mt ON mt.model_id = mo.id
 LEFT JOIN models t ON t.id = mt.terminal_id AND t.id <> mo.id
 LEFT JOIN model_checkpoints c ON c.id = rm.checkpoint_id
+LEFT JOIN providers p ON p.id = rm.provider_id
 WHERE rm.revision_id = $1
 ORDER BY mo.name, mo.id;
 
@@ -140,6 +185,39 @@ SELECT model_id, checkpoint_id
 FROM demo_revision_models
 WHERE revision_id = sqlc.arg(revision_id)
   AND checkpoint_id IS NOT NULL;
+
+-- name: ListRevisionModelConfigs :many
+-- 改稿时把「上一版给这个模型记的生成配置」带过来（#831）。
+--
+-- 与 ListRevisionModelCheckpoints 同一个理由：旧客户端只改标题、不带 modelConfigs 时，
+-- 新版本不能把上一版的生成配置静默抹掉。显式给了该项的模型由领域层按整体替换覆盖
+-- （含显式清空），没给的才用这里带过来的值。
+--
+-- 全列 COALESCE 成零值形态：这里只服务「带过来」，未填与零值同义；provider_id 保留
+-- 可空（0 表示自定义或无 provider，非 0 表示目录服务商）。
+SELECT model_id,
+       provider_id,
+       COALESCE(provider_name, '')::text AS provider_name,
+       COALESCE(provider_kind, '')::text AS provider_kind,
+       COALESCE(inference_provider, '')::text AS inference_provider,
+       COALESCE(thinking_mode, '')::text AS thinking_mode,
+       COALESCE(reasoning_effort, '')::text AS reasoning_effort,
+       COALESCE(thinking_budget_tokens, 0)::integer AS thinking_budget_tokens,
+       COALESCE(tools_used, '{}'::text[]) AS tools_used,
+       COALESCE(quantization, '')::text AS quantization
+FROM demo_revision_models
+WHERE revision_id = sqlc.arg(revision_id);
+
+-- name: ResolveActiveProvider :one
+-- 生成配置选择目录服务商时按 slug 查启用行（#831）。
+--
+-- 只认 status='active'：已停用的服务商与新投稿可选列表同口径，不可再被新配置选中；
+-- 历史版本上已经写下的 provider_id 不受影响（详情读路径按 id JOIN，不看 status）。
+-- 目录表目前没有同步/管理写入方（见 docs/已知松点.md），查不到就是 400 而不是顺手建行。
+SELECT id, slug, name, kind
+FROM providers
+WHERE slug = sqlc.arg(slug)
+  AND status = 'active';
 
 -- name: ListRevisionModelAliases :many
 -- 详情里那些模型各自的别名（与 ListRevisionModels 同一批 model_id）。

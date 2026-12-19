@@ -266,8 +266,9 @@ func (h *Handler) modelsOf(ctx context.Context, row store.GetDemoBySlugRow, view
 			CreatedAt:      m.CreatedAt,
 			UpdatedAt:      m.UpdatedAt,
 		}, aliases[m.ID])
-		// 只有详情这一路填 checkpoint：目录那份 Model 没有「用了哪一版」的概念。
+		// 只有详情这一路填 checkpoint 与生成配置：目录那份 Model 没有「用了哪一版」的概念。
 		item.Checkpoint = checkpointOf(m)
+		item.GenerationConfig = generationConfigOf(m)
 		out = append(out, item)
 	}
 	return out
@@ -289,6 +290,36 @@ func checkpointOf(m store.ListRevisionModelsRow) *api.ModelCheckpoint {
 		cp.ReleasedOn = &openapi_types.Date{Time: m.CheckpointReleasedOn.Time}
 	}
 	return &cp
+}
+
+// generationConfigOf 把这一版声明的生成配置摊成契约对象（#831）；全部未填返回 nil。
+// 服务商只从版本行的公开列构建 ProviderRef，不读 model_offerings 的 endpoint / base_url，也不带 provider_id。
+func generationConfigOf(m store.ListRevisionModelsRow) *api.GenerationConfig {
+	if m.ProviderName == "" && m.InferenceProvider == "" && m.ThinkingMode == "" && m.ReasoningEffort == "" && m.ThinkingBudgetTokens == 0 && len(m.ToolsUsed) == 0 && m.Quantization == "" {
+		return nil
+	}
+	cfg := &api.GenerationConfig{
+		InferenceProvider: ptrWhen(m.InferenceProvider != "", m.InferenceProvider),
+		ThinkingMode:      ptrWhen(m.ThinkingMode != "", m.ThinkingMode),
+		ReasoningEffort:   ptrWhen(m.ReasoningEffort != "", m.ReasoningEffort),
+		Quantization:      ptrWhen(m.Quantization != "", m.Quantization),
+		Tools:             ptrWhen(len(m.ToolsUsed) > 0, m.ToolsUsed),
+	}
+	if m.ProviderName != "" {
+		cfg.Provider = &api.ProviderRef{Slug: m.ProviderSlug, Name: m.ProviderName, Kind: m.ProviderKind}
+	}
+	if m.ThinkingBudgetTokens > 0 {
+		v := int(m.ThinkingBudgetTokens)
+		cfg.ThinkingBudgetTokens = &v
+	}
+	return cfg
+}
+
+func ptrWhen[T any](ok bool, v T) *T {
+	if ok {
+		return &v
+	}
+	return nil
 }
 
 // detailOf 决定「对外可见吗」与「是不是墓碑」，false 表示 404：

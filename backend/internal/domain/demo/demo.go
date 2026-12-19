@@ -88,6 +88,11 @@ type SubmitInput struct {
 	// 一条调用也算一条声明：ref 会被当成模型指称解析，解析不到与 ModelSlugs 同样 400。
 	// 与 ModelSlugs 重复时只算一条，调用那条带的版本优先。
 	ModelCalls []string
+	// ModelConfigs 是按模型填写的生成配置（#831），每一项是一个 JSON 对象字符串，
+	// 形如 {"model":"deepseek-v4-flash","provider":{"slug":"deepseek"},"thinkingMode":"on"}。
+	// 解析、校验与落库见 generation_config.go；与 ModelCalls 一样，一条配置也算声明，
+	// 未填写时保持现状（全部 NULL）。
+	ModelConfigs []string
 	// ModelProposals 是作者随投稿提出的「收录模型」提案（#590）。
 	// 每一项是一个 JSON 对象字符串（name 必填，可选 vendor / source / providerId / externalId）。
 	// 解析、校验与按「作品 × 规范化模型名」去重落库见 model_proposals.go。
