@@ -87,7 +87,7 @@ test('review 锁回归（#862）：只有作者自评不能通过', () => {
 });
 
 test('review 锁：非作者的有效评审通过（COMMENTED / APPROVED / CHANGES_REQUESTED）', () => {
-  // 不强制 APPROVE 门槛；CHANGES_REQUESTED 仍算有效独立评审，由分支规则阻止合并。
+  // 不强制 APPROVE 门槛；CHANGES_REQUESTED 仍是有效独立评审记录，但 runReviewGuard 会直接阻断合并（#864）。
   for (const state of ['COMMENTED', 'APPROVED', 'CHANGES_REQUESTED']) {
     const r = review({ state });
     assert.equal(guard.hasReviewComment([r], HEAD, AUTHOR), true, state);
@@ -243,18 +243,128 @@ test('review 锁 runReviewGuard：独立评审结论没落地不放行，作者�
   assert.ok(result.conclusionProblems.some((problem) => problem.includes('结论落地')));
 });
 
-test('review 锁 runReviewGuard：最新独立评审的结论仍须落地', async () => {
+test('review 锁（#864）：后续普通非作者短评不挤掉已有有效评审', async () => {
   const earlyValid = review();
-  const laterIndependent = review({
+  const laterComment = review({
     user: { login: 'carol' },
     submitted_at: '2026-12-18T05:00:00Z',
-    body: '## 审查结论\n补充意见，但没有结论落地段落。',
+    body: '## 审查结论\n补充意见：这条普通评论没有结论落地段落。',
+  });
+  assert.equal(guard.latestReview([earlyValid, laterComment], HEAD, AUTHOR), earlyValid);
+  const result = await runGuard(
+    fakeGitHub({ reviewPages: [[earlyValid, laterComment]] }).fetchImpl,
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.review.user.login, REVIEWER);
+  assert.equal(result.review.submitted_at, AFTER_HEAD);
+  assert.equal(result.conclusionProblems.length, 0);
+
+  const shortComment = review({
+    user: { login: 'dave' },
+    submitted_at: '2026-12-18T06:00:00Z',
+    body: '同意。',
+  });
+  const withShort = await runGuard(
+    fakeGitHub({ reviewPages: [[earlyValid, laterComment, shortComment]] }).fetchImpl,
+  );
+  assert.equal(withShort.ok, true);
+  assert.equal(withShort.review.user.login, REVIEWER);
+  assert.equal(withShort.review.submitted_at, AFTER_HEAD);
+});
+
+test('review 锁（#864）：新的阻断评审不能被较早有效评审掩盖', async () => {
+  const earlyValid = review();
+  const blocking = review({
+    user: { login: 'carol' },
+    state: 'CHANGES_REQUESTED',
+    submitted_at: '2026-12-18T05:00:00Z',
+    body: '## 审查结论\n存在阻断项，请先修复再合并。',
   });
   const result = await runGuard(
-    fakeGitHub({ reviewPages: [[earlyValid, laterIndependent]] }).fetchImpl,
+    fakeGitHub({ reviewPages: [[earlyValid, blocking]] }).fetchImpl,
   );
   assert.equal(result.ok, false);
-  assert.ok(result.conclusionProblems.length > 0);
+  assert.match(result.reason, /CHANGES_REQUESTED|阻断|修改/);
+
+  const blockingWithConclusions = review({
+    user: { login: 'carol' },
+    state: 'CHANGES_REQUESTED',
+    submitted_at: '2026-12-18T05:00:00Z',
+    body: `${VALID_BODY}\n阻断项：请先修复。`,
+  });
+  const second = await runGuard(
+    fakeGitHub({ reviewPages: [[earlyValid, blockingWithConclusions]] }).fetchImpl,
+  );
+  assert.equal(second.ok, false);
+  assert.match(second.reason, /CHANGES_REQUESTED|阻断|修改/);
+});
+
+test('review 锁（#864）：后到的撤销评审不能被较早有效评审忽略', async () => {
+  const earlyValid = review();
+  const dismissedLater = review({
+    user: { login: 'carol' },
+    state: 'DISMISSED',
+    submitted_at: '2026-12-18T05:00:00Z',
+  });
+  const result = await runGuard(
+    fakeGitHub({ reviewPages: [[earlyValid, dismissedLater]] }).fetchImpl,
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /撤销|DISMISSED/);
+});
+
+test('review 锁（#864）：新评审结论格式错误不能被跳过', async () => {
+  const earlyValid = review();
+  const malformedLater = review({
+    user: { login: 'carol' },
+    submitted_at: '2026-12-18T05:00:00Z',
+    body: [
+      '## 审查结论',
+      '补充意见。',
+      '',
+      '## 结论落地',
+      '共 2 条。',
+      '- F1 只写了一条 → gate: scripts/check-review.mjs',
+    ].join('\n'),
+  });
+  const result = await runGuard(
+    fakeGitHub({ reviewPages: [[earlyValid, malformedLater]] }).fetchImpl,
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.review.user.login, 'carol');
+  assert.equal(result.review.submitted_at, '2026-12-18T05:00:00Z');
+  assert.ok(result.conclusionProblems.some((problem) => problem.includes('声明共 2 条')));
+});
+
+test('review 锁（#864）：历史 DISMISSED 不覆盖最新非作者评审状态的提示', async () => {
+  const historicalDismissed = review({
+    user: { login: 'carol' },
+    state: 'DISMISSED',
+    submitted_at: '2026-12-17T00:00:00Z',
+  });
+  const latestStale = review({
+    user: { login: 'dave' },
+    submitted_at: BEFORE_HEAD,
+    body: '旧提交上的独立评审意见。',
+  });
+  const staleResult = await runGuard(
+    fakeGitHub({ reviewPages: [[historicalDismissed, latestStale]] }).fetchImpl,
+  );
+  assert.equal(staleResult.ok, false);
+  assert.match(staleResult.reason, /早于最新 commit/);
+  assert.doesNotMatch(staleResult.reason, /撤销/);
+
+  const pendingLatest = review({
+    user: { login: 'dave' },
+    state: 'PENDING',
+    submitted_at: AFTER_HEAD,
+  });
+  const pendingResult = await runGuard(
+    fakeGitHub({ reviewPages: [[historicalDismissed, pendingLatest]] }).fetchImpl,
+  );
+  assert.equal(pendingResult.ok, false);
+  assert.match(pendingResult.reason, /PENDING|尚未提交/);
+  assert.doesNotMatch(pendingResult.reason, /撤销/);
 });
 
 test('review 锁 runReviewGuard：处理评审分页，第 2 页的独立评审也能发现', async () => {
