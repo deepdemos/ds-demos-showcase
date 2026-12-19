@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { extractPackage } from './legacy-export/bundle.mjs';
 import { runExport } from './legacy-export/export.mjs';
+import { createBatchLock } from './legacy-export/receiver.mjs';
 import {
   SENTINELS,
   createSyntheticLegacySite,
@@ -358,6 +359,52 @@ test('目录级符号链接/junction（作品目录与媒体目录本身）不�
     .join('\n');
   assert.ok(!secondText.includes('REFRESH_WORK_TARGET_SHOULD_NOT_COPY'));
   assert.ok(!secondText.includes('REFRESH_MEDIA_TARGET_SHOULD_NOT_COPY'));
+});
+
+test('同批锁可控屏障：A 先执行、B 排队挂住后再提交 C，同批最大并发为 1 且严格按 A/B/C 执行', async () => {
+  const withLock = createBatchLock();
+  const gate = () => {
+    let resolve;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+  const started = { A: gate(), B: gate(), C: gate() };
+  const release = { A: gate(), B: gate(), C: gate() };
+  const order = [];
+  let active = 0;
+  let maxActive = 0;
+  const task = (name) =>
+    withLock('batch-concurrency', async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      order.push(`${name}:start`);
+      started[name].resolve();
+      await release[name].promise;
+      order.push(`${name}:end`);
+      active -= 1;
+    });
+  const pA = task('A');
+  await started.A.promise;
+  const pB = task('B');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(active, 1);
+  release.A.resolve();
+  await pA;
+  await started.B.promise;
+  const pC = task('C');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!order.includes('C:start'), 'B 仍挂住时 C 不得绕过队尾并发进入');
+  assert.equal(maxActive, 1);
+  release.B.resolve();
+  await pB;
+  await started.C.promise;
+  assert.equal(active, 1);
+  release.C.resolve();
+  await pC;
+  assert.equal(maxActive, 1);
+  assert.deepEqual(order, ['A:start', 'A:end', 'B:start', 'B:end', 'C:start', 'C:end']);
 });
 
 test('路径守卫：统一 realpath 拒绝 out/temp-dir 落入公开静态目录、仓库工作树、旧站目录', async (t) => {

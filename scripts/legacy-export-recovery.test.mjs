@@ -31,13 +31,7 @@ function healthy() {
 
 function fakeClock() {
   let current = 0;
-  return {
-    now: () => current,
-    sleep: async (ms) => {
-      current += ms;
-    },
-    get: () => current,
-  };
+  return { now: () => current, sleep: async (ms) => { current += ms; }, get: () => current };
 }
 
 async function setupEnv(t, { chunkSize = 1024 } = {}) {
@@ -45,28 +39,16 @@ async function setupEnv(t, { chunkSize = 1024 } = {}) {
   const site = createSyntheticLegacySite(path.join(base, 'site'));
   const key = randomBytes(32);
   const env = {
-    base,
-    site,
-    key,
-    outDir: path.join(base, 'out'),
-    tempRoot: path.join(base, 'tmp'),
-    receiverRoot: path.join(base, 'quarantine'),
-    batch: 'batch-pause-001',
-    packageDir: null,
-    bundle: null,
+    base, site, key, outDir: path.join(base, 'out'), tempRoot: path.join(base, 'tmp'),
+    receiverRoot: path.join(base, 'quarantine'), batch: 'batch-pause-001', packageDir: null, bundle: null,
     async prepare(extra = {}) {
       const result = await runExport({
-        sqlitePath: site.sqlitePath,
-        worksRoot: site.worksRoot,
-        outDir: env.outDir,
-        tempRoot: env.tempRoot,
-        batch: env.batch,
-        key,
-        chunkSize,
-        ...extra,
+        sqlitePath: site.sqlitePath, worksRoot: site.worksRoot, outDir: env.outDir,
+        tempRoot: env.tempRoot, batch: env.batch, key, chunkSize, ...extra,
       });
       env.packageDir = result.packageDir;
       env.bundle = result.bundle;
+      env.exportResult = result;
       return result;
     },
   };
@@ -79,13 +61,8 @@ async function setupEnv(t, { chunkSize = 1024 } = {}) {
 
 async function startTestReceiver(t, env, overrides = {}) {
   const receiver = await startReceiver({
-    rootDir: env.receiverRoot,
-    token: 'test-token',
-    key: env.key,
-    allowInsecureLoopback: true,
-    host: '127.0.0.1',
-    port: 0,
-    ...overrides,
+    rootDir: env.receiverRoot, token: 'test-token', key: env.key,
+    allowInsecureLoopback: true, host: '127.0.0.1', port: 0, ...overrides,
   });
   t.after(async () => {
     await receiver.close();
@@ -451,4 +428,56 @@ test('F3：全部分块已收但未解包完成时，重跑 send 触发 finalize
     JSON.parse(await fs.readFile(path.join(batchDir, 'incoming', 'manifest.json'), 'utf8')).batch,
     env.batch,
   );
+});
+
+test('同批末块 PUT 与 finalize 并发交叠：串行、只解包一次、received 完整且完成状态稳定', async (t) => {
+  const env = await setupEnv(t);
+  await env.prepare();
+  let releaseExtract;
+  let notifyStarted;
+  const started = new Promise((resolve) => { notifyStarted = resolve; });
+  const gate = new Promise((resolve) => { releaseExtract = resolve; });
+  let extractCalls = 0;
+  const receiver = await startTestReceiver(t, env, {
+    hooks: {
+      async beforeExtract() {
+        extractCalls += 1;
+        if (extractCalls === 1) {
+          notifyStarted();
+          await gate;
+        }
+      },
+    },
+  });
+  const headers = { authorization: 'Bearer test-token' };
+  const batchUrl = `${receiver.url}/v1/batches/${env.batch}`;
+  const bundleBytes = await fs.readFile(path.join(env.packageDir, 'bundle.json'));
+  assert.equal((await fetch(`${batchUrl}/bundle`, { method: 'PUT', body: bundleBytes, headers })).status, 200);
+  const chunkFile = (index) => path.join(env.packageDir, 'chunks', `${String(index).padStart(6, '0')}.bin`);
+  for (const chunk of env.bundle.chunks.slice(0, -1)) {
+    const body = await fs.readFile(chunkFile(chunk.index));
+    assert.equal((await fetch(`${batchUrl}/chunks/${chunk.index}`, { method: 'PUT', body, headers })).status, 200);
+  }
+  const last = env.bundle.chunks.at(-1);
+  const putPromise = fetch(`${batchUrl}/chunks/${last.index}`, {
+    method: 'PUT', body: await fs.readFile(chunkFile(last.index)), headers,
+  });
+  await started;
+  const finalizePromise = fetch(`${batchUrl}/finalize`, { method: 'POST', headers });
+  await new Promise((resolve) => setImmediate(resolve));
+  releaseExtract();
+  const [putRes, finalizeRes] = await Promise.all([putPromise, finalizePromise]);
+  assert.equal(putRes.status, 200);
+  assert.equal(finalizeRes.status, 200);
+  assert.equal(extractCalls, 1);
+  assert.equal((await putRes.json()).complete, true);
+  assert.equal((await finalizeRes.json()).complete, true);
+  const state = JSON.parse(await fs.readFile(path.join(env.receiverRoot, env.batch, 'state.json'), 'utf8'));
+  assert.equal(state.status, 'complete');
+  assert.deepEqual(state.received.map((item) => item.index), env.bundle.chunks.map((chunk) => chunk.index));
+  assert.equal(state.extracted.fileCount, env.exportResult.manifest.summary.files.count);
+  const incomingManifest = JSON.parse(
+    await fs.readFile(path.join(env.receiverRoot, env.batch, 'incoming', 'manifest.json'), 'utf8'),
+  );
+  assert.equal(incomingManifest.batch, env.batch);
 });

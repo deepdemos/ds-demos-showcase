@@ -20,7 +20,7 @@ export const RECEIVER_STATE_FORMAT = 'legacy-export-receiver-state/v1';
 const MAX_BUNDLE_BYTES = 4 * 1024 * 1024;
 
 export function isLoopbackHost(host) {
-  return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+  return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host);
 }
 
 function sha256(buf) {
@@ -153,16 +153,27 @@ function publicState(state, bundle) {
   };
 }
 
-async function tryExtract({ batchDir, batch, bundle, state, key }) {
+export function createBatchLock() {
+  const locks = new Map();
+  return (batch, fn) => {
+    const previous = locks.get(batch) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(fn);
+    const chained = next.finally(() => {
+      // 仅当前请求仍是队尾时才清理，避免 A 完成删掉 B/C 的锁尾导致并发进入。
+      if (locks.get(batch) === chained) locks.delete(batch);
+    });
+    chained.catch(() => {}); // 队列里的失败由当前请求自己处理，不再触发未处理拒绝
+    locks.set(batch, chained);
+    return next;
+  };
+}
+
+async function tryExtract({ batchDir, batch, bundle, state, key, hooks }) {
   if (state.status === 'complete' && state.extracted) return true;
   const incomingDir = path.join(batchDir, 'incoming');
   try {
-    const result = await extractPackage({
-      packageDir: batchDir,
-      key,
-      destDir: incomingDir,
-      force: true,
-    });
+    await hooks?.beforeExtract?.({ batch, batchDir, state });
+    const result = await extractPackage({ packageDir: batchDir, key, destDir: incomingDir, force: true });
     const stat = (prefix) =>
       result.entries
         .filter((entry) => entry.path.startsWith(prefix))
@@ -208,6 +219,7 @@ export async function startReceiver({
   host = '127.0.0.1',
   port = 0,
   probePressure,
+  hooks,
 }) {
   if (!token) throw new Error('接收端必须配置访问令牌（--token 或 LEGACY_EXPORT_TOKEN）');
   if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('接收端必须配置 32 字节密钥');
@@ -218,21 +230,11 @@ export async function startReceiver({
   const readPressure = probePressure ?? (() => probeLocalMetrics(root));
 
   const useTls = Boolean(tls?.cert && tls?.key);
-  if (!useTls) {
-    if (!allowInsecureLoopback || !isLoopbackHost(host)) {
-      throw new Error('接收端需要 TLS 证书与私钥；仅回环地址的本地合成演练可显式允许 --insecure-loopback');
-    }
+  if (!useTls && (!allowInsecureLoopback || !isLoopbackHost(host))) {
+    throw new Error('接收端需要 TLS 证书与私钥；仅回环地址的本地合成演练可显式允许 --insecure-loopback');
   }
 
-  const locks = new Map();
-  const withBatchLock = (batch, fn) => {
-    const previous = locks.get(batch) ?? Promise.resolve();
-    const next = previous.catch(() => {}).then(fn);
-    const chained = next.finally(() => locks.delete(batch));
-    chained.catch(() => {}); // 队列里的失败由当前请求自己处理，不再触发未处理拒绝
-    locks.set(batch, chained);
-    return next;
-  };
+  const withBatchLock = createBatchLock();
 
   const handle = async (req, res) => {
     try {
@@ -334,7 +336,7 @@ export async function startReceiver({
                 },
               };
             }
-            const ok = await tryExtract({ batchDir, batch, bundle, state, key });
+            const ok = await tryExtract({ batchDir, batch, bundle, state, key, hooks });
             if (!ok) {
               return {
                 status: 500,
@@ -390,7 +392,7 @@ export async function startReceiver({
           if (existing) {
             // 未收齐时重复分块是幂等成功；全部分块已收但尚未解包完成时触发解包重试。
             if (state.received.length === bundle.chunkCount && state.status !== 'complete') {
-              const ok = await tryExtract({ batchDir, batch, bundle, state, key });
+              const ok = await tryExtract({ batchDir, batch, bundle, state, key, hooks });
               if (!ok) {
                 return {
                   status: 500,
@@ -427,7 +429,7 @@ export async function startReceiver({
           state.updatedAt = new Date().toISOString();
           await writeJsonAtomic(path.join(batchDir, 'state.json'), state);
           if (state.received.length === bundle.chunkCount) {
-            const ok = await tryExtract({ batchDir, batch, bundle, state, key });
+            const ok = await tryExtract({ batchDir, batch, bundle, state, key, hooks });
             if (!ok) {
               return {
                 status: 500,
