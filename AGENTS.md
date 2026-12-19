@@ -47,7 +47,7 @@
 完整流程见 [docs/development-workflow.md](docs/development-workflow.md)；CI 失败先读该文档。
 
 - 每个 PR 必须关联 issue（`Closes #N` / `Fixes #N` / `Refs #N`）；CI 红或发现 bug 必须先建 issue，再修复。
-- 每个 PR 必须经过独立 review，review 结果必须用 `gh pr review` 回复在 PR 上（普通 issue comment 不算）；review 评论必须晚于最新 commit，push 后必须重新 review。有潜在问题禁止合并。不强制其他 owner approve，作者可在无阻断项后自行合并。CI `pr-guard` 会检查该 review 评论。
+- 每个 PR 必须经过独立 review（由非 PR 作者提交；作者自评、已撤销或身份无法确认的不算），review 结果必须用 `gh pr review` 回复在 PR 上（普通 issue comment 不算）；review 评论必须晚于最新 commit，push 后必须重新 review。有潜在问题禁止合并。不强制其他 owner approve，作者可在无阻断项后自行合并。CI `pr-guard` 会检查该 review 评论。
 - 不确定先 ask：需求、边界、技术选型、数据/安全取舍等任何不确定问题，必须先问用户/负责人，不得自行假设或替用户拍板；review 时也必须检查这一点。
 - 一个 PR 只做一类修改；**手写部分**改动超过 20 个文件会被 `pr-guard` 直接打回。生成物（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`）不计入——它们由 `contract` job 的「重新生成后 diff 为空」校验。当前 default（classic）的源码在 `web/`；其余前端由 `frontends.json.sources` 决定（目标态），产物一律 `/<id>/`；默认只是角色，不绑定某个目录。**pr-guard 不限行数**：单文件大小由 `file-size` 管（>500 警告，>800 失败）。
 - 单文件超过 500 行报告过耦合风险（不红）；超过 800 行 `file-size` 直接失败，必须拆分。
