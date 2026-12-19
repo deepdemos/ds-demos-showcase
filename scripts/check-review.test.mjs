@@ -440,3 +440,213 @@ test('review 锁 runReviewGuard：API 错误、分页响应异常与缺少凭据
     /GH_TOKEN/,
   );
 });
+
+// 事故现场（#862 追加验收，e5a9423e）：同一提交上同一位独立评审人先 CHANGES_REQUESTED，
+// 后提交带完整有效结论的 APPROVED；历史阻断记录仍把合法批准拦了下来。
+const LATER = '2026-12-18T05:00:00Z';
+const REQUEST_CHANGES_BODY = '## 审查结论\n存在阻断项，请先修复再合并。';
+
+test('review 锁（#862 追加）：同一评审人先要求修改、后提交有效批准可解除本人阻断', async () => {
+  const requestChanges = review({
+    state: 'CHANGES_REQUESTED',
+    submitted_at: AFTER_HEAD,
+    body: REQUEST_CHANGES_BODY,
+  });
+  const approved = review({ state: 'APPROVED', submitted_at: LATER });
+  const result = await runGuard(
+    fakeGitHub({ reviewPages: [[requestChanges, approved]] }).fetchImpl,
+  );
+  assert.equal(result.ok, true, result.reason ?? '');
+  assert.equal(result.review.state, 'APPROVED');
+  assert.equal(result.review.user.login, REVIEWER);
+  assert.equal(result.conclusionProblems.length, 0);
+
+  // 同一评审人之后再次要求修改，仍然阻断。
+  const reblocked = review({
+    state: 'CHANGES_REQUESTED',
+    submitted_at: '2026-12-18T06:00:00Z',
+    body: '## 审查结论\n批准后复看又发现阻断项，请再修复。',
+  });
+  const third = await runGuard(
+    fakeGitHub({ reviewPages: [[requestChanges, approved, reblocked]] }).fetchImpl,
+  );
+  assert.equal(third.ok, false);
+  assert.match(third.reason, /CHANGES_REQUESTED|阻断|修改/);
+});
+
+test('review 锁（#862 追加）：批准不能解除其他评审人的阻断', async () => {
+  const carolBlocks = review({
+    user: { login: 'carol' },
+    state: 'CHANGES_REQUESTED',
+    submitted_at: AFTER_HEAD,
+    body: REQUEST_CHANGES_BODY,
+  });
+  const bobApproves = review({ state: 'APPROVED', submitted_at: LATER });
+  const byOther = await runGuard(
+    fakeGitHub({ reviewPages: [[carolBlocks, bobApproves]] }).fetchImpl,
+  );
+  assert.equal(byOther.ok, false);
+  assert.match(byOther.reason, /CHANGES_REQUESTED|阻断|修改/);
+  assert.equal(byOther.review.user.login, 'carol');
+
+  const carolSelfApproves = review({
+    user: { login: 'carol' },
+    state: 'APPROVED',
+    submitted_at: LATER,
+  });
+  const blockedAgain = review({
+    user: { login: 'carol' },
+    state: 'CHANGES_REQUESTED',
+    submitted_at: '2026-12-18T06:00:00Z',
+    body: '## 审查结论\n重新审查后仍存在阻断项。',
+  });
+  const daveApproves = review({
+    user: { login: 'dave' },
+    state: 'APPROVED',
+    submitted_at: '2026-12-18T07:00:00Z',
+  });
+  const otherPerson = await runGuard(
+    fakeGitHub({ reviewPages: [[carolBlocks, carolSelfApproves, blockedAgain, daveApproves]] })
+      .fetchImpl,
+  );
+  assert.equal(otherPerson.ok, false);
+  assert.match(otherPerson.reason, /CHANGES_REQUESTED|阻断|修改/);
+  assert.equal(otherPerson.review.user.login, 'carol');
+});
+
+test('review 锁（#862 追加）：短评、空批准、无效结论、撤销、作者自评与过期批准不能解除阻断', async () => {
+  const blocking = review({ state: 'CHANGES_REQUESTED', body: REQUEST_CHANGES_BODY });
+  const mustBlock = async (later, label) => {
+    const result = await runGuard(
+      fakeGitHub({ reviewPages: [[blocking, later]] }).fetchImpl,
+    );
+    assert.equal(result.ok, false, label);
+    assert.match(result.reason, /CHANGES_REQUESTED|阻断|修改|撤销/, label);
+    if (result.review) assert.equal(result.review.user.login, REVIEWER, label);
+  };
+
+  // 普通短评不解除阻断。
+  await mustBlock(review({ state: 'COMMENTED', submitted_at: LATER }), 'COMMENTED');
+  // 空批准（没有结论落地段落）不行。
+  await mustBlock(
+    review({ state: 'APPROVED', submitted_at: LATER, body: '## 审查结论\n无阻断项，可以合并。' }),
+    'empty-approval',
+  );
+  // 空批准（正文空白或过短）不行。
+  await mustBlock(
+    review({ state: 'APPROVED', submitted_at: LATER, body: '   ' }),
+    'blank-approval',
+  );
+  // 结论落地段落存在但校验不过（声明数目对不上）的批准不行。
+  await mustBlock(
+    review({
+      state: 'APPROVED',
+      submitted_at: LATER,
+      body: [
+        '## 审查结论',
+        '无阻断项。',
+        '',
+        '## 结论落地',
+        '共 2 条。',
+        '- F1 只写了一条 → gate: scripts/check-review.mjs',
+      ].join('\n'),
+    }),
+    'invalid-conclusions',
+  );
+  // 指向不存在测试的批准不行。
+  await mustBlock(
+    review({
+      state: 'APPROVED',
+      submitted_at: LATER,
+      body: [
+        '## 审查结论',
+        '无阻断项。',
+        '',
+        '## 结论落地',
+        '共 1 条。',
+        '- F1 指向不存在的测试 → test: TestDoesNotExistFor862',
+      ].join('\n'),
+    }),
+    'missing-test',
+  );
+  // 更晚的撤销评审不行。
+  await mustBlock(review({ state: 'DISMISSED', submitted_at: LATER }), 'DISMISSED');
+  // 作者自评的批准不行。
+  await mustBlock(
+    review({ state: 'APPROVED', submitted_at: LATER, user: { login: AUTHOR } }),
+    'author-approval',
+  );
+  // 大于或等于提交时间（同一时刻、更早）的批准不满足「严格更晚」。
+  for (const submittedAt of [BEFORE_HEAD, HEAD, AFTER_HEAD]) {
+    const result = await runGuard(
+      fakeGitHub({
+        reviewPages: [[blocking, review({ state: 'APPROVED', submitted_at: submittedAt })]],
+      }).fetchImpl,
+    );
+    assert.equal(result.ok, false, submittedAt);
+    assert.match(result.reason, /CHANGES_REQUESTED|阻断|修改/, submittedAt);
+  }
+  // 提交过期（早于或被之后的 commit 过期）同理：新提交 HEAD 之后的批准才算严格更晚。
+  const staleApproval = await runGuard(
+    fakeGitHub({
+      commitPayload: commit('2026-12-18T06:00:00Z'),
+      reviewPages: [[blocking, review({ state: 'APPROVED', submitted_at: LATER })]],
+    }).fetchImpl,
+  );
+  assert.equal(staleApproval.ok, false);
+  // 批准缺少可解析的提交时间，无法证明严格更晚，不能解除阻断。
+  await mustBlock(
+    review({ state: 'APPROVED', submitted_at: undefined }),
+    'missing-submitted-at',
+  );
+  // 原阻断记录本身缺少提交时间：无法证明批准严格更晚，按 fail-closed 继续阻断。
+  const timelessBlocking = review({
+    state: 'CHANGES_REQUESTED',
+    submitted_at: undefined,
+    body: REQUEST_CHANGES_BODY,
+  });
+  const timeless = await runGuard(
+    fakeGitHub({
+      reviewPages: [[timelessBlocking, review({ state: 'APPROVED', submitted_at: LATER })]],
+    }).fetchImpl,
+  );
+  assert.equal(timeless.ok, false);
+});
+
+test('review 锁（#862 追加）：跨页的本人批准可解除前一页的阻断，跨页的他人阻断不受影响', async () => {
+  // 第 1 页满 100 条：最后一条是本人阻断，第 2 页是本人有效批准。
+  const page1 = Array.from({ length: 100 }, (_, i) =>
+    review({
+      user: { login: AUTHOR },
+      submitted_at: `2026-12-18T00:01:${String(i % 60).padStart(2, '0')}Z`,
+      body: `作者自己的评审说明第 ${i} 条。`,
+    }),
+  );
+  page1[99] = review({ state: 'CHANGES_REQUESTED', body: REQUEST_CHANGES_BODY });
+  const page2 = [review({ state: 'APPROVED', submitted_at: LATER })];
+  const resolved = await runGuard(fakeGitHub({ reviewPages: [page1, page2] }).fetchImpl);
+  assert.equal(resolved.ok, true, resolved.reason ?? '');
+  assert.equal(resolved.review.state, 'APPROVED');
+
+  // 跨页的他人阻断：第 2 页的本人批准不能解除。
+  const otherPage2 = [
+    review({ state: 'APPROVED', submitted_at: LATER }),
+    review({
+      user: { login: 'carol' },
+      state: 'CHANGES_REQUESTED',
+      submitted_at: '2026-12-18T06:00:00Z',
+      body: REQUEST_CHANGES_BODY,
+    }),
+  ];
+  const blocked = await runGuard(fakeGitHub({ reviewPages: [page1, otherPage2] }).fetchImpl);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.review.user.login, 'carol');
+});
+
+test('review 锁（#862 追加）：不要求强制批准，仅普通有效评审在没有阻断时仍放行', async () => {
+  const result = await runGuard(
+    fakeGitHub({ reviewPages: [[review({ state: 'COMMENTED' })]] }).fetchImpl,
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.review.state, 'COMMENTED');
+});
