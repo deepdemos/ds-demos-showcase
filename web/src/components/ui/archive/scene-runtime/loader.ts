@@ -3,7 +3,7 @@ import { ArchiveShadowCoverage } from '../archive-draw-coverage';
 import { ARRAY_ROLES, surfaceName, surfaceRole } from '../archive-surfaces';
 import { poolCell, LOOP_COLUMNS, LOOP_ROWS } from '../archive-loop';
 import { labelMarkSvg } from '../brand';
-import { loadGltfWithRetry, normalizeArchiveScene } from '../scene-fields';
+import { hasBakedCardSurface, loadGltfWithRetry, normalizeArchiveScene } from '../scene-fields';
 import {
   LABEL_HEIGHT,
   LABEL_SCALE,
@@ -35,6 +35,10 @@ export const loaderSceneMethods = {
     if (this.disposed) return;
     gltf.scene.updateMatrixWorld(true);
     const normalized = normalizeArchiveScene(gltf.scene);
+    // 退场池与着色器预热只取决于模型是否含 card 卡面层，不看烘焙贴图本次是否解码成功。
+    // 解码失败时卡面退化为纯色、且不挂旧版铭牌平面，属于可接受的视觉降级；
+    // 但 hasBakedCardTexture 仍必须为 true，否则会回退无池路径并在退场时同步重编译卡死。
+    this.hasBakedCardTexture = hasBakedCardSurface(gltf.scene);
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => {
       if (o instanceof THREE.Mesh) meshes.push(o);
@@ -68,11 +72,6 @@ export const loaderSceneMethods = {
       if (role === 'card') {
         geom.computeBoundingBox();
         if (geom.boundingBox) cardPlaneZ = Math.max(cardPlaneZ, geom.boundingBox.max.z);
-      }
-      // 只要模型包含独立 card 卡面层（不挂载旧版末尾铭牌平面），就与退场池及着色器预热保持一致；
-      // 即使烘焙贴图意外缺失也绝不能回退成旧版无池路径（否则会关闭退场着色器预热并在点击时同步重编译卡死）。
-      if (role === 'card') {
-        this.hasBakedCardTexture = true;
       }
       const mat = source.clone() as THREE.MeshPhysicalMaterial;
       if (configureSelectedSurfaceMaterial(mat, name, role)) {

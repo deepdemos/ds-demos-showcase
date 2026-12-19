@@ -61,7 +61,7 @@ export const badgesSceneMethods = {
     } else {
       this.overviewHeaderCache.delete(index);
     }
-    const c = entry.canvas.getContext('2d');
+    const c = entry.canvas.getContext('2d', { willReadFrequently: true });
     if (!c) {
       if (this.overviewBadgeUniform.value === entry.texture) {
         this.overviewBadgeUniform.value = this.overviewBadgeTexture;

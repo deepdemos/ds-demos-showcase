@@ -56,7 +56,7 @@ export function drawIndustrialDieCutSticker(
   state: DetailSurfaceState,
   scale = 1,
 ) {
-  const c = canvas.getContext('2d');
+  const c = canvas.getContext('2d', { willReadFrequently: true });
   if (!c) return;
 
   const w = STICKER_CANVAS_W;

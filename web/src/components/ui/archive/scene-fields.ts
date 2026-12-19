@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { SurfaceRole } from './archive-surfaces';
+import { surfaceName, surfaceRole, type SurfaceRole } from './archive-surfaces';
 import type { ArchiveCardStats } from './data';
 import { COLUMN_SPACING, ROW_SPACING, type ArchiveCell } from './archive-loop';
 
@@ -84,9 +84,12 @@ export const ease = (t: number) => {
 };
 
 /**
- * 为 GLB 内嵌 bufferView 贴图改用 TextureLoader（<img>，走 img-src 'self' data: blob:），
+ * 为 GLB 内嵌 bufferView 的 PNG/JPEG 贴图改用 TextureLoader（<img>，走 img-src 'self' data: blob:），
  * 避免 Three.js 默认 ImageBitmapLoader 调用 fetch(blob:) 被严格 CSP connect-src 'self' 拦截，
  * 导致 REF_CardPrint 烘焙贴图丢失并进而关闭退场卡匣池与着色器预热。
+ * 本插件只覆盖核心 textures[].source → images[].bufferView 路径；Three 内置的
+ * KHR_texture_basisu / EXT_texture_webp / EXT_texture_avif 扩展插件注册在本插件之前、
+ * 优先级更高，仍走各自加载器；当前真实资产 archive-cassette.glb 不含这些扩展。
  */
 export function createArchiveGltfLoader(): GLTFLoader {
   const loader = new GLTFLoader();
@@ -104,12 +107,28 @@ export function createArchiveGltfLoader(): GLTFLoader {
         if (sourceIndex === undefined || !sourceDef || sourceDef.bufferView === undefined) {
           return null;
         }
-        imgTextureLoader ??= new THREE.TextureLoader(parser.options.manager);
+        if (!imgTextureLoader) {
+          imgTextureLoader = new THREE.TextureLoader(parser.options.manager);
+          imgTextureLoader.setCrossOrigin(parser.options.crossOrigin);
+          imgTextureLoader.setRequestHeader(parser.options.requestHeader);
+        }
         return parser.loadTextureImage(textureIndex, sourceIndex, imgTextureLoader);
       },
     };
   });
   return loader;
+}
+
+/** 判定模型是否含独立 card 卡面层。只认表面角色，不依赖烘焙贴图是否解码成功。 */
+export function hasBakedCardSurface(root: THREE.Object3D): boolean {
+  let found = false;
+  root.traverse((object) => {
+    if (found || !(object instanceof THREE.Mesh)) return;
+    const material = object.material as THREE.Material | THREE.Material[];
+    const materials = Array.isArray(material) ? material : [material];
+    found = materials.some((entry) => surfaceRole(surfaceName(entry.name)) === 'card');
+  });
+  return found;
 }
 
 /** GLB 首次加载可能撞上开发服务器重启或瞬时网络抖动；重试 3 次后再交给启动兜底页。 */

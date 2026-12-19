@@ -291,7 +291,7 @@ export const cardContentSceneMethods = {
       texture.anisotropy = this.badgeAnisotropy();
       entry = { canvas, texture };
     }
-    const c = entry.canvas.getContext('2d');
+    const c = entry.canvas.getContext('2d', { willReadFrequently: true });
     if (!c) {
       if (this.hoverBadgeUniform.value === entry.texture) {
         this.hoverBadgeUniform.value = this.hoverBadgeFallback;

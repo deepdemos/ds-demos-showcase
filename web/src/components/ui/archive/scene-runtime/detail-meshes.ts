@@ -26,6 +26,17 @@ import {
 import { paintCoverStickerCanvas } from '../scene-card-painting';
 import type { ArchiveSceneRuntime } from './runtime-types';
 
+/**
+ * map 与 emissiveMap 始终成对绑定。任一为空（例如烘焙贴图首次解码失败）都视为
+ * 贴图程序尚未建立，需要一次 needsUpdate；两者都已绑定后换图只改引用，避免整材质重编译。
+ */
+function bindFrontMaps(mat: THREE.MeshPhysicalMaterial, texture: THREE.CanvasTexture) {
+  const hadMaps = Boolean(mat.map && mat.emissiveMap);
+  mat.map = texture;
+  mat.emissiveMap = texture;
+  if (!hadMaps) mat.needsUpdate = true;
+}
+
 export const detailMeshesSceneMethods = {
   initDetailStickerMesh(this: ArchiveSceneRuntime) {
     if (this.detailStickerGroup) return;
@@ -100,10 +111,7 @@ export const detailMeshesSceneMethods = {
   },
   bindCoverFrontTexture(this: ArchiveSceneRuntime, texture: THREE.CanvasTexture) {
     if (!this.detailCoverFrontMat) return;
-    const hadMap = this.detailCoverFrontMat.map !== null;
-    this.detailCoverFrontMat.map = texture;
-    this.detailCoverFrontMat.emissiveMap = texture;
-    if (!hadMap) this.detailCoverFrontMat.needsUpdate = true;
+    bindFrontMaps(this.detailCoverFrontMat, texture);
   },
   invalidateOverviewCoverCache(this: ArchiveSceneRuntime, index: number) {
     const cached = this.overviewCoverCache.get(index);
@@ -287,10 +295,7 @@ export const detailMeshesSceneMethods = {
     if (entry) {
       this.hoverStickerCache.delete(index);
       this.hoverStickerCache.set(index, entry);
-      const hadMap = this.hoverStickerFrontMat.map !== null;
-      this.hoverStickerFrontMat.map = entry.texture;
-      this.hoverStickerFrontMat.emissiveMap = entry.texture;
-      if (!hadMap) this.hoverStickerFrontMat.needsUpdate = true;
+      bindFrontMaps(this.hoverStickerFrontMat, entry.texture);
       this.hoverStickerIndex = index;
       return;
     }
@@ -319,10 +324,7 @@ export const detailMeshesSceneMethods = {
     );
     entry.texture.needsUpdate = true;
     this.hoverStickerCache.set(index, entry);
-    const hadMap = this.hoverStickerFrontMat.map !== null;
-    this.hoverStickerFrontMat.map = entry.texture;
-    this.hoverStickerFrontMat.emissiveMap = entry.texture;
-    if (!hadMap) this.hoverStickerFrontMat.needsUpdate = true;
+    bindFrontMaps(this.hoverStickerFrontMat, entry.texture);
     this.hoverStickerIndex = index;
   },
   initDetailToggleMesh(this: ArchiveSceneRuntime) {
