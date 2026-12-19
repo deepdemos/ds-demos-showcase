@@ -83,7 +83,9 @@ func (h *Handler) UpdateDemo(w http.ResponseWriter, r *http.Request, slug string
 		// 表单里没带 modelSlugs 就等于「这一版不声明任何模型」。
 		ModelSlugs: formValues(r, "modelSlugs"),
 		// 端点上报同样是整体替换（#445 的 4d），校验与投稿共用领域层那一处。
-		ModelCalls:          formValues(r, "modelCalls"),
+		ModelCalls: formValues(r, "modelCalls"),
+		// 生成配置（#831）：未带某模型的配置项时领域层从上一版带过来，显式给了则整体覆盖。
+		ModelConfigs:        formValues(r, "modelConfigs"),
 		ModelProposals:      formValues(r, "modelProposals"),
 		ClassificationSlugs: formValues(r, "classificationSlugs"),
 	}

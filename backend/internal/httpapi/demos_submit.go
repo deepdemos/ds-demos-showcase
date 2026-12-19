@@ -108,6 +108,9 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 	// 这里只负责原样取出来：JSON 解码、规范化与校验都在领域层，好让投稿与编辑
 	// 走同一条判据（两处各写一遍迟早判得不一致）。
 	modelCalls := formValues(r, "modelCalls")
+	// modelConfigs 是生成配置（#831），同样是重复字段、每项一个 JSON 对象字符串；
+	// 解析与校验统一在领域层，投稿与编辑走同一套判据。
+	modelConfigs := formValues(r, "modelConfigs")
 	modelProposals := formValues(r, "modelProposals")
 	classificationSlugs := formValues(r, "classificationSlugs")
 
@@ -187,6 +190,7 @@ func (h *Handler) SubmitDemo(w http.ResponseWriter, r *http.Request, params api.
 		PackageSize:         pkgSize,
 		ModelSlugs:          modelIDs,
 		ModelCalls:          modelCalls,
+		ModelConfigs:        modelConfigs,
 		ModelProposals:      modelProposals,
 		ClassificationSlugs: classificationSlugs,
 		IdempotencyKey:      idemKey,

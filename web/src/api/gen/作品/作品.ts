@@ -806,6 +806,9 @@ if(submitDemoBody.modelSlugs !== undefined) {
 if(submitDemoBody.modelCalls !== undefined) {
  submitDemoBody.modelCalls.forEach(value => formData.append(`modelCalls`, value));
  }
+if(submitDemoBody.modelConfigs !== undefined) {
+ submitDemoBody.modelConfigs.forEach(value => formData.append(`modelConfigs`, value));
+ }
 if(submitDemoBody.modelProposals !== undefined) {
  submitDemoBody.modelProposals.forEach(value => formData.append(`modelProposals`, value));
  }
@@ -1197,6 +1200,9 @@ if(updateDemoBody.modelSlugs !== undefined) {
  }
 if(updateDemoBody.modelCalls !== undefined) {
  updateDemoBody.modelCalls.forEach(value => formData.append(`modelCalls`, value));
+ }
+if(updateDemoBody.modelConfigs !== undefined) {
+ updateDemoBody.modelConfigs.forEach(value => formData.append(`modelConfigs`, value));
  }
 if(updateDemoBody.modelProposals !== undefined) {
  updateDemoBody.modelProposals.forEach(value => formData.append(`modelProposals`, value));

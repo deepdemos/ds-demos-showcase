@@ -72,6 +72,11 @@ type UpdateInput struct {
 	// 改稿时它是「这一版的上报」：没带版本的那些模型会沿用上一版记过的版本
 	// （见 applyModelDeclarations 的 carryOver），不会因为改个标题就变回「未固定」。
 	ModelCalls []string
+	// ModelConfigs 是这一版的生成配置（#831），语义与 SubmitInput.ModelConfigs 相同。
+	//
+	// 改稿时**未带某模型的配置项**会沿用上一版给该模型记的配置（与 checkpoint 的
+	// 带过来策略一致）；带了的按该项整体替换，只写 {"model":"..."} 表示显式清空。
+	ModelConfigs []string
 	// ModelProposals 是改稿时顺带提出的「收录模型」提案（#590），语义与 SubmitInput.ModelProposals 相同。
 	// 不传不会撤回该作品此前已提交的待审提案；重复提交同名模型幂等跳过。
 	ModelProposals []string
@@ -287,7 +292,12 @@ func (s *Service) UpdateWithLimits(ctx context.Context, in UpdateInput, uploadLi
 		if err != nil {
 			return err
 		}
-		if err := applyModelDeclarations(ctx, q, rev.ID, in.ModelSlugs, in.ModelCalls, carryOver); err != nil {
+		// 生成配置同理：只改标题的旧客户端不带 modelConfigs，不能因此抹掉上一版的配置。
+		carryOverConfigs, err := revisionGenerationConfigs(ctx, q, cur.CurrentRevisionID.Int64)
+		if err != nil {
+			return err
+		}
+		if err := applyModelDeclarations(ctx, q, rev.ID, in.ModelSlugs, in.ModelCalls, in.ModelConfigs, carryOver, carryOverConfigs); err != nil {
 			return err
 		}
 
