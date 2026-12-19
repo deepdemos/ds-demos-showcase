@@ -177,9 +177,9 @@ SQL（`backend/db/queries/demos.sql`）、Go（`backend/internal/httpapi/publish
 
 - dev / main / release 保留 PR 锁：只能经 PR 合并，required checks + 对话解决必须通过；不强制其他 owner approve。
 - 所有 review 结论必须用 gh pr review 提交到 PR（--comment / --request-changes；本地查看分支可用 SSH git fetch），普通 issue comment 不算，不能只在聊天里说“看过了”；作者可在无阻断项后自行合并。
-- 独立评审必须由非 PR 作者（GitHub 登录名与 PR 作者不同，大小写不敏感）提交；作者自己的 COMMENTED / APPROVED 不能充当独立评审。不强制 APPROVE 门槛；非 PR 作者提交未撤销的 CHANGES_REQUESTED（请求修改）阻断评审时 pr-guard 直接失败（分支规则同样阻止合并）。
+- 独立评审必须由非 PR 作者（GitHub 登录名与 PR 作者不同，大小写不敏感）提交；作者自己的 COMMENTED / APPROVED 不能充当独立评审。不强制 APPROVE 门槛；非 PR 作者提交未撤销的 CHANGES_REQUESTED（请求修改）阻断评审时 pr-guard 直接失败（分支规则同样阻止合并）。只有同一非作者评审人时间严格更晚、带完整且校验通过的结论落地段落的 APPROVED 能解除本人较早的 CHANGES_REQUESTED；其他人的阻断不受影响，之后再次要求修改仍阻断，普通短评、空批准、无效结论、已撤销、作者自评或过期的批准都不能解除。
 - review 评论必须晚于最新 commit；push 后旧 review 失效，必须重新 review。已撤销（DISMISSED）、待提交（PENDING）或身份无法确认（缺少 user.login）的 review 不能充当独立评审；后到的撤销不会被较早的有效评审掩盖，缺失原因按最新一条非作者评审状态提示（历史 DISMISSED 不覆盖更晚的过期/待提交状态）。review 提交后重跑 pr-guard（gh run rerun <run-id> --failed）或等下一次 CI，避免旧红色结果留在 required check 上。
-- CI 的 pr-guard 会分页读取全部 review，要求 PR 上至少有一条非 PR 作者、晚于最新 commit、body ≥10 字符的有效 review，并校验有效独立 review 的结论落地；后续没有结论落地段落的普通非作者短评（COMMENTED / APPROVED）不会覆盖较早带结论落地的有效评审，但新的 CHANGES_REQUESTED 阻断评审、后到的撤销、过期、结论格式错误、只有作者自评或缺身份记录都会直接红。作者随后提交的评论不会覆盖独立评审的结论。
+- CI 的 pr-guard 会分页读取全部 review，要求 PR 上至少有一条非 PR 作者、晚于最新 commit、body ≥10 字符的有效 review，并校验有效独立 review 的结论落地；后续没有结论落地段落的普通非作者短评（COMMENTED / APPROVED）不会覆盖较早带结论落地的有效评审，但新的 CHANGES_REQUESTED 阻断评审、后到的撤销、过期、结论格式错误、只有作者自评或缺身份记录都会直接红（包括跨页记录；同评审人更晚有效批准解除本人较早请求修改的边界见上条）。作者随后提交的评论不会覆盖独立评审的结论。
 - review 中遇到不确定的问题，必须要求作者先 ask 用户/负责人并记录结论；未经确认的假设视为潜在问题，禁止合并。
 
 ### review 结论落地（`check-review.mjs` 会校验）
@@ -238,7 +238,7 @@ review 正文里必须有一段 `## 结论落地`：
 - [ ] 手写部分改动 ≤20 个文件（三个生成目录不计入）；改动清单已按完整分页核对且与 GitHub `changed_files` 一致；行数不限，但单文件 >500 行会告警，>800 行直接失败。
 - [ ] file-size 警告文件是否被触碰；>800 行是否拆分。
 - [ ] CI 全绿：backend / frontend / ui-contract / file-size / contract / pr-guard / e2e（e2e 也是 required check）。
-- [ ] review 评论晚于最新 commit、由非 PR 作者提交且无未撤销的请求修改；push 后已重新独立 review。
+- [ ] review 评论晚于最新 commit、由非 PR 作者提交且无未解除（未被同一评审人更晚有效批准解除）的请求修改；push 后已重新独立 review。
 - [ ] 不确定的问题已 ask 并记录；没有未经确认的假设。
 - [ ] 有测试；bug 修复有复现测试；无占位/未使用代码。
 - [ ] 输入/上传/鉴权/SQL/密钥等安全边界无缺口。
@@ -254,7 +254,7 @@ review 正文里必须有一段 `## 结论落地`：
 | ui-contract | 控件库、Dev Room、注册名、接线检查（按变种/每套前端分别跑） |
 | file-size | 单文件 >500 警告，>800 失败；脚本自检 |
 | contract | 契约（目录表引用一致）、表结构静态检查、可变常量锚点、迁移门禁、**契约兼容**、**真库校验** |
-| pr-guard | issue 关联、单一标题、完整分页改动清单核对（抓取前后快照与事件 `head.sha` / `changed_files` 一致、无重复路径，失败/截断/版本漂移/不一致直接红）、手写部分 ≤20 文件（生成物不计，行数不限）、必须存在晚于最新 commit、由非 PR 作者提交且结论落地的有效 review 评论（分页读取；普通短评不覆盖有效评审，但不忽略新的阻断、撤销、过期或结论格式错误） |
+| pr-guard | issue 关联、单一标题、完整分页改动清单核对（抓取前后快照与事件 `head.sha` / `changed_files` 一致、无重复路径，失败/截断/版本漂移/不一致直接红）、手写部分 ≤20 文件（生成物不计，行数不限）、必须存在晚于最新 commit、由非 PR 作者提交且结论落地的有效 review 评论（分页读取；普通短评不覆盖有效评审，但不忽略新的阻断、撤销、过期或结论格式错误；仅同一评审人时间严格更晚、结论完整且校验通过的 APPROVED 解除本人较早的 CHANGES_REQUESTED，不影响他人阻断） |
 | e2e | 浏览器用例（真 Chromium + 真 API + 真 PG）：六个页面能打开、跳转落点对、代理没漏配，以及投稿→审核→发布→公开可见整条闭环。**required check** |
 
 - required checks：backend、frontend、ui-contract、file-size、contract、pr-guard、e2e（三个长期分支都启用）。`contract` 自 2026-11-01 起加入（ruleset `protect-dev` / `protect-main-release` 同步更新）。
