@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import styles from './archive/components/archive-showcase/ArchiveStartupOverlay.module.css';
 import { ArchiveShowcase } from './archive-showcase';
@@ -56,4 +56,58 @@ test('加载时九列暖纸从右向左揭开，结束后移除，减弱动效�
   view.unmount();
   const reduced = render(<ArchiveShowcase records={[]} loading reducedMotion />);
   expect(reduced.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+});
+
+test('系统减少动态效果且未显式传 reducedMotion 时，不挂载九列入场层', () => {
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query === '(prefers-reduced-motion: reduce)',
+  })) as typeof window.matchMedia;
+  try {
+    const view = render(<ArchiveShowcase records={[]} loading />);
+    expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+    expect(screen.getByRole('status', { name: '正在加载档案场景' })).toBeInTheDocument();
+    view.unmount();
+  } finally {
+    window.matchMedia = original;
+  }
+});
+
+test('九列暖纸动画被取消后立即移除，不等待 animationend', async () => {
+  const view = render(<ArchiveShowcase records={[]} loading />);
+  const columns = view.container.querySelectorAll<HTMLElement>(`.${styles.paperEntry} span`);
+  expect(columns).toHaveLength(9);
+  fireEvent(columns[0], new Event('animationcancel'));
+  await waitFor(() => expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull());
+});
+
+test('入场期间系统切换为减少动态效果时移除九列节点', async () => {
+  const original = window.matchMedia;
+  let matches = false;
+  const listeners = new Set<() => void>();
+  window.matchMedia = ((query: string) => ({
+    get matches() {
+      return query === '(prefers-reduced-motion: reduce)' ? matches : false;
+    },
+    media: query,
+    addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+  })) as unknown as typeof window.matchMedia;
+  try {
+    const view = render(<ArchiveShowcase records={[]} loading />);
+    expect(view.container.querySelector(`.${styles.paperEntry}`)).not.toBeNull();
+    act(() => {
+      matches = true;
+      listeners.forEach((listener) => listener());
+    });
+    await waitFor(() => expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull());
+    act(() => {
+      matches = false;
+      listeners.forEach((listener) => listener());
+    });
+    expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+    view.unmount();
+  } finally {
+    window.matchMedia = original;
+  }
 });

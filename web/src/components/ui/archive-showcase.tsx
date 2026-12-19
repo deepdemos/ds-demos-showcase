@@ -1,6 +1,10 @@
 import { MIST_RETURN_DURATION_MS } from './archive/mist-etch-dissolve';
 import { ArchivePaperColumns } from './archive/components/archive-showcase/ArchivePaperColumns';
 import {
+  prefersReducedMotion,
+  useSystemReducedMotion,
+} from './archive/components/archive-showcase/use-reduced-motion';
+import {
   Component,
   lazy,
   Suspense,
@@ -54,14 +58,6 @@ class ArchiveErrorBoundary extends Component<ArchiveErrorBoundaryProps, { failed
   render() {
     return this.state.failed ? this.props.fallback : this.props.children;
   }
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
 }
 
 function ArchiveLoadingFallback({
@@ -174,6 +170,11 @@ export function ArchiveShowcase({
   onError,
   ...props
 }: ArchiveShowcaseProps) {
+  const systemReducedMotion = useSystemReducedMotion();
+  // 九列入场只在挂载时决定是否播放一次；系统偏好变化由 ArchivePaperColumns 清理并锁存。
+  const [entranceAllowed] = useState(
+    () => !(Boolean(props.reducedMotion) || prefersReducedMotion()),
+  );
   const [LazyArchiveShowcase, setLazyArchiveShowcase] = useState(createArchiveShowcaseLazy);
   const [runtimeFailed, setRuntimeFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -206,13 +207,13 @@ export function ArchiveShowcase({
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
   }
 
-  const reducedMotion = Boolean(props.reducedMotion);
+  const reducedMotion = Boolean(props.reducedMotion) || systemReducedMotion;
   const wrapperClassName = `relative overflow-hidden ${containerClassName || 'min-h-[480px]'}`;
 
   if (loading) {
     return (
       <div className={wrapperClassName}>
-        {!reducedMotion && <ArchivePaperColumns entering />}
+        {entranceAllowed && !props.reducedMotion && <ArchivePaperColumns entering />}
         <ArchiveLoadingFallback
           reducedMotion={reducedMotion}
           skipReveal={fallbackShown}
@@ -224,7 +225,7 @@ export function ArchiveShowcase({
 
   return (
     <div className={wrapperClassName}>
-      {!reducedMotion && <ArchivePaperColumns entering />}
+      {entranceAllowed && !props.reducedMotion && <ArchivePaperColumns entering />}
       <ArchiveErrorBoundary
         key={attempt}
         fallback={<ArchiveRuntimeFallback onRetry={retry} />}
