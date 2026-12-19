@@ -28,20 +28,39 @@ function runPrGuard({ title, body, files = ['backend/main.go'], additions = 1, d
   try {
     const eventPath = path.join(dir, 'event.json');
     const listPath = path.join(dir, 'changed-files.txt');
+    const beforeSnapshotPath = path.join(dir, 'pr-snapshot-before.json');
+    const afterSnapshotPath = path.join(dir, 'pr-snapshot-after.json');
+    const headSha = 'a'.repeat(40);
     fs.writeFileSync(
       eventPath,
       JSON.stringify({
-        pull_request: { title, body, additions, deletions, changed_files: files.length },
+        pull_request: {
+          title,
+          body,
+          additions,
+          deletions,
+          changed_files: files.length,
+          head: { sha: headSha },
+        },
       }),
     );
     fs.writeFileSync(
       listPath,
       files.length > 0 ? `${files.map((file) => JSON.stringify(file)).join('\n')}\n` : '',
     );
+    const snapshot = JSON.stringify({ head_sha: headSha, changed_files: files.length });
+    fs.writeFileSync(beforeSnapshotPath, snapshot);
+    fs.writeFileSync(afterSnapshotPath, snapshot);
     return spawnSync(process.execPath, [PR_SCRIPT], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: { ...process.env, GITHUB_EVENT_PATH: eventPath, CHANGED_FILES_PATH: listPath },
+      env: {
+        ...process.env,
+        GITHUB_EVENT_PATH: eventPath,
+        CHANGED_FILES_PATH: listPath,
+        PR_SNAPSHOT_BEFORE_PATH: beforeSnapshotPath,
+        PR_SNAPSHOT_AFTER_PATH: afterSnapshotPath,
+      },
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

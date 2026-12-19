@@ -23,24 +23,55 @@ function runPrGuard({
   additions = 1,
   deletions = 1,
   changedFiles = files.length,
+  headSha = 'a'.repeat(40),
+  beforeHeadSha = headSha,
+  afterHeadSha = headSha,
+  beforeChangedFiles = changedFiles,
+  afterChangedFiles = changedFiles,
   manifest = buildManifest(files),
   writeManifest = true,
+  writeSnapshots = true,
 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-guard-pages-'));
   try {
     const eventPath = path.join(dir, 'event.json');
     const listPath = path.join(dir, 'changed-files.txt');
+    const beforeSnapshotPath = path.join(dir, 'pr-snapshot-before.json');
+    const afterSnapshotPath = path.join(dir, 'pr-snapshot-after.json');
     fs.writeFileSync(
       eventPath,
       JSON.stringify({
-        pull_request: { title, body, additions, deletions, changed_files: changedFiles },
+        pull_request: {
+          title,
+          body,
+          additions,
+          deletions,
+          changed_files: changedFiles,
+          head: { sha: headSha },
+        },
       }),
     );
     if (writeManifest) fs.writeFileSync(listPath, manifest);
+    if (writeSnapshots) {
+      fs.writeFileSync(
+        beforeSnapshotPath,
+        JSON.stringify({ head_sha: beforeHeadSha, changed_files: beforeChangedFiles }),
+      );
+      fs.writeFileSync(
+        afterSnapshotPath,
+        JSON.stringify({ head_sha: afterHeadSha, changed_files: afterChangedFiles }),
+      );
+    }
     return spawnSync(process.execPath, [PR_SCRIPT], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: { ...process.env, GITHUB_EVENT_PATH: eventPath, CHANGED_FILES_PATH: listPath },
+      env: {
+        ...process.env,
+        GITHUB_EVENT_PATH: eventPath,
+        CHANGED_FILES_PATH: listPath,
+        PR_SNAPSHOT_BEFORE_PATH: beforeSnapshotPath,
+        PR_SNAPSHOT_AFTER_PATH: afterSnapshotPath,
+      },
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -307,4 +338,99 @@ test('PR 门禁：含换行与竖线的文件名仍计入手写文件并受上�
   });
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.match(ok.stdout, /pr-guard ok/);
+});
+
+test('PR 门禁：清单须与事件 head SHA 和 changed_files 的同版本快照一致', () => {
+  const files = ['backend/a.go', 'web/src/b.ts'];
+  const ok = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+    headSha: 'head-a',
+  });
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /pr-guard ok/);
+
+  const afterDrift = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+    headSha: 'head-a',
+    beforeHeadSha: 'head-a',
+    afterHeadSha: 'head-b',
+  });
+  assert.equal(afterDrift.status, 1, afterDrift.stdout + afterDrift.stderr);
+  assert.match(afterDrift.stdout, /::error::.*(版本|head SHA)/);
+  assert.doesNotMatch(afterDrift.stdout, /pr-guard ok/);
+
+  const eventStale = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+    headSha: 'head-old',
+    beforeHeadSha: 'head-new',
+    afterHeadSha: 'head-new',
+  });
+  assert.equal(eventStale.status, 1, eventStale.stdout + eventStale.stderr);
+  assert.match(eventStale.stdout, /::error::.*(版本|head SHA)/);
+  assert.doesNotMatch(eventStale.stdout, /pr-guard ok/);
+
+  const countDrift = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+    headSha: 'head-a',
+    beforeChangedFiles: files.length,
+    afterChangedFiles: files.length + 1,
+  });
+  assert.equal(countDrift.status, 1, countDrift.stdout + countDrift.stderr);
+  assert.match(countDrift.stdout, /::error::.*(changed_files|版本)/);
+  assert.doesNotMatch(countDrift.stdout, /pr-guard ok/);
+
+  const eventCountDrift = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+    headSha: 'head-a',
+    beforeChangedFiles: files.length + 1,
+    afterChangedFiles: files.length + 1,
+  });
+  assert.equal(eventCountDrift.status, 1, eventCountDrift.stdout + eventCountDrift.stderr);
+  assert.match(eventCountDrift.stdout, /::error::.*(changed_files|版本)/);
+  assert.doesNotMatch(eventCountDrift.stdout, /pr-guard ok/);
+
+  const missingSnapshots = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+    writeSnapshots: false,
+  });
+  assert.equal(missingSnapshots.status, 1, missingSnapshots.stdout + missingSnapshots.stderr);
+  assert.match(missingSnapshots.stdout, /::error::.*快照/);
+  assert.doesNotMatch(missingSnapshots.stdout, /pr-guard ok/);
+});
+
+test('PR 门禁：重复文件路径不能抵消总数绕过手写上限', () => {
+  const files = [
+    ...Array.from({ length: 19 }, (_, i) => `backend/f${i}.go`),
+    'backend/internal/api/generated.gen.go',
+    'backend/internal/api/generated.gen.go',
+  ];
+  const errors = validatePullRequest({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+    changed_files: files.length,
+  });
+  assert.ok(errors.some((error) => error.includes('重复')), errors.join('; '));
+
+  const result = runPrGuard({
+    title: 'feat: 描述',
+    body: 'Closes #47',
+    files,
+    headSha: 'head-a',
+  });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /::error::.*重复/);
+  assert.doesNotMatch(result.stdout, /pr-guard ok/);
 });
