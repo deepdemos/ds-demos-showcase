@@ -322,6 +322,13 @@
           "file": "backend/internal/httpapi/verifyemail_autologin_degrade_integration_test.go",
           "name": "TestIntegrationVerifyEmailAutoLoginReadbackFailureDegradesToManualLogin"
         }
+      },
+      {
+        "case": "自动登录建会话返回错误（写入可能已提交）：保留激活、按新会话 ID 幂等清理、返回 204 需手动登录",
+        "test": {
+          "file": "backend/internal/httpapi/verifyemail_autologin_degrade_integration_test.go",
+          "name": "TestIntegrationVerifyEmailAutoLoginCreateSessionErrorDegradesToManualLogin"
+        }
       }
     ],
     "POST /api/v1/auth/verify-email/resend": [

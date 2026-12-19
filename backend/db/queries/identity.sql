@@ -219,7 +219,8 @@ SELECT EXISTS (SELECT 1 FROM roles WHERE key = @key::text)::bool AS exists;
 
 -- name: GetAccountForVerification :one
 -- 按邮箱找账号，并带回「已经验证过没有」。
--- role 用于首次激活时在同一事务里建会话（web_sessions 存的是签发时的角色快照）。
+-- role 用于首次激活提交后尝试建会话（web_sessions 存的是签发时的角色快照）；
+-- 建会话与激活不在同一事务：自动登录失败时保留激活、只清理本次未交付会话。
 SELECT a.id,
        a.sub,
        a.role,

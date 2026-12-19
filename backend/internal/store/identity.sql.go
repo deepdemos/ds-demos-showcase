@@ -305,7 +305,8 @@ type GetAccountForVerificationRow struct {
 
 // ===== 邮箱验证（issue #169）=====
 // 按邮箱找账号，并带回「已经验证过没有」。
-// role 用于首次激活时在同一事务里建会话（web_sessions 存的是签发时的角色快照）。
+// role 用于首次激活提交后尝试建会话（web_sessions 存的是签发时的角色快照）；
+// 建会话与激活不在同一事务：自动登录失败时保留激活、只清理本次未交付会话。
 func (q *Queries) GetAccountForVerification(ctx context.Context, email string) (GetAccountForVerificationRow, error) {
 	row := q.db.QueryRow(ctx, getAccountForVerification, email)
 	var i GetAccountForVerificationRow
