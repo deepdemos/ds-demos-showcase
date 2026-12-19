@@ -74,6 +74,8 @@ function ArchiveLoadingFallback({
   const barRef = useRef<HTMLElement | null>(null);
   const skipRevealOnMountRef = useRef(skipReveal);
   const revealConsumedRef = useRef(false);
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
 
@@ -120,6 +122,8 @@ function ArchiveLoadingFallback({
 
     return () => {
       surface.dispose();
+      // StrictMode 会模拟重挂后立即再执行一次 setup；仍允许动效时放行第二次真实显现。
+      if (!reducedMotionRef.current) revealConsumedRef.current = false;
     };
   }, [reducedMotion]);
 

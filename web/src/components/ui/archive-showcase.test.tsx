@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import styles from './archive/components/archive-showcase/ArchiveStartupOverlay.module.css';
@@ -114,6 +115,7 @@ test('页面隐藏后清理九列节点，恢复可见不重播', async () => {
     act(() => hidden.set(true));
     await waitFor(() => expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull());
     act(() => hidden.set(false));
+    view.rerender(<ArchiveShowcase records={[]} loading />);
     expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
   } finally {
     hidden.restore();
@@ -177,4 +179,14 @@ test('显式 reducedMotion 关闭再打开后不重播九列入场层', () => {
   expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
   view.rerender(<ArchiveShowcase records={[]} loading reducedMotion={false} />);
   expect(view.container.querySelector(`.${styles.paperEntry}`)).toBeNull();
+});
+
+test('StrictMode 模拟重挂后加载细线仍完成一次显现', () => {
+  const view = render(
+    <StrictMode>
+      <ArchiveShowcase records={[]} loading />
+    </StrictMode>,
+  );
+  const root = view.container.querySelector<HTMLElement>('[data-entry="loading"]');
+  expect(root?.dataset.dissolving).toBe('true');
 });
