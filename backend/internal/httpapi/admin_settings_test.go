@@ -65,6 +65,7 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 	for _, q := range []string{
 		"DELETE FROM audit_log",
 		"DELETE FROM site_settings",
+		"DELETE FROM login_attempts",
 		"DELETE FROM demo_stats",
 		"DELETE FROM demo_channels",
 		"DELETE FROM demo_revisions",
@@ -77,6 +78,12 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 			t.Fatalf("%s failed: %v", q, err)
 		}
 	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM login_attempts")
+		_, _ = pool.Exec(context.Background(), `
+			DELETE FROM site_settings
+			WHERE key IN ('auth.login_rate_account', 'auth.login_rate_network')`)
+	})
 
 	h := New(pool, store.New(pool), integrationIdentity(t, pool), nil, nil).WithPool(pool)
 
@@ -193,7 +200,8 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		t.Fatalf("user PUT: expected 403, got %d", rec.Code)
 	}
 
-	// 空对象 / 未知键 / 类型不匹配 / 上传上限非法值（非正数、非整数、溢出）均返回 422。
+	// 空对象 / 未知键 / 类型不匹配 / 上传上限非法值（非正数、非整数、溢出）/
+	// 登录限流站点参数非法值（非正整数、小数、高精度小数、超注册表默认值、溢出）均返回 422。
 	for _, body := range []string{
 		`{}`,
 		`{"no.such_key":true}`,
@@ -206,6 +214,17 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		`{"demo.upload_extracted_mib":0}`,
 		`{"demo.upload_extracted_mib":0.99999999999999999}`,
 		`{"demo.upload_extracted_mib":99999999999999999999}`,
+		`{"auth.login_rate_account":0}`,
+		`{"auth.login_rate_account":-1}`,
+		`{"auth.login_rate_account":12.5}`,
+		`{"auth.login_rate_account":1.0000000000000000001}`,
+		`{"auth.login_rate_account":31}`,
+		`{"auth.login_rate_account":99999999999999999999}`,
+		`{"auth.login_rate_account":"10"}`,
+		`{"auth.login_rate_network":0}`,
+		`{"auth.login_rate_network":60.5}`,
+		`{"auth.login_rate_network":61}`,
+		`{"auth.login_rate_network":1e30}`,
 	} {
 		badReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings", strings.NewReader(body))
 		badReq.AddCookie(adminCookie)
@@ -216,11 +235,13 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		}
 	}
 	var badRows int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM site_settings WHERE key IN ('demo.upload_package_mib','demo.upload_extracted_mib')`).Scan(&badRows); err != nil {
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM site_settings
+		WHERE key IN ('demo.upload_package_mib','demo.upload_extracted_mib','auth.login_rate_account','auth.login_rate_network')`).Scan(&badRows); err != nil {
 		t.Fatalf("count invalid setting rows: %v", err)
 	}
 	if badRows != 0 {
-		t.Fatalf("非法上传上限不应写入 site_settings，实际 %d 行", badRows)
+		t.Fatalf("非法设置值不应写入 site_settings，实际 %d 行", badRows)
 	}
 
 	// #800：对停用键发合法值也必须 422，且不能覆盖已有值行、不能落审计。
@@ -296,5 +317,99 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 	}
 	if auditCount != 2 {
 		t.Fatalf("unchanged PUT should not add audit row, got %d", auditCount)
+	}
+
+	// #799：两项登录限流参数在 1..注册表默认值内可收紧保存，响应返回新值并各落一条审计。
+	lowered := putAdmin(`{"auth.login_rate_account":10,"auth.login_rate_network":20}`)
+	loweredByKey := map[string]api.SiteSettingItem{}
+	for _, item := range lowered.Items {
+		if item.Key == "auth.login_rate_account" || item.Key == "auth.login_rate_network" {
+			loweredByKey[item.Key] = item
+		}
+	}
+	for key, want := range map[string]float64{
+		"auth.login_rate_account": 10,
+		"auth.login_rate_network": 20,
+	} {
+		item, ok := loweredByKey[key]
+		if !ok {
+			t.Fatalf("PUT 响应缺少 %s", key)
+		}
+		if item.Value != want {
+			t.Fatalf("%s = %v，想要 %v", key, item.Value, want)
+		}
+		if item.IsOverridden != true {
+			t.Fatalf("%s 保存后应标记为已覆盖", key)
+		}
+	}
+	// #799 F2：保存后实际调用 GET /api/v1/admin/settings，验证两键可见且值、覆盖标记、默认值正确。
+	getAfterReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings", nil)
+	getAfterReq.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	h.ListAdminSettings(rec, getAfterReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("保存后 GET /api/v1/admin/settings 应 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	var afterList api.AdminSettingsList
+	if err := json.Unmarshal(rec.Body.Bytes(), &afterList); err != nil {
+		t.Fatalf("decode 保存后 GET 列表: %v", err)
+	}
+	afterByKey := map[string]api.SiteSettingItem{}
+	for _, item := range afterList.Items {
+		afterByKey[item.Key] = item
+	}
+	for key, want := range map[string][2]float64{
+		"auth.login_rate_account": {10, 30},
+		"auth.login_rate_network": {20, 60},
+	} {
+		item, ok := afterByKey[key]
+		if !ok {
+			t.Fatalf("保存后 GET 响应缺少 %s", key)
+		}
+		if item.Value != want[0] {
+			t.Fatalf("保存后 GET %s.Value = %v，想要 %v", key, item.Value, want[0])
+		}
+		if item.IsOverridden != true {
+			t.Fatalf("保存后 GET %s 应标记为已覆盖（IsOverridden=true）", key)
+		}
+		if item.DefaultValue != want[1] {
+			t.Fatalf("保存后 GET %s.DefaultValue = %v，想要 %v", key, item.DefaultValue, want[1])
+		}
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE entity_type='setting' AND action='update'`).Scan(&auditCount); err != nil {
+		t.Fatalf("count audit_log after login rate settings: %v", err)
+	}
+	if auditCount != 4 {
+		t.Fatalf("登录限流两键各应新增一条审计，期望 4 条，实际 %d", auditCount)
+	}
+
+	// #799：管理端把网络附加阈值收紧为 1 后，同一 IP 下一次错误登录即被登录流程返回 429 + Retry-After 300，
+	// 证明保存入口与身份域消费端已接通且立即生效。
+	finalLower := putAdmin(`{"auth.login_rate_account":1,"auth.login_rate_network":1}`)
+	finalByKey := map[string]api.SiteSettingItem{}
+	for _, item := range finalLower.Items {
+		finalByKey[item.Key] = item
+	}
+	if finalByKey["auth.login_rate_network"].Value != float64(1) {
+		t.Fatalf("auth.login_rate_network = %v，想要 1", finalByKey["auth.login_rate_network"].Value)
+	}
+	postLogin := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login",
+			strings.NewReader(`{"identifier":"no-such-rate-user","password":"wrong-password-xx"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "203.0.113.250:5555"
+		rec := httptest.NewRecorder()
+		h.PostAuthLogin(rec, req)
+		return rec
+	}
+	if rec := postLogin(); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("收紧前第一次错误登录应 401，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	blocked := postLogin()
+	if blocked.Code != http.StatusTooManyRequests {
+		t.Fatalf("网络附加阈值收紧为 1 后下一次错误登录应 429，实际 %d（%s）", blocked.Code, blocked.Body.String())
+	}
+	if blocked.Header().Get("Retry-After") != "300" {
+		t.Fatalf("附加层 429 应带 Retry-After: 300，实际 %q", blocked.Header().Get("Retry-After"))
 	}
 }
