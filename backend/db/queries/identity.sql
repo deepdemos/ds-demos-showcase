@@ -80,6 +80,8 @@ UPDATE web_sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL;
 -- ===== 登录限流（身份域 §11.3）=====
 
 -- name: CountLoginFailures :one
+-- 固定三层（身份域 §11.3）与站点附加层（#799）在同一条语句内取同一快照。
+--
 -- 三层各自的窗口必须写在**各自的 FILTER 里**，不能写在外层 WHERE。
 --
 -- 旧写法外层 `created_at > now() - interval '10 minutes'` 会把内层的
@@ -89,6 +91,10 @@ UPDATE web_sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL;
 --
 -- account_id 传 NULL 时账号维度恒为 0（`account_id = NULL` 不成立），
 -- IP 维度照常计数——这正是「无效邮箱也要被 IP 层看到」的实现方式。
+--
+-- identifier_fails_5m / ip_fails_5m 是 5 分钟附加层的窗口，供设置域
+-- auth.login_rate_account / auth.login_rate_network 使用；只算登录失败，
+-- 成功登录不清零这两个 5 分钟滑动窗口（与固定层一致）。
 --
 -- kind = 'login'：发验证码的记录同表但不算登录失败，不能混进来。
 SELECT
@@ -104,7 +110,15 @@ SELECT
     count(*) FILTER (
         WHERE ip_hash = sqlc.arg(ip_hash)::text
           AND created_at > now() - interval '1 hour'
-    )::int AS ip_fails_hour
+    )::int AS ip_fails_hour,
+    count(*) FILTER (
+        WHERE identifier_hash = sqlc.narg(identifier_hash)::text
+          AND created_at > now() - interval '5 minutes'
+    )::int AS identifier_fails_5m,
+    count(*) FILTER (
+        WHERE ip_hash = sqlc.arg(ip_hash)::text
+          AND created_at > now() - interval '5 minutes'
+    )::int AS ip_fails_5m
 FROM login_attempts
 WHERE succeeded = false
   AND kind = 'login'
