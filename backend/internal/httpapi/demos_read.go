@@ -183,6 +183,12 @@ func (h *Handler) GetDemo(w http.ResponseWriter, r *http.Request, slug string) {
 		writeError(w, http.StatusNotFound, api.NotFound, "作品不存在")
 		return
 	}
+	// 安全文件清单与完整计数按「版本」取，口径同模型声明：作者与审核看当前版本，
+	// 访客看对外版本；墓碑态、已删除态与没有版本时保持空清单与零值。
+	files, fileCount, totalBytes := h.filesOf(ctx, row, viewerIsAuthor || viewerIsStaff, detail)
+	detail.Files = &files
+	detail.FileCount = &fileCount
+	detail.TotalBytes = &totalBytes
 	// 模型声明按「版本」取：访客看对外版本，作者看当前版本——与标题、简介同一口径。
 	// 墓碑态与已删除态 detailOf 已经把内容清空了，这里也不需要再取。
 	detail.Models = h.modelsOf(ctx, row, viewerIsAuthor || viewerIsStaff, detail)
@@ -204,6 +210,32 @@ func (h *Handler) GetDemo(w http.ResponseWriter, r *http.Request, slug string) {
 // canReadDemoAsStaff 使用服务端从当前角色展开的会话权限。审核和发布各有独立的写权限。
 func canReadDemoAsStaff(account identity.Account) bool {
 	return slices.Contains(account.Permissions, "demo.review") || slices.Contains(account.Permissions, "demo.publish")
+}
+
+// filesOf 取这一版的安全文件清单与完整计数：只读 path/size/mime（SQL 同时给出截断前的完整 fileCount/totalBytes），不暴露哈希与存储 key。
+func (h *Handler) filesOf(ctx context.Context, row store.GetDemoBySlugRow, viewerSeesCurrent bool, detail api.DemoDetail) ([]api.DemoFile, int, int64) {
+	files := []api.DemoFile{}
+	if detail.DemoType == "" {
+		return files, 0, 0
+	}
+	revID := row.PublishedRevisionID
+	if viewerSeesCurrent && row.CurrentRevisionID.Valid && row.CurrentDemoType != "" {
+		revID = row.CurrentRevisionID
+	}
+	if !revID.Valid || revID.Int64 <= 0 {
+		return files, 0, 0
+	}
+	rows, err := h.queries.ListRevisionFiles(ctx, store.ListRevisionFilesParams{RevisionID: revID.Int64, RowLimit: demo.MaxListedFiles})
+	if err != nil {
+		slog.Error("读版本文件清单失败", "slug", row.Slug, "err", err)
+		return files, 0, 0
+	}
+	count, total := 0, int64(0)
+	for _, f := range rows {
+		files = append(files, api.DemoFile{Path: f.Path, Size: f.Size, Mime: f.Mime})
+		count, total = int(f.FileCount), f.TotalBytes
+	}
+	return files, count, total
 }
 
 // modelsOf 取这一版声明的模型。

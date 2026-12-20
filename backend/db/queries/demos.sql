@@ -609,6 +609,22 @@ JOIN demos d ON d.id = r.demo_id
 WHERE d.slug = $1
 ORDER BY r.rev_no DESC;
 
+-- name: ListRevisionFiles :many
+-- 详情页的安全文件清单：只读清单里的路径 / 大小 / 类型，不 join blobs、不暴露哈希或存储 key。
+-- 内部原始包 `source.zip` 不是上传包成员，不计入清单与计数；成员总数与总字节数用窗口函数
+-- 在 LIMIT 之前算完，所以超过 500 条被截断时 file_count / total_bytes 仍给出完整值。
+-- 旧的、没有清单行的版本返回 0 行，调用方按空清单与零值返回，不编造文件。
+SELECT f.path,
+       f.size,
+       f.mime,
+       COUNT(*) OVER()::int AS file_count,
+       COALESCE(SUM(f.size) OVER(), 0)::bigint AS total_bytes
+FROM demo_revision_files f
+WHERE f.revision_id = @revision_id::bigint
+  AND f.path <> 'source.zip'
+ORDER BY f.path
+LIMIT sqlc.arg(row_limit);
+
 -- name: GetDemoForRestore :one
 -- 回滚要一次拿到三件事：目标版本的内容元数据、作品的归属与生命周期、目标版本本身还能不能用。
 -- 擦除过的版本不能作为回滚目标——它的内容列已经清空了，回滚过去等于产出一个空版本。
@@ -710,15 +726,19 @@ LIMIT 1;
 -- 界面回答「还能恢复多久」时，该给最早消失的那个时刻。
 SELECT d.slug, d.title, d.cover_url, d.created_at, d.updated_at,
        d.lifecycle_state, d.moderation_state, d.deleted_at,
+       -- 作者视角的草稿列表按当前版本判断是否仅下载，界面据此不生成无效预览链接。
+       COALESCE(r.demo_type, '')::text AS demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path,
        MIN(g.purge_after)::timestamptz AS purge_after
   FROM demos d
+  LEFT JOIN demo_revisions r ON r.id = d.current_revision_id
   LEFT JOIN gc_queue g
          ON g.entity_type = 'demo' AND g.entity_id = d.id AND g.reason = 'delete'
  WHERE d.author_id = @author_id::bigint AND d.erased_at IS NULL
    AND (sqlc.narg('lifecycle')::text IS NULL OR d.lifecycle_state = sqlc.narg('lifecycle')::text)
    AND (sqlc.narg('moderation')::text IS NULL OR d.moderation_state = sqlc.narg('moderation')::text)
    AND (sqlc.narg('deleted')::boolean IS NULL OR (d.deleted_at IS NOT NULL) = sqlc.narg('deleted')::boolean)
- GROUP BY d.id
+ GROUP BY d.id, r.demo_type, r.entry_path
  ORDER BY d.updated_at DESC, d.id DESC
  LIMIT @row_limit OFFSET @row_offset;
 

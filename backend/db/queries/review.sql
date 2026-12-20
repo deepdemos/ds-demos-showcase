@@ -16,7 +16,10 @@ SELECT d.id,
        d.description,
        d.created_at,
        COALESCE(NULLIF(p.display_name, ''), p.username, '')::text AS author_name,
-       COALESCE(r.rev_no, 0)::int AS current_rev_no
+       COALESCE(r.rev_no, 0)::int AS current_rev_no,
+       -- 当前待审版本是否仅下载：队列项据此隐藏虚假的预览路径。
+       COALESCE(r.demo_type, '')::text AS demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path
 FROM demos d
 LEFT JOIN users u ON u.id = d.author_id
 LEFT JOIN accounts a ON a.sub = u.sub
@@ -176,7 +179,9 @@ SELECT d.id,
        d.description,
        d.updated_at,
        COALESCE(NULLIF(p.display_name, ''), p.username, '')::text AS author_name,
-       COALESCE(r.rev_no, 0)::int AS current_rev_no
+       COALESCE(r.rev_no, 0)::int AS current_rev_no,
+       COALESCE(r.demo_type, '')::text AS demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path
 FROM demos d
 LEFT JOIN users u ON u.id = d.author_id
 LEFT JOIN accounts a ON a.sub = u.sub

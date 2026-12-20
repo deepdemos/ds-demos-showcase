@@ -20,6 +20,81 @@ type Collection struct {
 	UpdatedAt   pgtype.Timestamptz
 }
 
+type MigrationBatch struct {
+	ID                  int64
+	Env                 string
+	Source              string
+	Batch               string
+	ManifestSha256      string
+	AllowlistVersion    string
+	SourceCapturedAt    pgtype.Timestamptz
+	RecoveryPointRef    string
+	RecoveryPointSha256 string
+	Status              string
+	Report              []byte
+	StartedAt           pgtype.Timestamptz
+	FinishedAt          pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+type MigrationChange struct {
+	ID                  int64
+	BatchID             int64
+	Env                 string
+	Source              string
+	EntityType          string
+	OldID               string
+	NewID               string
+	Action              string
+	Status              string
+	Reason              string
+	Error               string
+	TargetDigestBefore  string
+	TargetDigestAfter   string
+	ContentDigestBefore string
+	ContentDigestAfter  string
+	VersionBefore       int64
+	VersionAfter        int64
+	BatchBefore         string
+	TargetBefore        []byte
+	TargetAfter         []byte
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+type MigrationFileRef struct {
+	ID          int64
+	Env         string
+	Source      string
+	EntityType  string
+	OldID       string
+	Batch       string
+	Sha256      string
+	StoragePath string
+	Size        int64
+	Role        string
+	CreatedAt   pgtype.Timestamptz
+}
+
+type MigrationRecord struct {
+	ID             int64
+	Env            string
+	Source         string
+	EntityType     string
+	OldID          string
+	NewID          string
+	Version        int64
+	ContentDigest  string
+	TargetDigest   string
+	Batch          string
+	CreatedByBatch string
+	State          string
+	Protected      bool
+	Metadata       []byte
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
 type ModelCheckpoint struct {
 	ID         int64
 	ModelID    int64

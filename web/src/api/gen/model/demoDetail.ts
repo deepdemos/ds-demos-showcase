@@ -12,7 +12,7 @@
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
  * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 110 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -33,6 +33,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { DemoAuthor } from './demoAuthor';
+import type { DemoFile } from './demoFile';
 import type { DemoLifecycleActions } from './demoLifecycleActions';
 import type { DemoRating } from './demoRating';
 import type { DemoSummary } from './demoSummary';
@@ -127,6 +128,28 @@ export type DemoDetail = DemoSummary & ({
      *   作者看当前版本、访客看对外版本，改稿未过审前公开页仍是原版配置
      */
   models: Model[];
+  /**
+     * 当前可见版本的安全文件清单（普通成员，排除内部 `source.zip` 行），
+     * 按 `path` 升序，最多返回 500 条；完整数量见 `fileCount`。
+     * 每项只含路径 / 字节数 / MIME，不含哈希与存储 key，也不生成可预览成员链接。
+     * 可选字段：老服务端不返回它时，界面按空列表处理。
+     * @maxItems 500
+     */
+  files?: DemoFile[];
+  /**
+     * 当前可见版本的完整普通成员数（不含内部 `source.zip`），不因 `files`
+     * 的 500 条展示上限而截断；墓碑态、已删除态与没有版本时为 0。
+     * 可选字段：老服务端不返回它时按 0 处理。
+     * @minimum 0
+     */
+  fileCount?: number;
+  /**
+     * 当前可见版本全部普通成员的解压后总字节数（不含内部 `source.zip`）；
+     * 墓碑态、已删除态与没有版本时为 0。
+     * 可选字段：老服务端不返回它时按 0 处理。
+     * @minimum 0
+     */
+  totalBytes?: number;
   /**
      * 当前版本的审核态。
      *

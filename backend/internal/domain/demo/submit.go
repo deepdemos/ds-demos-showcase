@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -52,6 +53,8 @@ type Service struct {
 	// 只能在其内收紧。
 	maxPackageBytes int64
 	log             *slog.Logger
+	// inspectGate 是 package-inspection 的进程内频率/并发闸（#872）。
+	inspectGate *inspectGate
 }
 
 // New 组装服务。files 与 q 都必须非 nil——投稿没有「降级运行」这一说。
@@ -59,7 +62,7 @@ func New(pool *pgxpool.Pool, q *store.Queries, files storage.Store, limits stora
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{pool: pool, q: q, files: files, limits: limits, maxPackageBytes: maxPackageBytes, log: log}
+	return &Service{pool: pool, q: q, files: files, limits: limits, maxPackageBytes: maxPackageBytes, log: log, inspectGate: newInspectGate()}
 }
 
 // staged 是一次投稿在本地暂存出来的东西。
@@ -250,14 +253,8 @@ func (s *Service) stageWithLimits(ctx context.Context, in SubmitInput, limits st
 	zr, zipErr := zip.OpenReader(in.PackagePath)
 	if zipErr == nil {
 		defer func() { _ = zr.Close() }()
-		contentDir := filepath.Join(dir, "content")
-		st.contentDir = contentDir
-		stats, exErr := storage.ExtractZip(ctx, &zr.Reader, contentDir, limits)
-		if exErr != nil {
-			return st, cleanup, mapExtractError(exErr, limits)
-		}
-		st.totalBytes = stats.Uncompressed
-		if err := s.collect(contentDir, &st); err != nil {
+		st, err = s.extractZipInto(ctx, limits, dir, &zr.Reader)
+		if err != nil {
 			return st, cleanup, err
 		}
 		st.format, st.entryPath, err = classifyZip(st.files, in.EntryPath)
@@ -269,7 +266,7 @@ func (s *Service) stageWithLimits(ctx context.Context, in SubmitInput, limits st
 		}
 		// manifest 按「内容清单」算，不按 zip 字节算：同样的内容换个打包工具
 		// 或换台机器的 mtime，zip 哈希就变了，而设计要求它与打包方式无关。
-		st.manifest, err = canonicalManifest(contentDir, st.files)
+		st.manifest, err = canonicalManifest(st.contentDir, st.files)
 		if err != nil {
 			return st, cleanup, fmt.Errorf("demo: 计算清单哈希失败: %w", err)
 		}
@@ -322,6 +319,56 @@ func (s *Service) stageWithLimits(ctx context.Context, in SubmitInput, limits st
 	return st, cleanup, nil
 }
 
+// extractZipInto 把已打开的 ZIP 安全解压到暂存目录并列出成员，供投稿/换包与
+// 提交前检查共用：两处必须走同一套安全闸，否则检查通过的包提交时却可能被拒。
+func (s *Service) extractZipInto(ctx context.Context, limits storage.Limits, dir string, zr *zip.Reader) (staged, error) {
+	st := staged{dir: dir, contentDir: filepath.Join(dir, "content")}
+	if err := checkZipMemberPaths(zr.File); err != nil {
+		return staged{}, err
+	}
+	stats, err := storage.ExtractZip(ctx, zr, st.contentDir, limits)
+	if err != nil {
+		return staged{}, mapExtractError(err, limits)
+	}
+	st.totalBytes = stats.Uncompressed
+	if err := s.collect(st.contentDir, &st); err != nil {
+		return staged{}, err
+	}
+	return st, nil
+}
+
+// checkZipMemberPaths 在落盘前按 storage 的同一归一化口径检查成员相对路径长度。
+// 超长路径（含单段超过文件系统上限的）先按 422 拒绝，避免解压时才因 OS 错误变成 503。
+func checkZipMemberPaths(files []*zip.File) error {
+	for _, f := range files {
+		rel := archiveMemberRel(f.Name)
+		if n := utf8.RuneCountInString(rel); n > maxArchivePathLen {
+			return fmt.Errorf("%w: 压缩包成员路径归一化后为 %d 个字符，超过上限 %d", ErrBadPackage, n, maxArchivePathLen)
+		}
+	}
+	return nil
+}
+
+// archiveMemberRel 复刻 storage 对普通成员路径的归一化（目录项、隐藏项跳过），
+// 只用于解压前的长度预检；真正的安全校验仍由 storage.ExtractZip 负责。
+func archiveMemberRel(name string) string {
+	raw := strings.ReplaceAll(name, "\\", "/")
+	if strings.HasSuffix(raw, "/") {
+		return ""
+	}
+	parts := make([]string, 0, 4)
+	for _, seg := range strings.Split(raw, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if strings.HasPrefix(seg, ".") {
+			return "" // 隐藏项跳过；`..` 留给 storage 按非法路径拒绝
+		}
+		parts = append(parts, seg)
+	}
+	return strings.Join(parts, "/")
+}
+
 // collect 列出解压目录下的全部普通文件（相对路径，`/` 分隔）。
 func (s *Service) collect(root string, st *staged) error {
 	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -336,6 +383,9 @@ func (s *Service) collect(root string, st *staged) error {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if n := utf8.RuneCountInString(rel); n > maxArchivePathLen {
+			return fmt.Errorf("%w: 压缩包成员路径归一化后为 %d 个字符，超过上限 %d", ErrBadPackage, n, maxArchivePathLen)
+		}
 		st.files = append(st.files, rel)
 		return nil
 	})

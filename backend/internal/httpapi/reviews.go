@@ -110,19 +110,31 @@ func (h *Handler) ListDemoReviewQueue(w http.ResponseWriter, r *http.Request, pa
 
 	items := make([]api.ReviewQueueItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, api.ReviewQueueItem{
-			Slug: row.Slug,
-			// 三处 *string 是「作者注销 / 字段为空」的对外表达：给 null 而不是空串，
-			// 让审核员分得清「没写」和「写了空」。
-			Title:           nullableString(row.Title),
-			Description:     nullableString(row.Description),
-			AuthorName:      nullableString(row.AuthorName),
-			ModerationState: moderationState,
-			SubmittedAt:     row.SubmittedAt,
-			PreviewPath:     previewPath(row.Slug, row.CurrentRevNo),
-		})
+		items = append(items, reviewQueueItemOf(row, moderationState))
 	}
 	writeJSON(w, http.StatusOK, api.ReviewQueue{Items: items})
+}
+
+// reviewQueueItemOf 把队列行翻成响应项；仅下载版本没有可运行入口，previewPath 给空串
+// 而不是虚假的 /preview/... 路径，并显式带 downloadOnly 供审核页隐藏预览链接。
+func reviewQueueItemOf(row demo.PendingReview, state api.ReviewQueueItemModerationState) api.ReviewQueueItem {
+	only := row.DownloadOnly
+	preview := ""
+	if !only {
+		preview = previewPath(row.Slug, row.CurrentRevNo)
+	}
+	return api.ReviewQueueItem{
+		Slug: row.Slug,
+		// 三处 *string 是「作者注销 / 字段为空」的对外表达：给 null 而不是空串，
+		// 让审核员分得清「没写」和「写了空」。
+		Title:           nullableString(row.Title),
+		Description:     nullableString(row.Description),
+		AuthorName:      nullableString(row.AuthorName),
+		ModerationState: state,
+		SubmittedAt:     row.SubmittedAt,
+		DownloadOnly:    &only,
+		PreviewPath:     preview,
+	}
 }
 
 // ReviewDemo 裁决一条待审作品。
