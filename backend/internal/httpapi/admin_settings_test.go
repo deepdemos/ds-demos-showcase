@@ -342,6 +342,40 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 			t.Fatalf("%s 保存后应标记为已覆盖", key)
 		}
 	}
+	// #799 F2：保存后实际调用 GET /api/v1/admin/settings，验证两键可见且值、覆盖标记、默认值正确。
+	getAfterReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings", nil)
+	getAfterReq.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	h.ListAdminSettings(rec, getAfterReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("保存后 GET /api/v1/admin/settings 应 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	var afterList api.AdminSettingsList
+	if err := json.Unmarshal(rec.Body.Bytes(), &afterList); err != nil {
+		t.Fatalf("decode 保存后 GET 列表: %v", err)
+	}
+	afterByKey := map[string]api.SiteSettingItem{}
+	for _, item := range afterList.Items {
+		afterByKey[item.Key] = item
+	}
+	for key, want := range map[string][2]float64{
+		"auth.login_rate_account": {10, 30},
+		"auth.login_rate_network": {20, 60},
+	} {
+		item, ok := afterByKey[key]
+		if !ok {
+			t.Fatalf("保存后 GET 响应缺少 %s", key)
+		}
+		if item.Value != want[0] {
+			t.Fatalf("保存后 GET %s.Value = %v，想要 %v", key, item.Value, want[0])
+		}
+		if item.IsOverridden != true {
+			t.Fatalf("保存后 GET %s 应标记为已覆盖（IsOverridden=true）", key)
+		}
+		if item.DefaultValue != want[1] {
+			t.Fatalf("保存后 GET %s.DefaultValue = %v，想要 %v", key, item.DefaultValue, want[1])
+		}
+	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE entity_type='setting' AND action='update'`).Scan(&auditCount); err != nil {
 		t.Fatalf("count audit_log after login rate settings: %v", err)
 	}

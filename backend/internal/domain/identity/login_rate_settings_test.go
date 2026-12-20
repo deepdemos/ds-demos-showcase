@@ -1,9 +1,13 @@
 package identity
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
 func TestParseLoginRateInteger(t *testing.T) {
@@ -49,38 +53,126 @@ func TestParseLoginRateInteger(t *testing.T) {
 
 func TestResolveLoginRateLimit(t *testing.T) {
 	cases := []struct {
-		name string
-		raw  string
-		def  string
-		want int64
+		name     string
+		raw      string
+		def      string
+		failSafe int64
+		want     int64
 	}{
-		{"账户默认值", "30", "30", 30},
-		{"网络默认值", "60", "60", 60},
-		{"收紧到 1", "1", "30", 1},
-		{"收紧到 7", "7", "30", 7},
-		{"整数值小数写法", "10.0", "30", 10},
-		{"整数值指数写法", "1e1", "30", 10},
+		{"账户默认值", "30", "30", 30, 30},
+		{"网络默认值", "60", "60", 60, 60},
+		{"收紧到 1", "1", "30", 30, 1},
+		{"收紧到 7", "7", "30", 30, 7},
+		{"整数值小数写法", "10.0", "30", 30, 10},
+		{"整数值指数写法", "1e1", "30", 30, 10},
 		// 只能收紧：高于默认值、非法值或缺失值都回退注册表默认值，绝不放宽。
-		{"高于默认值回退", "31", "30", 30},
-		{"高于网络默认值回退", "61", "60", 60},
-		{"零回退", "0", "30", 30},
-		{"负数回退", "-5", "30", 30},
-		{"小数回退", "12.5", "30", 30},
-		{"高精度小数回退", "1.0000000000000000001", "30", 30},
-		{"溢出回退", "99999999999999999999", "30", 30},
-		{"字符串回退", `"10"`, "30", 30},
-		{"空值回退", "", "30", 30},
-		// 注册表默认值本身不可用时该附加层不启用（0），固定三层仍照常执行。
-		{"默认值缺失", "10", "", 0},
-		{"默认值非法", "10", "0", 0},
-		{"默认值非整数", "10", "12.5", 0},
+		{"高于默认值回退", "31", "30", 30, 30},
+		{"高于网络默认值回退", "61", "60", 60, 60},
+		{"零回退", "0", "30", 30, 30},
+		{"负数回退", "-5", "30", 30, 30},
+		{"小数回退", "12.5", "30", 30, 30},
+		{"高精度小数回退", "1.0000000000000000001", "30", 30, 30},
+		{"溢出回退", "99999999999999999999", "30", 30, 30},
+		{"字符串回退", `"10"`, "30", 30, 30},
+		{"空值回退", "", "30", 30, 30},
+		// 注册表默认值本身损坏/缺失时回退 fail-safe 默认 30/60，不再返回 0 跳过附加层。
+		{"账户默认值缺失回退 fail-safe", "10", "", 30, 30},
+		{"账户默认值 0 回退 fail-safe", "10", "0", 30, 30},
+		{"账户默认值小数回退 fail-safe", "10", "12.5", 30, 30},
+		{"账户默认值负数回退 fail-safe", "10", "-1", 30, 30},
+		{"网络默认值缺失回退 fail-safe 60", "10", "", 60, 60},
+		{"网络默认值损坏回退 fail-safe 60", "10", "0", 60, 60},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := resolveLoginRateLimit([]byte(tc.raw), []byte(tc.def)); got != tc.want {
-				t.Fatalf("resolveLoginRateLimit(%q, %q) = %d, want %d", tc.raw, tc.def, got, tc.want)
+			if got := resolveLoginRateLimit([]byte(tc.raw), []byte(tc.def), tc.failSafe); got != tc.want {
+				t.Fatalf("resolveLoginRateLimit(%q, %q, %d) = %d, want %d", tc.raw, tc.def, tc.failSafe, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestDefaultLoginRateLimits(t *testing.T) {
+	got := defaultLoginRateLimits()
+	if loginRateAccountFailSafeDefault != 30 || loginRateNetworkFailSafeDefault != 60 {
+		t.Fatalf("fail-safe 默认常量 = %d/%d，想要 30/60", loginRateAccountFailSafeDefault, loginRateNetworkFailSafeDefault)
+	}
+	if got.account != 30 || got.network != 60 {
+		t.Fatalf("defaultLoginRateLimits() = %+v，想要 30/60", got)
+	}
+}
+
+func TestReadLoginRateLimitsFailSafe(t *testing.T) {
+	row := func(key, value, def string) store.ListActiveSiteSettingsRow {
+		return store.ListActiveSiteSettingsRow{Key: key, Value: []byte(value), DefaultValue: []byte(def)}
+	}
+	cases := []struct {
+		name string
+		rows []store.ListActiveSiteSettingsRow
+		err  error
+		want loginRateLimits
+	}{
+		{
+			name: "查询失败回退 fail-safe 30/60",
+			err:  errors.New("settings query failed"),
+			want: loginRateLimits{account: 30, network: 60},
+		},
+		{
+			name: "注册表行缺失回退 fail-safe 30/60",
+			rows: nil,
+			want: loginRateLimits{account: 30, network: 60},
+		},
+		{
+			name: "注册表默认值损坏回退 fail-safe 30/60",
+			rows: []store.ListActiveSiteSettingsRow{
+				row(LoginRateAccountSettingKey, "10", "0"),
+				row(LoginRateNetworkSettingKey, "20", "12.5"),
+			},
+			want: loginRateLimits{account: 30, network: 60},
+		},
+		{
+			name: "正常读取覆盖值",
+			rows: []store.ListActiveSiteSettingsRow{
+				row(LoginRateAccountSettingKey, "10", "30"),
+				row(LoginRateNetworkSettingKey, "20", "60"),
+			},
+			want: loginRateLimits{account: 10, network: 20},
+		},
+		{
+			name: "存量越界回退注册表默认值",
+			rows: []store.ListActiveSiteSettingsRow{
+				row(LoginRateAccountSettingKey, "31", "30"),
+				row(LoginRateNetworkSettingKey, "61", "60"),
+			},
+			want: loginRateLimits{account: 30, network: 60},
+		},
+		{
+			name: "仅缺一个键时只回退该键",
+			rows: []store.ListActiveSiteSettingsRow{
+				row(LoginRateNetworkSettingKey, "20", "60"),
+			},
+			want: loginRateLimits{account: 30, network: 20},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Service{
+				listActiveSiteSettings: func(context.Context) ([]store.ListActiveSiteSettingsRow, error) {
+					return tc.rows, tc.err
+				},
+			}
+			if got := s.readLoginRateLimits(context.Background()); got != tc.want {
+				t.Fatalf("readLoginRateLimits() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReadLoginRateLimitsUnwiredFallsBackToDefaults(t *testing.T) {
+	var s Service
+	got := s.readLoginRateLimits(context.Background())
+	if got != (loginRateLimits{account: 30, network: 60}) {
+		t.Fatalf("未接线 Service 应回退 fail-safe 30/60，实际 %+v", got)
 	}
 }
 

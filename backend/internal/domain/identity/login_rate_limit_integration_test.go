@@ -7,17 +7,29 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
 const (
-	rateAccountIdentifier  = "it-rate-account@example.com"
-	rateNetworkIdentifier  = "it-rate-network@example.com"
-	rateLoweredIdentifier  = "it-rate-lowered@example.com"
-	rateFallbackIdentifier = "it-rate-fallback@example.com"
-	rateAccountIP          = "198.51.100.210"
-	rateNetworkIP          = "198.51.100.211"
-	rateLoweredIP          = "198.51.100.212"
-	rateFallbackIP         = "198.51.100.213"
+	rateAccountIdentifier         = "it-rate-account@example.com"
+	rateNetworkIdentifier         = "it-rate-network@example.com"
+	rateLoweredIdentifier         = "it-rate-lowered@example.com"
+	rateFallbackIdentifier        = "it-rate-fallback@example.com"
+	rateReadFailIdentifier        = "it-rate-readfail@example.com"
+	rateReadFailNetworkIdentifier = "it-rate-readfail-network@example.com"
+	rateInactiveIdentifier        = "it-rate-inactive@example.com"
+	rateMissingIdentifier         = "it-rate-missing@example.com"
+	rateCorruptIdentifier         = "it-rate-corrupt@example.com"
+	rateCorruptNetworkIdentifier  = "it-rate-corrupt-network@example.com"
+	rateAccountIP                 = "198.51.100.210"
+	rateNetworkIP                 = "198.51.100.211"
+	rateLoweredIP                 = "198.51.100.212"
+	rateFallbackIP                = "198.51.100.213"
+	rateReadFailIP                = "198.51.100.220"
+	rateInactiveIP                = "198.51.100.221"
+	rateMissingIP                 = "198.51.100.222"
+	rateCorruptIP                 = "198.51.100.223"
 )
 
 func resetLoginRateSettings(t *testing.T, pool *pgxpool.Pool) {
@@ -56,8 +68,15 @@ func clearLoginRateSetting(t *testing.T, pool *pgxpool.Pool, key string) {
 
 func clearRateAttempts(t *testing.T, pool *pgxpool.Pool, s *Service) {
 	t.Helper()
-	identifiers := []string{rateAccountIdentifier, rateNetworkIdentifier, rateLoweredIdentifier, rateFallbackIdentifier}
-	ips := []string{rateAccountIP, rateNetworkIP, rateLoweredIP, rateFallbackIP}
+	identifiers := []string{
+		rateAccountIdentifier, rateNetworkIdentifier, rateLoweredIdentifier, rateFallbackIdentifier,
+		rateReadFailIdentifier, rateReadFailNetworkIdentifier, rateInactiveIdentifier,
+		rateMissingIdentifier, rateCorruptIdentifier, rateCorruptNetworkIdentifier,
+	}
+	ips := []string{
+		rateAccountIP, rateNetworkIP, rateLoweredIP, rateFallbackIP,
+		rateReadFailIP, rateInactiveIP, rateMissingIP, rateCorruptIP,
+	}
 	idHashes := make([]string, 0, len(identifiers))
 	for _, id := range identifiers {
 		idHashes = append(idHashes, s.identifierHash(id))
@@ -188,3 +207,162 @@ func TestIntegrationLoginRateSettingsLegacyInvalidFallbackToDefault(t *testing.T
 }
 
 func ptrString(s string) *string { return &s }
+
+// deactivateLoginRateSettingKey 把 setting_keys 行临时置为 is_active=false，并在子测试结束时恢复原值。
+func deactivateLoginRateSettingKey(t *testing.T, pool *pgxpool.Pool, key string) {
+	t.Helper()
+	ctx := context.Background()
+	var wasActive bool
+	if err := pool.QueryRow(ctx, `
+		SELECT is_active FROM setting_keys WHERE key = $1 AND scope = 'site'`, key).Scan(&wasActive); err != nil {
+		t.Fatalf("读取 setting_keys %s 失败: %v", key, err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE setting_keys SET is_active = false WHERE key = $1 AND scope = 'site'`, key); err != nil {
+		t.Fatalf("停用 setting_keys %s 失败: %v", key, err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `
+			UPDATE setting_keys SET is_active = $1 WHERE key = $2 AND scope = 'site'`, wasActive, key); err != nil {
+			t.Errorf("恢复 setting_keys %s is_active 失败: %v", key, err)
+		}
+	})
+}
+
+// deleteLoginRateSettingKey 临时删除 setting_keys 行（模拟行缺失），并在子测试结束时按原元数据恢复。
+func deleteLoginRateSettingKey(t *testing.T, pool *pgxpool.Pool, key string) {
+	t.Helper()
+	ctx := context.Background()
+	var valueType, description string
+	var isActive bool
+	var defaultValue []byte
+	if err := pool.QueryRow(ctx, `
+		SELECT value_type, default_value, description, is_active
+		FROM setting_keys WHERE key = $1 AND scope = 'site'`, key).
+		Scan(&valueType, &defaultValue, &description, &isActive); err != nil {
+		t.Fatalf("读取 setting_keys %s 失败: %v", key, err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM setting_keys WHERE key = $1 AND scope = 'site'`, key); err != nil {
+		t.Fatalf("删除 setting_keys %s 失败: %v", key, err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO setting_keys (key, scope, value_type, default_value, description, is_active)
+			VALUES ($1, 'site', $2, $3::jsonb, $4, $5)
+			ON CONFLICT (key, scope) DO NOTHING`, key, valueType, defaultValue, description, isActive); err != nil {
+			t.Errorf("恢复 setting_keys %s 行失败: %v", key, err)
+		}
+	})
+}
+
+// corruptLoginRateDefaultValue 临时把 setting_keys.default_value 改为损坏值（0/负数/小数），
+// 并在子测试结束时恢复原默认值。
+func corruptLoginRateDefaultValue(t *testing.T, pool *pgxpool.Pool, key, raw string) {
+	t.Helper()
+	ctx := context.Background()
+	var original []byte
+	if err := pool.QueryRow(ctx, `
+		SELECT default_value FROM setting_keys WHERE key = $1 AND scope = 'site'`, key).Scan(&original); err != nil {
+		t.Fatalf("读取 setting_keys %s 默认值失败: %v", key, err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE setting_keys SET default_value = $2::jsonb WHERE key = $1 AND scope = 'site'`, key, raw); err != nil {
+		t.Fatalf("损坏 setting_keys %s 默认值失败: %v", key, err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `
+			UPDATE setting_keys SET default_value = $1::jsonb WHERE key = $2 AND scope = 'site'`, original, key); err != nil {
+			t.Errorf("恢复 setting_keys %s 默认值失败: %v", key, err)
+		}
+	})
+}
+
+// #799 F1：读取失败、setting_keys 行缺失/停用、注册表默认值损坏时，按已确认口径回退
+// fail-safe 默认 30/60 生效，绝不跳过附加限流层或放宽。三类异常都用真库登录断言
+// 仍返回 429 + Retry-After 300 秒。
+func TestIntegrationLoginRateSettingsFailSafeDefaults(t *testing.T) {
+	pool := testPool(t)
+	s := testService(t, pool)
+	resetLoginRateSettings(t, pool)
+	clearRateAttempts(t, pool, s)
+	t.Cleanup(func() { clearRateAttempts(t, pool, s) })
+
+	t.Run("ListActiveSiteSettings 查询失败回退默认 30/60", func(t *testing.T) {
+		clearRateAttempts(t, pool, s)
+		t.Cleanup(func() { clearRateAttempts(t, pool, s) })
+		s.listActiveSiteSettings = func(context.Context) ([]store.ListActiveSiteSettingsRow, error) {
+			return nil, errors.New("injected ListActiveSiteSettings failure")
+		}
+		defer func() { s.listActiveSiteSettings = nil }()
+
+		if got := s.readLoginRateLimits(context.Background()); got != (loginRateLimits{account: 30, network: 60}) {
+			t.Fatalf("查询失败时应回退 fail-safe 30/60，实际 %+v", got)
+		}
+		// 账号名维度：30 条失败后仍按 fail-safe 默认 30 触发 429 + Retry-After 300 秒。
+		seedLoginFailures(t, pool, s.hashIP(rateReadFailIP), ptrString(s.identifierHash(rateReadFailIdentifier)), 30)
+		_, _, err := s.Login(context.Background(), LoginInput{
+			Identifier: rateReadFailIdentifier, Password: "wrong-password", IP: rateReadFailIP,
+		})
+		requireRateLimited(t, err, 5*time.Minute)
+		// 再补 30 条无标识符 IP 失败凑满 60：网络维度仍按 fail-safe 默认 60 触发 429。
+		seedLoginFailures(t, pool, s.hashIP(rateReadFailIP), nil, 30)
+		_, _, err = s.Login(context.Background(), LoginInput{
+			Identifier: rateReadFailNetworkIdentifier, Password: "wrong-password", IP: rateReadFailIP,
+		})
+		requireRateLimited(t, err, 5*time.Minute)
+	})
+
+	t.Run("setting_keys 行停用回退默认 30", func(t *testing.T) {
+		clearRateAttempts(t, pool, s)
+		t.Cleanup(func() { clearRateAttempts(t, pool, s) })
+		deactivateLoginRateSettingKey(t, pool, LoginRateAccountSettingKey)
+
+		if got := s.readLoginRateLimits(context.Background()); got.account != 30 || got.network != 60 {
+			t.Fatalf("账号键停用后应回退 fail-safe 30/60，实际 %+v", got)
+		}
+		seedLoginFailures(t, pool, s.hashIP(rateInactiveIP), ptrString(s.identifierHash(rateInactiveIdentifier)), 30)
+		_, _, err := s.Login(context.Background(), LoginInput{
+			Identifier: rateInactiveIdentifier, Password: "wrong-password", IP: rateInactiveIP,
+		})
+		requireRateLimited(t, err, 5*time.Minute)
+	})
+
+	t.Run("setting_keys 行缺失回退默认 60", func(t *testing.T) {
+		clearRateAttempts(t, pool, s)
+		t.Cleanup(func() { clearRateAttempts(t, pool, s) })
+		deleteLoginRateSettingKey(t, pool, LoginRateNetworkSettingKey)
+
+		if got := s.readLoginRateLimits(context.Background()); got.account != 30 || got.network != 60 {
+			t.Fatalf("网络键缺失后应回退 fail-safe 30/60，实际 %+v", got)
+		}
+		seedLoginFailures(t, pool, s.hashIP(rateMissingIP), nil, 60)
+		_, _, err := s.Login(context.Background(), LoginInput{
+			Identifier: rateMissingIdentifier, Password: "wrong-password", IP: rateMissingIP,
+		})
+		requireRateLimited(t, err, 5*time.Minute)
+	})
+
+	for _, raw := range []string{"0", "-1", "12.5"} {
+		t.Run("注册表默认值损坏("+raw+")回退默认 30/60", func(t *testing.T) {
+			clearRateAttempts(t, pool, s)
+			t.Cleanup(func() { clearRateAttempts(t, pool, s) })
+			corruptLoginRateDefaultValue(t, pool, LoginRateAccountSettingKey, raw)
+			corruptLoginRateDefaultValue(t, pool, LoginRateNetworkSettingKey, raw)
+
+			if got := s.readLoginRateLimits(context.Background()); got != (loginRateLimits{account: 30, network: 60}) {
+				t.Fatalf("注册表默认值损坏为 %s 时应回退 fail-safe 30/60，实际 %+v", raw, got)
+			}
+			seedLoginFailures(t, pool, s.hashIP(rateCorruptIP), ptrString(s.identifierHash(rateCorruptIdentifier)), 30)
+			_, _, err := s.Login(context.Background(), LoginInput{
+				Identifier: rateCorruptIdentifier, Password: "wrong-password", IP: rateCorruptIP,
+			})
+			requireRateLimited(t, err, 5*time.Minute)
+
+			seedLoginFailures(t, pool, s.hashIP(rateCorruptIP), nil, 30)
+			_, _, err = s.Login(context.Background(), LoginInput{
+				Identifier: rateCorruptNetworkIdentifier, Password: "wrong-password", IP: rateCorruptIP,
+			})
+			requireRateLimited(t, err, 5*time.Minute)
+		})
+	}
+}

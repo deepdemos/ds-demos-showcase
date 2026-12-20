@@ -271,8 +271,9 @@ type loginLimits struct {
 //
 // 顺序有意：先判所有 429 硬闸（固定 1 小时、固定账号+IP、站点附加层），
 // 再谈延迟。反过来的话，被硬封的请求还要白等 2 秒才收到 429。
-// 附加层（rate.account / rate.network，0 = 不可用）只在固定三层之上追加，
-// 触发时按 5 分钟窗口返回 429，不放宽任何固定阈值。
+// 附加层（rate.account / rate.network）只在固定三层之上追加，始终为正阈值
+// （异常路径回退 fail-safe 30/60，见 readLoginRateLimits），触发时按 5 分钟
+// 窗口返回 429，不放宽任何固定阈值。
 func (s *Service) checkRateLimits(ctx context.Context, ipHash string, accountID pgtype.Int8, identifierHash string, rate loginRateLimits) (loginLimits, error) {
 	row, err := s.q.CountLoginFailures(ctx, store.CountLoginFailuresParams{
 		AccountID:      accountID,
@@ -297,10 +298,10 @@ func (s *Service) checkRateLimits(ctx context.Context, ipHash string, accountID 
 		return l, &RateLimitError{RetryAfter: lockDuration}
 	}
 	// 站点附加层（IDN-005，设置域 auth.login_rate_*）：5 分钟窗口，只能收紧。
-	if rate.account > 0 && int64(row.IdentifierFails5m) >= rate.account {
+	if int64(row.IdentifierFails5m) >= rate.account {
 		return l, &RateLimitError{RetryAfter: loginRateWindow}
 	}
-	if rate.network > 0 && int64(row.IpFails5m) >= rate.network {
+	if int64(row.IpFails5m) >= rate.network {
 		return l, &RateLimitError{RetryAfter: loginRateWindow}
 	}
 	// 第 3 层（下界）：同 IP 短时间 50 次 → 每个请求多花 2 秒。
