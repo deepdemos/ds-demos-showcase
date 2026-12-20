@@ -33,8 +33,8 @@
 - pr-guard 只限**改动文件数**：**手写部分** ≤20 个文件；超过直接打回，按“一类一 PR”拆分。
 - **改动文件清单按完整分页核对**：CI 用 `gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename | @json'` 拉全量文件名（每行一个 JSON 字符串，文件名里的换行、竖线、首尾空格等由 JSON 转义，避免被逐行或按竖线切分误读）；`gh pr view --json files` 只返回第一页（最多 100 个），不能当完整清单。CI 在抓取清单前后各读取一次 PR 快照（`head.sha` / `changed_files`），要求两次一致且等于事件 payload 的 `pull_request.head.sha` / `changed_files`；`pr-guard` 在任何豁免之前核对清单条数与 `changed_files` 且拒绝重复路径：快照缺失/无效、版本漂移、清单格式非法、读取失败、请求失败、截断、重复路径或数量不一致一律直接失败，不按部分结果放行，也不退回 `changed_files` 估算。纯文档豁免与生成目录/字体分片规则只在清单完整核对通过后生效。
 - **pr-guard 不限行数**。行数曾是「可 review 性」的代理，但在本仓库被生成物证明不可靠——一次契约改动会连带重生成上百行机器产物，按总量卡只会逼人砍测试。**单个文件多大由 `file-size` 管**（>500 行警告，>800 行失败），那才是「读不动」的直接判据。
-- **生成物不计入文件数**：`backend/internal/api/`（oapi-codegen）、`backend/internal/store/`（sqlc）、`web/src/api/gen/`（orval）三个目录下的文件不参与统计。它们不靠人眼 review，而是由 `contract` job「重新生成后 `git diff --exit-code`」校验，那道门禁比任何行数规则都可靠。往这份白名单加路径 = 声明该目录不再手写，需在 PR 说明里讲清；要放的是手写文件，正确做法是把它挪出去。当前 default（classic）的源码在 `web/`；其余前端源码由 `frontends.json.sources` 决定（目标态），每套前端有各自的生成目录，分别按同一规则校验。
-- **纯文档 PR 豁免规模上限**：改动全部位于 `docs/` 下时只校验标题类型与 issue 关联，不校验行数与文件数——设计文档天然上千行，按 500 行切会把一份连贯的设计切碎。混入任何非 `docs/` 文件即恢复规模校验（fail-closed）。
+- **生成物与第三方字体分片不计入文件数**：`backend/internal/api/`（oapi-codegen）、`backend/internal/store/`（sqlc）、`web/src/api/gen/`（orval）三个目录下的文件不参与统计；`web/public/archive/fonts/` 下仅 `.woff2` 第三方字体分片（路径不含 `..`）也不计入，同目录的许可、说明、样式或其它扩展名仍计入手写预算。生成物不靠人眼 review，而是由 `contract` job「重新生成后 `git diff --exit-code`」校验，那道门禁比任何行数规则都可靠。往这份白名单加路径 = 声明该目录不再手写，需在 PR 说明里讲清；要放的是手写文件，正确做法是把它挪出去。当前 default（classic）的源码在 `web/`；其余前端源码由 `frontends.json.sources` 决定（目标态），每套前端有各自的生成目录，分别按同一规则校验。
+- **纯文档 PR 豁免文件数上限**：完整改动清单核对通过后，改动全部位于 `docs/` 下时 `pr-guard` 只校验标题类型与 issue 关联，不校验文件数（`pr-guard` 本身不限行数，也不存在 500 行的 PR 上限；单文件大小由 `file-size` 管，`.md` 不在其源码扩展名扫描范围内）。混入任何非 `docs/` 文件即恢复文件数校验（fail-closed）；纯文档 PR 仍须独立评审并满足其他 CI 门禁。
 - PR 描述至少包含：关联 issue、变更类型/范围、为什么、验证、风险、影响面、review 结果。
 
 ## 3. 本地检查
@@ -63,6 +63,9 @@
     node scripts/check-layering.mjs    # 后端分层，见 后端分层约定.md
     node scripts/check-single-source.mjs   # 同一件事不许写第二遍，见下
     node scripts/check-negative-cases.mjs  # 每个端点至少一条反例，见下
+    node scripts/check-api-doc.mjs         # 契约描述中的端点数与基线一致
+    node scripts/check-docs-refs.mjs       # 文档点名的仓库文件必须存在
+    node scripts/check-loose-points.mjs    # 松点台账编号/落点/日期行结构
     node scripts/verify-schema.mjs   # 真库校验，见下
 
 **为什么根目录是 npm、`web/` 是 pnpm**：根目录只有一件事要做——把 `db/schema/*.sql` 灌进一个
@@ -74,7 +77,7 @@ PostgreSQL 18 跑断言。唯一依赖是 `@electric-sql/pglite`（WASM 版 PG�
 
 ### 单文件行数
 
-file-size 扫描 git 跟踪的源码（.go .ts .tsx .js .jsx .mjs .cjs .css），排除 .d.ts 与三个生成目录（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`，名单与 `check-pr.mjs` 共用）；门禁脚本用 node --test 自检。当前 default（classic）在 `web/`；其余前端由 `frontends.json.sources` 决定；每套前端分别跑同一组前端门禁，file-size 对每套源码一视同仁：
+`file-size` 扫描 git 跟踪的源码（`.go` `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` `.css`），排除 `.d.ts` 与三个生成目录（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`，名单与 `check-pr.mjs` 共用）。`backend/internal/httpapi/previewassets/model-viewer.min.js` 是随仓库逐字分发的第三方文件，不按行数统计，改为校验内容 sha256（`VENDORED` 登记；内容被改会红）。**`pr-guard` 不设改动行数上限**，单文件行数只由这道门禁管；`web/public/archive/fonts/` 下的 `.woff2` 字体分片不在源码扩展名内，也不计入 `pr-guard` 文件数。门禁脚本用 `node --test scripts/*.test.mjs` 自检。当前 default（classic）在 `web/`；其余前端由 `frontends.json.sources` 决定；每套前端分别跑同一组前端门禁，file-size 对每套源码一视同仁：
 
 - 单文件 >500 行：过耦合风险警告（不红），review 必须关注，能拆则拆。
 - 单文件 >800 行：直接失败，必须拆分。
@@ -235,7 +238,7 @@ review 正文里必须有一段 `## 结论落地`：
 
 - [ ] 关联 issue，issue 与改动一致。
 - [ ] 只有一类修改；无混入的无关重构/格式化。
-- [ ] 手写部分改动 ≤20 个文件（三个生成目录不计入）；改动清单已按完整分页核对且与 GitHub `changed_files` 一致；行数不限，但单文件 >500 行会告警，>800 行直接失败。
+- [ ] 手写部分改动 ≤20 个文件（三个生成目录与 `web/public/archive/fonts/` 下 `.woff2` 分片不计入；纯文档 PR 豁免文件数）；改动清单已按完整分页核对且与 GitHub `changed_files` 一致；行数不限，但单文件 >500 行会告警，>800 行直接失败。
 - [ ] file-size 警告文件是否被触碰；>800 行是否拆分。
 - [ ] CI 全绿：backend / frontend / ui-contract / file-size / contract / pr-guard / e2e（e2e 也是 required check）。
 - [ ] review 评论晚于最新 commit、由非 PR 作者提交且无未解除（未被同一评审人更晚有效批准解除）的请求修改；push 后已重新独立 review。
@@ -252,9 +255,9 @@ review 正文里必须有一段 `## 结论落地`：
 | backend | gofmt / 分层（import 方向）/ vet / test -race / build |
 | frontend | 每套前端分别跑 format / lint / typecheck / test / build |
 | ui-contract | 控件库、Dev Room、注册名、接线检查（按变种/每套前端分别跑） |
-| file-size | 单文件 >500 警告，>800 失败；脚本自检 |
+| file-size | 单文件 >500 警告，>800 失败（git 跟踪源码，排除 `.d.ts` / 三个生成目录，`backend/internal/httpapi/previewassets/model-viewer.min.js` 按 sha256 校验）；脚本自检 + 对象/单一出处/反例/松点/契约描述/文档引用/部署/容器/变种/形态门禁 |
 | contract | 契约（目录表引用一致）、表结构静态检查、可变常量锚点、迁移门禁、**契约兼容**、**真库校验** |
-| pr-guard | issue 关联、单一标题、完整分页改动清单核对（抓取前后快照与事件 `head.sha` / `changed_files` 一致、无重复路径，失败/截断/版本漂移/不一致直接红）、手写部分 ≤20 文件（生成物不计，行数不限）、必须存在晚于最新 commit、由非 PR 作者提交且结论落地的有效 review 评论（分页读取；普通短评不覆盖有效评审，但不忽略新的阻断、撤销、过期或结论格式错误；仅同一评审人时间严格更晚、结论完整且校验通过的 APPROVED 解除本人较早的 CHANGES_REQUESTED，不影响他人阻断） |
+| pr-guard | issue 关联、单一标题、完整分页改动清单核对（抓取前后快照与事件 `head.sha` / `changed_files` 一致、无重复路径，失败/截断/版本漂移/不一致直接红）、手写部分 ≤20 文件（生成物与 `web/public/archive/fonts/` 下 `.woff2` 分片不计，纯文档 PR 豁免文件数，行数不限）、必须存在晚于最新 commit、由非 PR 作者提交且结论落地的有效 review 评论（分页读取；普通短评不覆盖有效评审，但不忽略新的阻断、撤销、过期或结论格式错误；仅同一评审人时间严格更晚、结论完整且校验通过的 APPROVED 解除本人较早的 CHANGES_REQUESTED，不影响他人阻断） |
 | e2e | 浏览器用例（真 Chromium + 真 API + 真 PG）：六个页面能打开、跳转落点对、代理没漏配，以及投稿→审核→发布→公开可见整条闭环。**required check** |
 
 - required checks：backend、frontend、ui-contract、file-size、contract、pr-guard、e2e（三个长期分支都启用）。`contract` 自 2026-11-01 起加入（ruleset `protect-dev` / `protect-main-release` 同步更新）。
@@ -269,11 +272,12 @@ review 正文里必须有一段 `## 结论落地`：
 # 1. 改契约
 $EDITOR api/openapi.yaml
 # 2. 重新生成（需要 oapi-codegen 在 PATH 上，安装见 api/README.md）
-pnpm gen:api:go
+npm run gen:api:go
+npm run gen:api:web
 # 3. 再改实现
 ```
 
-CI 会重新生成一遍并 `git diff --exit-code backend/internal/api`——产物与契约不一致就红。
+CI 会重新生成一遍并 `git diff --exit-code backend/internal/api`（以及 `web/src/api/gen`、`backend/internal/store`）——产物与契约不一致就红。
 这条是为了让「禁止手改生成目录」不靠自觉，和真库校验是同一个思路。
 
 ### 本地跑集成测试（可选）

@@ -121,6 +121,10 @@ func (h *Handler) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, err.Error())
 			return
 		}
+		if err := identity.ValidateLoginRateSettingValue(key, raw, meta.DefaultValue); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, err.Error())
+			return
+		}
 		if key == "notify.retention_days" && !validRetentionDaysLiteral(raw) {
 			writeError(w, http.StatusUnprocessableEntity, api.InvalidParam, "notify.retention_days 必须是 1 到 36500 的整数")
 			return
