@@ -490,6 +490,64 @@ func (q *Queries) ListMigrationRecords(ctx context.Context, arg ListMigrationRec
 	return items, nil
 }
 
+const listRollbackBeforeImageFiles = `-- name: ListRollbackBeforeImageFiles :many
+SELECT DISTINCT
+       (file.value->>'storagePath')::text AS storage_path,
+       (file.value->>'sha256')::text AS sha256
+FROM migration_changes c
+JOIN migration_records r
+  ON r.env = c.env AND r.source = c.source
+ AND r.entity_type = c.entity_type AND r.old_id = c.old_id
+CROSS JOIN LATERAL jsonb_array_elements(
+    CASE
+        WHEN jsonb_typeof(c.target_before) = 'object' AND jsonb_typeof(c.target_before->'files') = 'array'
+            THEN c.target_before->'files'
+        ELSE '[]'::jsonb
+    END
+) AS file(value)
+WHERE c.env = $1
+  AND c.source = $2
+  AND c.action = 'update'
+  AND c.status = 'applied'
+  AND r.state = 'active'
+  AND NOT r.protected
+  AND c.version_after > 0
+  AND c.version_after <= r.version
+  AND NULLIF(file.value->>'storagePath', '') IS NOT NULL
+  AND NULLIF(file.value->>'sha256', '') IS NOT NULL
+`
+
+type ListRollbackBeforeImageFilesParams struct {
+	Env    string
+	Source string
+}
+
+type ListRollbackBeforeImageFilesRow struct {
+	StoragePath string
+	Sha256      string
+}
+
+// 仍可回滚的更新前快照文件：active 记录上已应用且尚未被回滚（版本恢复会使其自然失效）的 update target_before。
+func (q *Queries) ListRollbackBeforeImageFiles(ctx context.Context, arg ListRollbackBeforeImageFilesParams) ([]ListRollbackBeforeImageFilesRow, error) {
+	rows, err := q.db.Query(ctx, listRollbackBeforeImageFiles, arg.Env, arg.Source)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRollbackBeforeImageFilesRow{}
+	for rows.Next() {
+		var i ListRollbackBeforeImageFilesRow
+		if err := rows.Scan(&i.StoragePath, &i.Sha256); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateMigrationBatchStatus = `-- name: UpdateMigrationBatchStatus :exec
 UPDATE migration_batches
 SET status = $1,

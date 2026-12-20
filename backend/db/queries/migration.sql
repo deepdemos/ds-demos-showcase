@@ -140,3 +140,30 @@ ON CONFLICT (env, source, entity_type, old_id, storage_path) DO UPDATE SET
 SELECT count(*)::bigint
 FROM migration_file_refs
 WHERE env = @env AND storage_path = @storage_path AND sha256 = @sha256;
+
+-- name: ListRollbackBeforeImageFiles :many
+-- 仍可回滚的更新前快照文件：active 记录上已应用且尚未被回滚（版本恢复会使其自然失效）的 update target_before。
+SELECT DISTINCT
+       (file.value->>'storagePath')::text AS storage_path,
+       (file.value->>'sha256')::text AS sha256
+FROM migration_changes c
+JOIN migration_records r
+  ON r.env = c.env AND r.source = c.source
+ AND r.entity_type = c.entity_type AND r.old_id = c.old_id
+CROSS JOIN LATERAL jsonb_array_elements(
+    CASE
+        WHEN jsonb_typeof(c.target_before) = 'object' AND jsonb_typeof(c.target_before->'files') = 'array'
+            THEN c.target_before->'files'
+        ELSE '[]'::jsonb
+    END
+) AS file(value)
+WHERE c.env = @env
+  AND c.source = @source
+  AND c.action = 'update'
+  AND c.status = 'applied'
+  AND r.state = 'active'
+  AND NOT r.protected
+  AND c.version_after > 0
+  AND c.version_after <= r.version
+  AND NULLIF(file.value->>'storagePath', '') IS NOT NULL
+  AND NULLIF(file.value->>'sha256', '') IS NOT NULL;

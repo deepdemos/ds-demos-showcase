@@ -36,9 +36,22 @@ func upsertRollbackChange(ctx context.Context, q *store.Queries, batchID int64, 
 	return err
 }
 
-func cleanupUnreferencedFiles(ctx context.Context, q *store.Queries, adapter Adapter, env string, refs []store.MigrationFileRef, keep map[string]bool) (deleted int, keptShared int, err error) {
+func cleanupUnreferencedFiles(ctx context.Context, q *store.Queries, adapter Adapter, env, source string, refs []store.MigrationFileRef, keep map[string]bool) (deleted int, keptShared int, err error) {
+	// 仍可回滚的更新前快照所需的文件必须保留，否则后续回滚更新项时无法恢复原文件与引用。
+	beforeImageRows, err := q.ListRollbackBeforeImageFiles(ctx, store.ListRollbackBeforeImageFilesParams{Env: env, Source: source})
+	if err != nil {
+		return 0, 0, err
+	}
+	neededByBeforeImage := make(map[string]bool, len(beforeImageRows))
+	for _, row := range beforeImageRows {
+		neededByBeforeImage[row.StoragePath+"\x00"+row.Sha256] = true
+	}
 	for _, ref := range refs {
 		if keep[ref.StoragePath] {
+			continue
+		}
+		if neededByBeforeImage[ref.StoragePath+"\x00"+ref.Sha256] {
+			keptShared++
 			continue
 		}
 		count, err := q.CountMigrationFileRefsByPath(ctx, store.CountMigrationFileRefsByPathParams{
@@ -63,7 +76,7 @@ func cleanupUnreferencedFiles(ctx context.Context, q *store.Queries, adapter Ada
 //   - 只处理该批次 status=applied 的 create/update；
 //   - 新建项仅在仍归该批次、未被人工修改、未被其他批次修改/引用、非受保护原有对象时删除；
 //   - 更新项仅在目标摘要仍等于该批次写入后的摘要、且无后续变更/撤回时恢复 before-image；
-//   - 共享文件按 migration_file_refs 全局引用计数仅删无其他引用者；
+//   - 共享文件按 migration_file_refs 全局引用计数与仍可回滚的更新前快照保护，仅删无引用者；
 //   - withdrawn/deleted 墓碑永远保持隐藏，不因回滚重新公开。
 func (e *Engine) Rollback(ctx context.Context, opts TargetOptions) (*RollbackResult, error) {
 	opts = normalizeTargetOptions(opts)
@@ -298,7 +311,7 @@ func (e *Engine) rollbackCreate(ctx context.Context, q *store.Queries, adapter A
 	if err := tx.Commit(ctx); err != nil {
 		return out, err
 	}
-	deleted, kept, err := cleanupUnreferencedFiles(ctx, q, adapter, opts.Env, oldRefs, nil)
+	deleted, kept, err := cleanupUnreferencedFiles(ctx, q, adapter, opts.Env, opts.Source, oldRefs, nil)
 	if err != nil {
 		return out, err
 	}
@@ -366,7 +379,7 @@ func (e *Engine) rollbackUpdate(ctx context.Context, q *store.Queries, adapter A
 	if err := tx.Commit(ctx); err != nil {
 		return out, err
 	}
-	deleted, kept, err := cleanupUnreferencedFiles(ctx, q, adapter, opts.Env, oldRefs, keepSet)
+	deleted, kept, err := cleanupUnreferencedFiles(ctx, q, adapter, opts.Env, opts.Source, oldRefs, keepSet)
 	if err != nil {
 		return out, err
 	}

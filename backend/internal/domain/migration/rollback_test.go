@@ -173,6 +173,61 @@ func TestRollbackCreateUpdateSharedFilesAndPreexisting(t *testing.T) {
 	if err := te.adapter.VerifyFile(ctx, sharedPath, sharedRefs[0].Sha256, sharedRefs[0].Size); err != nil {
 		t.Fatalf("shared file should be recreated after re-import: %v", err)
 	}
+	t.Run("cross batch rollback keeps shared file needed by before-image", func(t *testing.T) {
+		te := newTestEnv(t)
+		ctx := context.Background()
+		fSpec := []testFileSpec{{Path: "files/index.html", Content: "SHARED_F"}}
+		pkg1 := te.pkg(testPackageSpec{
+			Batch: "batch-001",
+			Demos: []testDemoSpec{
+				{ID: 1, Slug: "alpha", Title: "V1", Files: fSpec},
+				{ID: 2, Slug: "beta", Title: "Beta", Files: fSpec},
+			},
+		})
+		if imp, err := te.engine.Import(ctx, te.opts(), pkg1); err != nil || imp.Counts.Created != 2 {
+			t.Fatalf("import batch1: err=%v %+v", err, imp)
+		}
+		rec1 := te.record("1")
+		refs, _ := te.engine.queries().ListMigrationFileRefs(ctx, store.ListMigrationFileRefsParams{Env: "pre", Source: "legacy", EntityType: FixtureEntityType, OldID: "1"})
+		if len(refs) != 1 {
+			t.Fatalf("shared file ref missing: %+v", refs)
+		}
+		shared := refs[0]
+		pkg2 := te.pkg(testPackageSpec{
+			Batch: "batch-002",
+			Demos: []testDemoSpec{
+				{ID: 1, Slug: "alpha", Title: "V2", Files: []testFileSpec{{Path: "files/index.html", Content: "REPLACEMENT_G_LONGER"}}},
+				{ID: 2, Slug: "beta", Title: "Beta", Files: fSpec},
+			},
+		})
+		if imp, err := te.engine.Import(ctx, te.opts(), pkg2); err != nil || imp.Counts.Updated != 1 || imp.Counts.Unchanged != 1 {
+			t.Fatalf("import batch2: err=%v %+v", err, imp)
+		}
+		rb1, err := te.engine.Rollback(ctx, te.rollbackOpts("batch-001"))
+		if err != nil || rb1.Status != StatusRollbackPartial || rb1.Counts.Protected != 1 || rb1.Counts.Deleted != 1 ||
+			rb1.Counts.FilesDeleted != 0 || rb1.Counts.FilesKeptShared != 1 {
+			t.Fatalf("rollback batch1 unexpected: err=%v %+v", err, rb1)
+		}
+		if err := te.adapter.VerifyFile(ctx, shared.StoragePath, shared.Sha256, shared.Size); err != nil {
+			t.Fatalf("shared file needed by rollbackable before-image was deleted: %v", err)
+		}
+		rb2, err := te.engine.Rollback(ctx, te.rollbackOpts("batch-002"))
+		if err != nil || rb2.Status != StatusRolledBack || rb2.Counts.Restored != 1 || rb2.Counts.Conflicts != 0 || rb2.Counts.FilesDeleted != 1 {
+			t.Fatalf("rollback batch2 unexpected: err=%v %+v", err, rb2)
+		}
+		if got := te.object(rec1.NewID); got.Title != "V1" || len(got.Files) != 1 || got.Files[0].StoragePath != shared.StoragePath {
+			t.Fatalf("before-image restore unexpected: %+v", got)
+		}
+		if err := te.adapter.VerifyFile(ctx, shared.StoragePath, shared.Sha256, shared.Size); err != nil {
+			t.Fatalf("shared file missing after restore: %v", err)
+		}
+		rec1After := te.record("1")
+		refsAfter, _ := te.engine.queries().ListMigrationFileRefs(ctx, store.ListMigrationFileRefsParams{Env: "pre", Source: "legacy", EntityType: FixtureEntityType, OldID: "1"})
+		if rec1After.State != RecordActive || rec1After.Batch != "batch-001" || rec1After.TargetDigest != rec1.TargetDigest ||
+			len(refsAfter) != 1 || refsAfter[0].StoragePath != shared.StoragePath || refsAfter[0].Sha256 != shared.Sha256 {
+			t.Fatalf("restored record/refs unexpected: rec=%+v refs=%+v", rec1After, refsAfter)
+		}
+	})
 }
 func TestRollbackProtectsTombstonesManualEditsAndProtectedAccounts(t *testing.T) {
 	te := newTestEnv(t)

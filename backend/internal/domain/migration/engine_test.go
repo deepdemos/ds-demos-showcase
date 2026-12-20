@@ -500,8 +500,8 @@ func TestIncrementalWithdrawDeleteIncompleteAndManualConflict(t *testing.T) {
 	}
 }
 
-// 用 #868 的真实导出器从合成旧站导出批次包（不携带 #868 提交，仅在脚本存在或通过
-// LEGACY_EXPORT_SCRIPT_DIR 指向只读快照时执行），验证真实 manifest 的 skipped 数组/
+// 用仓库内 #868 的真实导出器从合成旧站导出批次包（默认使用仓库 scripts/legacy-export*，
+// 也支持 LEGACY_EXPORT_SCRIPT_DIR 指向只读快照；脚本不在当前工作树时跳过），验证真实 manifest 的 skipped 数组/
 // 摘要/文件完全兼容，且破坏后仍按 incomplete-export 处理。
 func TestLoadPackageActualLegacyExportPackage(t *testing.T) {
 	scriptDir := os.Getenv("LEGACY_EXPORT_SCRIPT_DIR")
