@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 )
 
@@ -75,6 +76,7 @@ func (h *Handler) ListMyDemos(w http.ResponseWriter, r *http.Request, params api
 	// 空列表要是 [] 不是 null：前端直接 .map，null 会炸。
 	items := make([]api.MyDemoSummary, 0, len(rows))
 	for _, row := range rows {
+		only := demo.IsDownloadOnly(row.DemoType, row.EntryPath)
 		items = append(items, api.MyDemoSummary{
 			Slug:            row.Slug,
 			Title:           textPtr(row.Title),
@@ -83,6 +85,7 @@ func (h *Handler) ListMyDemos(w http.ResponseWriter, r *http.Request, params api
 			UpdatedAt:       row.UpdatedAt.Time,
 			LifecycleState:  api.LifecycleState(row.LifecycleState),
 			ModerationState: api.MyDemoSummaryModerationState(row.ModerationState),
+			DownloadOnly:    &only,
 			DeletedAt:       timePtrOf(row.DeletedAt),
 			PurgeAfter:      timePtrOf(row.PurgeAfter),
 		})
