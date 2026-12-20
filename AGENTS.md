@@ -8,7 +8,7 @@
 - 本仓库正在**完全重构**：后端 Go 1.27 + chi，前端 React 18.3 + Ring UI 7。旧的 Vue 3 + FastAPI 实现只保留在 `main` 历史中，不再维护。
 - `dev` 上已有基础脚手架：`backend/`（chi + `/healthz`）、`web/`（Vite 8 + React Router 7 + TanStack Query 5 + Ring UI + Tailwind CSS 4）、Dev Room（分类、分页、浅色/暗色）与 `ui-contract` 检查；尚无业务代码。
 - 默认前端的目标态是仓库根 `frontends.json` 的 `default` 角色；当前 `classic` 的源码在 `web/`，`frontends.json` 与第二前端按实现票入库；`labs` 当前不保留。角色、`enabled`、cookie、匹配规则与判定表见 [前端变种设计](docs/前端变种设计.md)；换 default 只改配置，不搬源码。
-- 已定方向：PostgreSQL 18 + sqlc/pgx、OpenAPI 契约生成、Nginx 静态 + Go API 同域反代、OSS 预签名直传；按里程碑接入。
+- 已定方向：PostgreSQL 18 + sqlc/pgx、OpenAPI 契约生成、Nginx 静态 + Go API 同域反代、本地存储承担在线读写与分发、OSS 仅用于异地备份（不做预签名直传，在线主链路不读 OSS；取回/恢复须单独授权，见 [docs/部署.md](docs/部署.md) §11）；按里程碑接入。
 - 未经讨论不要改架构、加依赖或跳过上面的接入顺序。
 
 ## 旧栈源码参考（只读，不在版本控制内）
