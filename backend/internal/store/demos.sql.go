@@ -1231,15 +1231,19 @@ func (q *Queries) ListDemoTimeline(ctx context.Context, demoID int64) ([]ListDem
 const listMyDemos = `-- name: ListMyDemos :many
 SELECT d.slug, d.title, d.cover_url, d.created_at, d.updated_at,
        d.lifecycle_state, d.moderation_state, d.deleted_at,
+       -- 作者视角的草稿列表按当前版本判断是否仅下载，界面据此不生成无效预览链接。
+       COALESCE(r.demo_type, '')::text AS demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path,
        MIN(g.purge_after)::timestamptz AS purge_after
   FROM demos d
+  LEFT JOIN demo_revisions r ON r.id = d.current_revision_id
   LEFT JOIN gc_queue g
          ON g.entity_type = 'demo' AND g.entity_id = d.id AND g.reason = 'delete'
  WHERE d.author_id = $1::bigint AND d.erased_at IS NULL
    AND ($2::text IS NULL OR d.lifecycle_state = $2::text)
    AND ($3::text IS NULL OR d.moderation_state = $3::text)
    AND ($4::boolean IS NULL OR (d.deleted_at IS NOT NULL) = $4::boolean)
- GROUP BY d.id
+ GROUP BY d.id, r.demo_type, r.entry_path
  ORDER BY d.updated_at DESC, d.id DESC
  LIMIT $6 OFFSET $5
 `
@@ -1262,6 +1266,8 @@ type ListMyDemosRow struct {
 	LifecycleState  string
 	ModerationState string
 	DeletedAt       pgtype.Timestamptz
+	DemoType        string
+	EntryPath       string
 	PurgeAfter      pgtype.Timestamptz
 }
 
@@ -1298,6 +1304,8 @@ func (q *Queries) ListMyDemos(ctx context.Context, arg ListMyDemosParams) ([]Lis
 			&i.LifecycleState,
 			&i.ModerationState,
 			&i.DeletedAt,
+			&i.DemoType,
+			&i.EntryPath,
 			&i.PurgeAfter,
 		); err != nil {
 			return nil, err
@@ -1919,6 +1927,62 @@ func (q *Queries) ListRelatedDemos(ctx context.Context, arg ListRelatedDemosPara
 			&i.DemoType,
 			&i.Description,
 			&i.Score,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRevisionFiles = `-- name: ListRevisionFiles :many
+SELECT f.path,
+       f.size,
+       f.mime,
+       COUNT(*) OVER()::int AS file_count,
+       COALESCE(SUM(f.size) OVER(), 0)::bigint AS total_bytes
+FROM demo_revision_files f
+WHERE f.revision_id = $1::bigint
+  AND f.path <> 'source.zip'
+ORDER BY f.path
+LIMIT $2
+`
+
+type ListRevisionFilesParams struct {
+	RevisionID int64
+	RowLimit   int32
+}
+
+type ListRevisionFilesRow struct {
+	Path       string
+	Size       int64
+	Mime       string
+	FileCount  int32
+	TotalBytes int64
+}
+
+// 详情页的安全文件清单：只读清单里的路径 / 大小 / 类型，不 join blobs、不暴露哈希或存储 key。
+// 内部原始包 `source.zip` 不是上传包成员，不计入清单与计数；成员总数与总字节数用窗口函数
+// 在 LIMIT 之前算完，所以超过 500 条被截断时 file_count / total_bytes 仍给出完整值。
+// 旧的、没有清单行的版本返回 0 行，调用方按空清单与零值返回，不编造文件。
+func (q *Queries) ListRevisionFiles(ctx context.Context, arg ListRevisionFilesParams) ([]ListRevisionFilesRow, error) {
+	rows, err := q.db.Query(ctx, listRevisionFiles, arg.RevisionID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRevisionFilesRow{}
+	for rows.Next() {
+		var i ListRevisionFilesRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Size,
+			&i.Mime,
+			&i.FileCount,
+			&i.TotalBytes,
 		); err != nil {
 			return nil, err
 		}

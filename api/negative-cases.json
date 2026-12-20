@@ -349,6 +349,29 @@
         }
       }
     ],
+    "POST /api/v1/demos/package-inspection": [
+      {
+        "case": "未登录返回 401，非 ZIP 返回 415，损坏/空/越界路径包返回 422，且不创建草稿",
+        "test": {
+          "file": "backend/internal/httpapi/zip_download_remaining_integration_test.go",
+          "name": "TestIntegrationZipPackageInspection"
+        }
+      },
+      {
+        "case": "成员相对路径 500 字符按契约原样返回，超过 500 字符返回 422 且不截断路径",
+        "test": {
+          "file": "backend/internal/httpapi/zip_download_remaining_integration_test.go",
+          "name": "TestIntegrationZipPackageInspection"
+        }
+      },
+      {
+        "case": "频率或并发超限在读取上传体与解压前返回 429 rate_limited 且带 Retry-After，账号隔离且失败/取消后释放名额",
+        "test": {
+          "file": "backend/internal/httpapi/zip_download_remaining_integration_test.go",
+          "name": "TestIntegrationZipPackageInspectionRateLimit"
+        }
+      }
+    ],
     "POST /api/v1/demos": [
       {
         "case": "未登录投稿返回 401，且不建出任何作品行",
