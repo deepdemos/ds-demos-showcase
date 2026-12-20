@@ -77,12 +77,13 @@ WHERE k.scope = 'site' AND k.is_active
 ORDER BY k.key;
 
 -- name: GetSiteSettingForUpdate :one
--- 读取单个站点参数的注册元数据与当前生效值，供 PUT 校验类型、停用态与审计 before 快照。
+-- 读取单个站点参数的注册元数据与当前生效值，供 PUT 校验类型、停用态、收紧上限与审计 before 快照。
 SELECT
     k.key,
     k.value_type,
     k.is_active,
     COALESCE(s.value, k.default_value)::jsonb AS current_value,
+    k.default_value::jsonb AS default_value,
     s.id AS setting_id
 FROM setting_keys k
 LEFT JOIN site_settings s ON s.key = k.key

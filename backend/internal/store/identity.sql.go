@@ -89,7 +89,15 @@ SELECT
     count(*) FILTER (
         WHERE ip_hash = $2::text
           AND created_at > now() - interval '1 hour'
-    )::int AS ip_fails_hour
+    )::int AS ip_fails_hour,
+    count(*) FILTER (
+        WHERE identifier_hash = $3::text
+          AND created_at > now() - interval '5 minutes'
+    )::int AS identifier_fails_5m,
+    count(*) FILTER (
+        WHERE ip_hash = $2::text
+          AND created_at > now() - interval '5 minutes'
+    )::int AS ip_fails_5m
 FROM login_attempts
 WHERE succeeded = false
   AND kind = 'login'
@@ -97,17 +105,22 @@ WHERE succeeded = false
 `
 
 type CountLoginFailuresParams struct {
-	AccountID pgtype.Int8
-	IpHash    string
+	AccountID      pgtype.Int8
+	IpHash         string
+	IdentifierHash pgtype.Text
 }
 
 type CountLoginFailuresRow struct {
-	AccountIpFails int32
-	IpFails        int32
-	IpFailsHour    int32
+	AccountIpFails    int32
+	IpFails           int32
+	IpFailsHour       int32
+	IdentifierFails5m int32
+	IpFails5m         int32
 }
 
 // ===== 登录限流（身份域 §11.3）=====
+// 固定三层（身份域 §11.3）与站点附加层（#799）在同一条语句内取同一快照。
+//
 // 三层各自的窗口必须写在**各自的 FILTER 里**，不能写在外层 WHERE。
 //
 // 旧写法外层 `created_at > now() - interval '10 minutes'` 会把内层的
@@ -118,11 +131,21 @@ type CountLoginFailuresRow struct {
 // account_id 传 NULL 时账号维度恒为 0（`account_id = NULL` 不成立），
 // IP 维度照常计数——这正是「无效邮箱也要被 IP 层看到」的实现方式。
 //
+// identifier_fails_5m / ip_fails_5m 是 5 分钟附加层的窗口，供设置域
+// auth.login_rate_account / auth.login_rate_network 使用；只算登录失败，
+// 成功登录不清零这两个 5 分钟滑动窗口（与固定层一致）。
+//
 // kind = 'login'：发验证码的记录同表但不算登录失败，不能混进来。
 func (q *Queries) CountLoginFailures(ctx context.Context, arg CountLoginFailuresParams) (CountLoginFailuresRow, error) {
-	row := q.db.QueryRow(ctx, countLoginFailures, arg.AccountID, arg.IpHash)
+	row := q.db.QueryRow(ctx, countLoginFailures, arg.AccountID, arg.IpHash, arg.IdentifierHash)
 	var i CountLoginFailuresRow
-	err := row.Scan(&i.AccountIpFails, &i.IpFails, &i.IpFailsHour)
+	err := row.Scan(
+		&i.AccountIpFails,
+		&i.IpFails,
+		&i.IpFailsHour,
+		&i.IdentifierFails5m,
+		&i.IpFails5m,
+	)
 	return i, err
 }
 
