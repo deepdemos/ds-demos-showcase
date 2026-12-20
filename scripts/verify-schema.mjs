@@ -52,9 +52,13 @@ const EXPECTED_KEYS = [
   ['proposal.max_per_day', 'site', 'number', '10'],
 ];
 // #800：两键已登记但业务消费尚未接入，迁移 0051 把 is_active 置 false。
+// #798：自动审核两键同样没有业务读取（投稿强制登录且一律 pending + draft），迁移 0054 停用；
+// 即使 site_settings 留有 true 值也不影响投稿。
 const EXPECTED_INACTIVE_KEYS = new Set([
   'demo.cover_max_megapixels',
   'modelsdev.search_official_only',
+  'demo.auto_approve',
+  'demo.anonymous_auto_approve',
 ]);
 // demo.cover_inline 的内联上限（db/schema/30-demo.sql 的两条 CHECK 必须同值）
 const COVER_INLINE_LIMIT = 32768;
@@ -174,7 +178,7 @@ await rejects('用户级键写进 site_settings 被拒',
   "INSERT INTO site_settings (key, value_type, value) VALUES ('history.record','boolean','true'::jsonb)",
   'fk_site_settings_key71');
 await rejects('站点键写进 user_preferences 被拒',
-  "INSERT INTO user_preferences (account_id, key, value_type, value) VALUES (1,'demo.auto_approve','boolean','true'::jsonb)",
+  "INSERT INTO user_preferences (account_id, key, value_type, value) VALUES (1,'modelsdev.sync_enabled','boolean','true'::jsonb)",
   'fk_user_preferences_key73');
 await rejects('值类型与注册表不符被拒',
   "INSERT INTO site_settings (key, value_type, value) VALUES ('demo.upload_package_mib','number','\"abc\"'::jsonb)",
@@ -186,8 +190,8 @@ await rejects('默认值与 value_type 不符被拒',
   "INSERT INTO setting_keys (key, scope, value_type, default_value) VALUES ('x.bad','site','boolean','\"s\"'::jsonb)",
   'ck_setting_keys_default');
 await accepts('写已登记站点参数',
-  "INSERT INTO site_settings (key, value_type, value) VALUES ('demo.auto_approve','boolean','true'::jsonb)");
-await ok('读回来的值', "SELECT value::text FROM site_settings WHERE key='demo.auto_approve'", 'true');
+  "INSERT INTO site_settings (key, value_type, value) VALUES ('modelsdev.sync_enabled','boolean','true'::jsonb)");
+await ok('读回来的值', "SELECT value::text FROM site_settings WHERE key='modelsdev.sync_enabled'", 'true');
 
 // ---------- 3. 账号与等级（EXP-001：级数不封顶）----------
 console.log('--- 账号 / 等级 ---');
