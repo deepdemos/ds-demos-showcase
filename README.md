@@ -89,7 +89,9 @@ scripts/check-pr.mjs          PR issue / 类型 / 规模门禁
 | 后端 | Go 1.27.3 + chi 5.5 + slog |
 | 数据 | PostgreSQL 18（自托管）+ sqlc + pgx |
 | 接口 | OpenAPI 3.0.3（3.1 待工具支持），oapi-codegen 已接入 / orval 待接入 |
-| 部署 | Nginx 静态 + Go API 同域反代；OSS 预签名直传 |
+| 部署 | Nginx 静态 + Go API 同域反代；本地存储承担在线读写与分发，OSS 仅用于异地备份 |
+
+存储与备份边界：#838 已确认由本地 `STORAGE_ROOT` 承担在线读写与分发（上传走后端 multipart 中转，预览、下载等在线路径只读本地存储，不做 OSS 预签名直传、不依赖 OSS 读取）；OSS 仅用于异地备份，取回与恢复须按 [docs/部署.md](docs/部署.md) §11「存储、备份与恢复」单独授权。迁移只读取旧站本地数据，缺文件进入异常清单，不从 OSS 补齐。
 
 已接通数据库 migration、登录会话、投稿上传、审核发布、模型目录、通知与业务页面。完整端点以 `api/openapi.yaml` 和 `api/surface.json` 为准。
 
