@@ -24,7 +24,7 @@ CI 会重新生成一遍并比对，产物与契约不一致就是红的。
 
 契约以 `api/openapi.yaml` 为唯一事实源，当前 **110 个操作**。`api/surface.json` 是从生成后的 Go 类型表面重签的兼容基线，当前记录 **175 个模型 / 69 个枚举 / 110 个端点**（`node scripts/check-api-compat.mjs` 会打印这三个数）；`api/openapi.yaml` 描述里的「共 110 个端点」由 `node scripts/check-api-doc.mjs` 与基线逐数核对。
 
-按路径前缀分组（`api/surface.json`；口径日期 2026-12-20，基线 `01662749`）：
+按路径前缀分组（`api/surface.json`；口径日期 2026-12-21，基线 `c00cdd5d`）：
 
 | 分组（路径前缀） | 操作数 | 代表端点 / 用途 |
 | --- | ---: | --- |
