@@ -42,7 +42,7 @@
 | 统计 | **`DemoStat`** 独立表，可重建，不作为权威 |
 | 评分 | **`DemoRating`** 只增不改（撤销是 delete），聚合进 `DemoStat` |
 | 模型关联 | **挂 `DemoRevision`**（方案 B，见 §2.2 / §3.2.1）；demo 层 `demo_models` 是视图 |
-| 删除 | **软删除**（`deleted_at` + tombstone，30 天内可恢复）；**擦除**（`erased_at`，内容列清成 `NULL`、行永久保留）；派生物（目录 / OSS / blob）走 GC |
+| 删除 | **软删除**（`deleted_at` + tombstone，30 天内可恢复）；**擦除**（`erased_at`，内容列清成 `NULL`、行永久保留）；派生物（本地目录 / 对象文件 / blob）走 GC（异地备份不参与在线 GC，见 [部署.md](./部署.md) §11.4） |
 | 社区 | **`DemoExternalThread`** 只存外链标识，不复制帖子 |
 
 ### 0.1 DDL 方言与类型映射（C2）
@@ -148,7 +148,7 @@ flowchart TB
 | `description` | text | **是** | NULL | 可编辑。**内容列** |
 | `cover_url` | text | **是** | NULL | 当前版本封面（便于列表直读；≤500 字符）。**内容列** |
 | `cover_thumb_url` | text | **是** | NULL | 200 档小图（≤500 字符）。**内容列** |
-| `cover_inline` | bytea | **是** | NULL | ≤32 KiB 的内联封面（生命周期 §8.3）；超过就走 OSS。**内容列**，擦除置 NULL |
+| `cover_inline` | bytea | **是** | NULL | ≤32 KiB 的内联封面（生命周期 §8.3）；超过 32 KiB 落本地对象存储（`STORAGE_ROOT`）。**内容列**，擦除置 NULL |
 | `author_id` | bigint FK→users | 是 | NULL | NULL = 匿名 |
 | `guest_name` | text | 是 | NULL | 匿名展示名（≤64 字符） |
 | `current_revision_id` | bigint FK→demo_revisions（`ON DELETE SET NULL`） | 是 | NULL | 建库时可能还没有版本；版本被删时指针自动置空（见 `db/migrations/0006_demo_revision_fk.sql`） |
@@ -284,7 +284,7 @@ INDEX  (blob_hash)   -- GC 反查
 | `size` | bigint | 否 | 字节数 |
 | `mime` | text | 否 | （≤128 字符） |
 | `storage_key` | text | 否 | 物理位置，如 `blobs/ab/cd/abcd…`（≤500 字符） |
-| `backend` | text | 否 | `local` / `oss`（≤16 字符） |
+| `backend` | text | 否 | 历史 schema 取值 `local` / `oss`（≤16 字符）；当前实现只写 `local`，在线读路径不读 `oss` |
 | `created_at` | timestamptz | 否 | |
 | `last_ref_at` | timestamptz | 否 | GC 用：最近一次被引用 |
 
@@ -935,7 +935,7 @@ stateDiagram-v2
 | `pending` / `rejected` / `draft`（无已发布版本） | 未公开 | **404** | — | 作者本人与持 `demo.review` / `demo.publish` 的人走**带权限读路径**（#462，不套公开谓词） |
 | `deleted`（软删） | 作者/管理员删除 | 404 | — | 30 天内作者可恢复；管理员仍可查 |
 | **已擦除**（`erased_at` 非空） | 作者申请数据删除 | **404** | — | 内容列已 `NULL`，**不可恢复**；行仍在（Q11） |
-| GC 之后（派生物已删） | 派生物真删 | 404 | — | **行仍在**；目录 / OSS / blob 已不在，恢复只得空壳（409，治理域 §9.2） |
+| GC 之后（派生物已删） | 本地派生物真删 | 404 | — | **行仍在**；本地目录 / 对象文件 / blob 已不在（异地备份不参与在线读），恢复只得空壳（409，治理域 §9.2） |
 
 **tombstone 页一律不出**：作品内容、预览 iframe、下载、评分、评论/讨论入口、会话日志、时间线。
 
@@ -1166,7 +1166,7 @@ sequenceDiagram
     participant B as 浏览器
     participant P as /preview/{slug}/v{rev_no}/{path}
     participant DB as DB
-    participant S as 对象存储
+    participant S as 本地存储（STORAGE_ROOT）
 
     B->>P: GET style.css
     P->>DB: SELECT lifecycle_state, author_sub, current_rev_no FROM demos WHERE slug = :slug
@@ -1350,7 +1350,7 @@ sequenceDiagram
 
     Note over G: 定期任务（治理域 §9.3）
     G->>DB: 找 gc_queue 到期的行（purge_after <= now() AND purged_at IS NULL）
-    G->>G: 删目录 / OSS 对象 / 无引用的 blob
+    G->>G: 删本地目录 / 对象文件（oss_object）/ 无引用 blob
     G->>DB: UPDATE gc_queue.purged_at（+ 写 audit purge）
 ```
 
@@ -1369,11 +1369,18 @@ sequenceDiagram
 ├── blobs/
 │   └── ab/cd/abcdef0123456789…      ← 内容块，无扩展名（mime 在 DB）
 └── media/
-    ├── covers/{hash}.webp
-    │   ├── {hash}-thumb.webp
-    │   └── {hash}-card.webp
-    └── avatars/
+    ├── covers/{owner_type}/{owner_id}/
+    │   ├── {sha256}.webp
+    │   ├── {sha256}-thumb.webp
+    │   └── {sha256}-card.webp
+    └── avatars/{owner_id}/{content_hash}.webp
 ```
+
+**落地状态（2026-12-20，#838）——本地在线存储 / OSS 仅异地备份**：
+
+- 在线读写与分发只读本地 `STORAGE_ROOT`（当前实现：`blobs/<sha 前两位>/<sha256>` + 旧版本回退 `demos/{slug}/r{rev}/...`）；OSS 仅用于异地备份，不参与在线读取，上传、预览、下载、迁移都不依赖 OSS 读权限。
+- 上面的 `media/covers` / `media/avatars` 是目标布局（按归属目录 + 内容摘要命名，与生命周期 §8.2 一致）；当前还没有封面上传/头像托管写入方（见 §7.1 落地状态与已知松点 #84），只写 `blobs/`。`backend/internal/platform/storage/store.go` 的 `CoverKey`（`demos/{slug}/r{revNo}/cover.{ext}`）是未接线的旧布局，新封面不得再按它命名。未来写入本地存储，≤32 KiB 的可按生命周期 §8.3 内联，在线经站内端点或 CDN 回源本地读取，不读 OSS。
+- `gc_kinds` 的 `oss_object` 是历史 GC 键名，仍用于单个对象派生物（封面/缩略图等）；GC 只删本地在线派生物，异地备份保留 30 天为 #838 公开确认的设计目标（2026-12-20，实际能力由 #840 验证），删除传播与其余保留细节见 [部署.md](./部署.md) §11.4（实施建议/待确认）。
 
 ## 9. 不变量
 
@@ -1389,7 +1396,7 @@ sequenceDiagram
 10. `DemoChannel.(demo_id, channel)` 唯一；`visibility='listed'` 要求 `moderation_state='approved'`。✅ **唯一性靠 `uq_channel`，跨表那条靠两个触发器**（迁移 0009）：写渠道时校验父作品已审核，作品退回审核状态时校验没有上架中的渠道。
 11. `DemoStat` 可随时从 `DemoRating` 重建；不得作为唯一数据源。⬜ **语义，库里管不了**。
 12. `Demo.slug` 永久唯一；改名写入 `DemoSlugHistory` 并 301。
-13. 软删除的 `Demo` 不出现在任何公开查询。⬜ **查询口径**（靠 `ListPublishedDemos` 的 WHERE），不塞进 schema；**行永不物理删除**（台账 G19 Q11）——GC 只清派生物（目录 / OSS 对象 / 无引用 blob），擦除只清内容字段。已擦除的 `Demo` 与 revision 一律按 404（§6.4）。
+13. 软删除的 `Demo` 不出现在任何公开查询。⬜ **查询口径**（靠 `ListPublishedDemos` 的 WHERE），不塞进 schema；**行永不物理删除**（台账 G19 Q11）——GC 只清本地派生物（目录 / 对象文件（历史 kind `oss_object`）/ 无引用 blob），擦除只清内容字段。已擦除的 `Demo` 与 revision 一律按 404（§6.4）。
 14. 生成条件（模型 / 平台 / 平台配置 / 技能 / MCP）是 **revision 级事实**：每个 revision 的关联行只描述该版本；**历史版本可追溯**。demo 层只提供「当前版本」（`current_revision_id`）的派生值，不得作为独立事实源（见 §2.2 / §3.2.1）。
 
 ## 10. 与模型域的衔接
