@@ -679,7 +679,7 @@ erDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> pending: 上传/导入
-    [*] --> approved: trusted / auto_approve
+    [*] --> approved: trusted / auto_approve（当前未实现）
     pending --> approved: 管理员通过
     pending --> rejected: 管理员驳回
     rejected --> pending: 作者修改后重提
@@ -689,6 +689,8 @@ stateDiagram-v2
         还要有 DemoChannel 行才可见
     end note
 ```
+
+> **当前状态（2026-12-20，#798）**：图中 `trusted / auto_approve` 分支**暂未实现**——当前投稿强制登录（未登录 401，没有匿名投稿入口、`guest_name` 写入方或信任发布通道），投稿一律 `pending` + `draft`；`demo.auto_approve` / `demo.anonymous_auto_approve` 两键已由迁移 `db/migrations/0054_deactivate_auto_approve_settings.sql` 停用（设置域 D12，保留注册行与 `site_settings` 旧值行，旧值保留但不生效），后台不再展示、`PUT` 返回 422。现行审核 + 发布仍分两步：审核通过只到 `approved` + 对外版本指针且仍为 `draft`，必须再经 `publish` 才公开；未来是否/如何启用自动审核（包括是否只跳过审核、是否自动发布/建渠道、两键组合语义）另行确认，与 [`设置域设计.md`](../设置域设计.md) §4.4 / §10 Q1、[`Demo域设计.md`](../Demo域设计.md) §6.1 / §7.1 及 [`已知松点.md`](../已知松点.md) 第 86 条口径一致。
 
 ### 8.2 生命周期
 

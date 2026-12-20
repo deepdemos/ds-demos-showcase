@@ -80,9 +80,10 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), "DELETE FROM login_attempts")
-		_, _ = pool.Exec(context.Background(), `
-			DELETE FROM site_settings
-			WHERE key IN ('auth.login_rate_account', 'auth.login_rate_network')`)
+		// 本用例写入的站点覆盖值包括停用键、活跃夹具（modelsdev.sync_enabled / demo.upload_package_mib）
+		// 与 #799 的登录限流两键；统一清空 site_settings，避免把站点值带进同包后续用例
+		// （测试库在用例之间应是「无覆盖 = 默认值」）。
+		_, _ = pool.Exec(context.Background(), `DELETE FROM site_settings`)
 	})
 
 	h := New(pool, store.New(pool), integrationIdentity(t, pool), nil, nil).WithPool(pool)
@@ -131,11 +132,14 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 	userCookie := registerAndLogin("set-user@example.com", "set-user", false)
 	adminCookie := registerAndLogin("set-admin@example.com", "set-admin", true)
 
-	// #800：迁移 0051 停用了两个尚未接入业务消费的键。先给它们各造一条历史覆盖值，
-	// 验证停用只影响展示与新写入，不删除保留的键与值行。
+	// #800 / #798：迁移 0051、0054 停用了四个尚未接入业务消费的键。先给它们各造一条历史覆盖值，
+	// 验证停用只影响展示与新写入，不删除保留的键与值行；#798 的两键存 true，用来钉住
+	// 「遗留 true 值也不影响投稿」的上半段（投稿结果由投稿集成测试断言）。
 	inactiveSettings := []struct{ key, valueType, value string }{
 		{"demo.cover_max_megapixels", "number", "10"},
 		{"modelsdev.search_official_only", "boolean", "false"},
+		{"demo.auto_approve", "boolean", "true"},
+		{"demo.anonymous_auto_approve", "boolean", "true"},
 	}
 	for _, s := range inactiveSettings {
 		if _, err := pool.Exec(ctx, `
@@ -147,7 +151,7 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM site_settings WHERE key IN ('demo.cover_max_megapixels','modelsdev.search_official_only')`)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM site_settings WHERE key IN ('demo.cover_max_megapixels','modelsdev.search_official_only','demo.auto_approve','demo.anonymous_auto_approve')`)
 	})
 
 	// SET-005：普通登录用户 GET 200、PUT 403。
@@ -166,10 +170,12 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		t.Fatalf("expected seeded site settings, got %d", len(list.Items))
 	}
 
-	// #800：两个未接入键已停用——GET 不再返回它们，注册行与默认值仍在、覆盖值已保留。
+	// #800 / #798：四个停用键已不再返回—— GET 不含、注册行仍在且 is_active=false、覆盖值已保留。
 	inactiveDefaults := map[string]string{
 		"demo.cover_max_megapixels":      "40",
 		"modelsdev.search_official_only": "true",
+		"demo.auto_approve":              "false",
+		"demo.anonymous_auto_approve":    "false",
 	}
 	for _, item := range list.Items {
 		if _, inactive := inactiveDefaults[item.Key]; inactive {
@@ -205,7 +211,7 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 	for _, body := range []string{
 		`{}`,
 		`{"no.such_key":true}`,
-		`{"demo.auto_approve":"yes"}`,
+		`{"modelsdev.sync_enabled":"yes"}`,
 		`{"demo.upload_package_mib":0}`,
 		`{"demo.upload_package_mib":-5}`,
 		`{"demo.upload_package_mib":12.5}`,
@@ -244,8 +250,14 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		t.Fatalf("非法设置值不应写入 site_settings，实际 %d 行", badRows)
 	}
 
-	// #800：对停用键发合法值也必须 422，且不能覆盖已有值行、不能落审计。
-	for _, body := range []string{`{"demo.cover_max_megapixels":20}`, `{"modelsdev.search_official_only":true}`} {
+	// #800 / #798：对停用键发合法值也必须 422，且不能覆盖已有值行、不能落审计。
+	// 每对提交值都故意不同于上面种下的覆盖值，才能证明拒绝发生在写入之前。
+	for _, body := range []string{
+		`{"demo.cover_max_megapixels":20}`,
+		`{"modelsdev.search_official_only":true}`,
+		`{"demo.auto_approve":false}`,
+		`{"demo.anonymous_auto_approve":false}`,
+	} {
 		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings", strings.NewReader(body))
 		req.AddCookie(adminCookie)
 		rec = httptest.NewRecorder()
@@ -283,20 +295,21 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 		return out
 	}
 
-	putAdmin(`{"demo.auto_approve":true}`)
+	// 正向夹具改用活跃的 boolean 键：demo.auto_approve 已停用（#798），不能拿来证明 SET-002。
+	putAdmin(`{"modelsdev.sync_enabled":false}`)
 	afterSecond := putAdmin(`{"demo.upload_package_mib":300}`)
 
 	byKey := map[string]api.SiteSettingItem{}
 	for _, item := range afterSecond.Items {
 		byKey[item.Key] = item
 	}
-	for _, key := range []string{"demo.cover_max_megapixels", "modelsdev.search_official_only"} {
+	for key := range inactiveDefaults {
 		if _, ok := byKey[key]; ok {
 			t.Fatalf("停用键 %s 不应出现在 PUT 响应列表", key)
 		}
 	}
-	if byKey["demo.auto_approve"].Value != true {
-		t.Fatalf("SET-002 violated: demo.auto_approve = %v, want true", byKey["demo.auto_approve"].Value)
+	if byKey["modelsdev.sync_enabled"].Value != false {
+		t.Fatalf("SET-002 violated: modelsdev.sync_enabled = %v, want false", byKey["modelsdev.sync_enabled"].Value)
 	}
 	if byKey["demo.upload_package_mib"].Value != float64(300) {
 		t.Fatalf("demo.upload_package_mib = %v, want 300", byKey["demo.upload_package_mib"].Value)
@@ -311,7 +324,7 @@ func TestIntegrationAdminSettingsPermissionsAndAudit(t *testing.T) {
 	}
 
 	// 值未变化时不新增审计行。
-	putAdmin(`{"demo.auto_approve":true}`)
+	putAdmin(`{"modelsdev.sync_enabled":false}`)
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE entity_type='setting' AND action='update'`).Scan(&auditCount); err != nil {
 		t.Fatalf("re-count audit_log: %v", err)
 	}

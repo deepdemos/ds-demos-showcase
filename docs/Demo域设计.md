@@ -866,7 +866,7 @@ erDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> pending: 上传/导入
-    [*] --> approved: trusted / auto_approve
+    [*] --> approved: trusted / auto_approve（当前未实现）
     pending --> approved: 管理员通过
     pending --> rejected: 管理员驳回
     rejected --> pending: 作者修改后重提
@@ -876,6 +876,8 @@ stateDiagram-v2
         还要有 DemoChannel 行才可见
     end note
 ```
+
+> **落地状态（2026-12-20，#798）**：`trusted` 通道与 `auto_approve` 分支尚未实现——当前投稿强制登录（未登录 401，没有匿名投稿入口、`guest_name` 写入方或信任发布通道），投稿一律 `pending`；`demo.auto_approve` / `demo.anonymous_auto_approve` 两键已按设置域 D12 停用（[`设置域设计.md`](./设置域设计.md) §4.4），保留注册行与值行，后台不再展示、PUT 422，遗留 `true` 值也不改变投稿结果。审核通过仍只到 `approved` + 对外版本指针（`draft`），必须经 `publish` 才公开；将来若重新启用自动审核，是否只跳过审核、是否自动创建渠道或公开等规则仍需另行确认，本文不预设。
 
 ### 6.2 生命周期
 
@@ -1006,6 +1008,12 @@ sequenceDiagram
 当前投稿与编辑的适用输入形态仍是作品文件或外链：`web` 收单文件 HTML/SVG 或 zip，`zip` 收可运行的 `zip:html` 或仅下载的 `zip:download`，`godot` 收 Godot zip，`model` 收单文件 GLB，`image` 收单文件 PNG/JPG/WebP，`link` 收外链。`POST /api/v1/demos` 与 `PUT /api/v1/demos/{slug}` 只接收 `package` / `externalUrl` / `entryPath` 等作品字段，**没有封面字段，也没有封面处理链路**。后端不做图片解码、缩略图或 EXIF 处理，`demos.cover_url` / `demos.cover_thumb_url` / `demos.cover_inline` 与 `demo_revisions.cover_url` / `demo_revisions.cover_inline` 只有读路径与种子数据，没有应用写入方；`image` 类型上传的图片是作品本体，同样不经过封面像素上限校验。
 
 因此 `demo.cover_max_megapixels`（DEMO-005 的目标上限，默认 `40`）从保存到消费没有业务读取路径；按设置域设计 D12 与迁移 `db/migrations/0051_inactive_unwired_settings.sql` 已将 `setting_keys.is_active` 置为 `false`（键与已有 `site_settings` 值行保留）：`GET /api/v1/admin/settings` 不再返回该键，后台 `/admin/settings` 不再展示它，`PUT /api/v1/admin/settings` 返回 422。DEMO-005 的「超限拒绝并说明」仍未实现；本次不扩大上传能力，也不补封面处理。等封面上传与图片处理落地时，再由封面处理真正读取该键、加 migration 重新启用，并补默认值（`40`）与覆盖值（例如 `10`）的行为测试与超限 422 验收。
+
+#### 落地状态（2026-12-20）——自动审核参数停用（#798）
+
+`demo.auto_approve` 与 `demo.anonymous_auto_approve` 在 2026-11-01 盘点时登记进 `setting_keys`，但排查确认 Demo 投稿链路从未读取：`POST /api/v1/demos` 先鉴权、未登录 401（没有匿名投稿入口、`guest_name` 写入方或信任发布通道）；`CreateDemo` 写死 `moderation_state='pending'` + `lifecycle_state='draft'`；审核通过只改审核态与 `published_revision_id`，仍为 `draft` 且无渠道行，必须再经 `publish` 才对外可见。
+
+负责人已确认（见 [#798 确认记录](https://github.com/deepdemos/ds-demos-showcase/issues/798#issuecomment-7889110944)）：**当前裁决是暂不支持自动审核、保持现有审核 + 发布两步流程**。迁移 `db/migrations/0054_deactivate_auto_approve_settings.sql` 按设置域 D12 将两键 `is_active` 置为 `false`（注册行与已有 `site_settings` 值行保留）：`GET /api/v1/admin/settings` 不再返回两键（后台 `/admin/settings` 不再展示，不改 `web/`），`PUT` 对停用键返回 422，遗留 `true` 值不改变任何投稿结果。`TestIntegrationAutoApproveKeysInactiveKeepTwoStepFlow` 以两键四组合（含直接种入的遗留 `true/true`）与登录/未登录身份钉住：投稿回执与落库均 `pending`/`draft`、无渠道行、匿名详情 404 且不在公开列表、无 `approve`/`publish` 时间线与 `review`/`status_set` 审计、已有 `pending` 不被改动、审核通过后仍须 `publish` 才公开。将来若重新启用自动审核：需另行确认行为口径（是否只跳过审核、是否自动创建渠道/公开、两键组合语义），再加 migration 重新启用对应键，补行为测试并同步设置域与需求文档。
 
 ### 7.2 编辑（产生新版本）
 
