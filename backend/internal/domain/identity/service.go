@@ -29,6 +29,10 @@ type Service struct {
 	// autoLoginCreateSession 默认走 s.q.CreateWebSession；仅测试用它模拟
 	// 「会话写入已提交但客户端收到错误」的歧义结果，验证按新会话 ID 幂等清理。
 	autoLoginCreateSession func(context.Context, store.CreateWebSessionParams) error
+
+	// listActiveSiteSettings 默认走 s.q.ListActiveSiteSettings；仅测试用于注入
+	// 设置读取失败/异常行，验证登录限流附加层的 fail-safe 回退（#799 F1）。
+	listActiveSiteSettings func(context.Context) ([]store.ListActiveSiteSettingsRow, error)
 }
 
 // New 组装身份域。ipSecret 用于把客户端 IP 变成不可逆的 ip_hash——
