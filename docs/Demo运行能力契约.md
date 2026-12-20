@@ -52,6 +52,8 @@ OIDC 解决的是「**跨信任域**的第三方登录」，它的 client 是外
 
 用 OIDC 会引入三个不需要的东西：client 注册（钓鱼面）、`redirect_uri`（开放重定向面）、端到端用户同意（用户根本不知道自己在给谁授权）。所以这里走**平台内部令牌**：格式可以借鉴 JWT，语义完全是内部的。
 
+作者 Agent 的投稿凭据（PAT，scope 仅 `demo:submit`）也**不是**本契约的运行令牌：它只允许 `POST /api/v1/demos` 与最小身份确认，不能调用任何 `/api/v1/demo-runtime/{slug}/*` 端点；运行令牌也不能调用投稿 API。两者不共用签名密钥、表或 scope 体系，见 [`Agent 投稿授权设计`](./Agent投稿授权设计.md)。
+
 ### 2.2 令牌结构
 
 ```json
