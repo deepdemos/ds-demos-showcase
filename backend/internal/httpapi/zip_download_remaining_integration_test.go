@@ -194,6 +194,13 @@ func TestIntegrationZipPackageInspection(t *testing.T) {
 	outIndex := zipEntry835{"out/index.htm", "<html>godot</html>"}
 	outWasm := zipEntry835{"out/game.wasm", "wasm-bytes"}
 	outPck := zipEntry835{"out/game.pck", "pck-bytes"}
+	// 长路径边界：500 字符候选原样返回（不截断），501 字符按非法路径 422。
+	seg97, seg98 := strings.Repeat("d", 97), strings.Repeat("d", 98)
+	path500 := strings.Repeat(seg97+"/", 5) + "index.html"
+	path501 := seg98 + "/" + strings.Repeat(seg97+"/", 4) + "index.html"
+	if len(path500) != 500 || len(path501) != 501 {
+		t.Fatalf("长路径构造长度 = %d/%d，想要 500/501", len(path500), len(path501))
+	}
 
 	cases := []struct {
 		name       string
@@ -210,6 +217,7 @@ func TestIntegrationZipPackageInspection(t *testing.T) {
 		{"Godot 根入口", []zipEntry835{rootHTML, wasm, pck}, "zip:godot", "index.html", []string{"index.html"}},
 		{"Godot 子目录候选", []zipEntry835{outIndex, outWasm, outPck}, "zip:godot", "", []string{"out/index.htm"}},
 		{"Godot 无候选", []zipEntry835{wasm, pck}, "zip:godot", "", []string{}},
+		{"500 字符候选路径原样返回", []zipEntry835{{path500, "<html>long</html>"}}, "zip:html", "", []string{path500}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -284,6 +292,16 @@ func TestIntegrationZipPackageInspection(t *testing.T) {
 		}
 		if rec := inspect835(t, router, sid, "unsafe.zip", zip835(t, zipEntry835{"../evil.txt", "x"})); rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("越界路径 ZIP = %d，想要 422", rec.Code)
+		}
+		sidLong := newAuthor(t)
+		longRec := inspect835(t, router, sidLong, "long.zip", zip835(t, zipEntry835{path501, "x"}))
+		var longErr api.Error
+		if longRec.Code != http.StatusUnprocessableEntity || json.Unmarshal(longRec.Body.Bytes(), &longErr) != nil || longErr.Code != api.InvalidParam {
+			t.Fatalf("501 字符路径 ZIP = %d / %s，想要 422 invalid_param", longRec.Code, longRec.Body.String())
+		}
+		oneSeg := inspect835(t, router, sidLong, "long.zip", zip835(t, zipEntry835{strings.Repeat("a", 501), "x"}))
+		if oneSeg.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("501 字符单段路径 ZIP = %d / %s，想要 422", oneSeg.Code, oneSeg.Body.String())
 		}
 	})
 

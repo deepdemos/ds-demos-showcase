@@ -47,6 +47,12 @@ var singleFileKinds = map[string]string{
 // zipEntry 是网页包的标准入口名，短扩展名同样有效。
 const zipEntry = "index.html"
 
+// maxArchivePathLen 是 ZIP 成员相对路径（归一化后）与作者指定入口路径的字符数上限
+// （按 Unicode 码点计）。它与 OpenAPI 的 maxLength=500 及库表
+// demo_revisions.entry_path / demo_revision_files.path 的 CHECK 对齐；超长按
+// ErrBadPackage（422）拒绝，不截断路径。
+const maxArchivePathLen = 500
+
 // SubmitShape 描述一种**能被投稿的输入形态**，以及它落库之后的样子。
 //
 // 它有两个用途：测试的形态矩阵数据源，以及人读的「我们现在支持哪些投稿」清单。
@@ -188,8 +194,8 @@ func classifyZip(files []string, choice string) (format, entry string, err error
 	a := analyzeZip(files)
 	switch {
 	case choice != "":
-		if len([]rune(choice)) > 500 || !slices.Contains(a.candidates, choice) {
-			return "", "", fmt.Errorf("%w: 请选择包内实际存在的 index.html 或 index.htm 路径", ErrBadPackage)
+		if len([]rune(choice)) > maxArchivePathLen || !slices.Contains(a.candidates, choice) {
+			return "", "", fmt.Errorf("%w: 请选择包内实际存在的 index.html 或 index.htm 路径（最长 %d 字符）", ErrBadPackage, maxArchivePathLen)
 		}
 		entry = choice
 	case a.autoEntry != "":

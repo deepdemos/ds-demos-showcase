@@ -1095,7 +1095,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 包内容不合格（空包、必需入口缺失或选择无效、压缩炸弹、成员过多等）
+          description: 包内容不合格（空包、必需入口缺失或选择无效、成员路径超过 500 字符、压缩炸弹、成员过多等）
           content:
             application/json:
               schema:
@@ -1114,8 +1114,8 @@ paths:
       summary: 检查 ZIP 包（候选入口与安全文件清单，不创建草稿）
       description: |
         需要登录。上传一个 ZIP 包做提交前检查：复用投稿 / 换包同一套上传上限、
-        解压安全校验（路径、软链、隐藏文件、成员数、解压体积、压缩比）与候选入口规则，
-        返回包内容格式、自动选用的根入口、全部候选入口与安全文件清单。
+        解压安全校验（路径、软链、隐藏文件、成员数、解压体积、压缩比、成员相对路径最长 500 字符）
+        与候选入口规则，返回包内容格式、自动选用的根入口、全部候选入口与安全文件清单。
 
         **不创建草稿、不进入审核队列、不执行包内代码**；临时暂存目录在请求结束时清理。
         只有唯一且位于根目录的 `index.html` 或 `index.htm` 会自动填入 `entryPath`；
@@ -1124,7 +1124,8 @@ paths:
         提交与换包仍由 `POST /api/v1/demos` / `PUT /api/v1/demos/{slug}` 按同样的规则强校验。
 
         包内成员按内容清单口径列出（最多 500 条，完整计数见 `fileCount` / `totalBytes`）；
-        内部原始包 `source.zip` 不在文件清单与计数里。
+        内部原始包 `source.zip` 不在文件清单与计数里。成员相对路径按 Unicode 字符计最长 500，
+        超过的包按 422 拒绝且不截断，因此 `entryPath`、`candidates` 与 `files[].path` 都不会超过 500 字符。
 
         限流（#872，按登录账号的进程内内存限额，仅当前 API 进程有效、不跨实例/重启共享）：
         同一账号 5 次/分钟且 20 次/小时（滑动窗口；被并发拒绝或返回 429 不计数，准入后
@@ -1178,7 +1179,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 包内容不合格（空包、损坏、非法路径、成员/体积/压缩比超限等）
+          description: 包内容不合格（空包、损坏、非法路径、成员路径超过 500 字符、成员/体积/压缩比超限等）
           content:
             application/json:
               schema:
@@ -1658,7 +1659,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 包内容不合格
+          description: 包内容不合格（含成员路径超过 500 字符等）
           content:
             application/json:
               schema:
@@ -8936,12 +8937,13 @@ components:
       required: [path, size, mime]
       description: |
         安全文件清单的一项。只读清单里的相对路径 / 字节数 / MIME，
-        不包含 blob 哈希、存储 key 或可执行链接；`path` 已经过解压路径安全校验。
+        不包含 blob 哈希、存储 key 或可执行链接；`path` 已经过解压路径安全校验，
+        超过 500 字符的成员路径在解压阶段按 422 拒绝（不截断）。
       properties:
         path:
           type: string
           maxLength: 500
-          description: 包内相对路径（`/` 分隔，与清单写入时的归一化口径一致）
+          description: 包内相对路径（`/` 分隔，与清单写入时的归一化口径一致；超长成员不会出现在清单里）
         size:
           type: integer
           format: int64
@@ -8961,7 +8963,8 @@ components:
         共用同一处 `classifyZip` 与解压安全校验：候选入口是全部 basename 为
         `index.html` 或 `index.htm` 的相对路径（按路径排序）；只有唯一且位于根目录的
         候选会自动写入 `entryPath`，子目录或歧义候选只出现在 `candidates` 里，
-        `entryPath` 为 `null`，不会自动执行。
+        `entryPath` 为 `null`，不会自动执行。成员相对路径按 Unicode 字符计最长 500，
+        超长的包按 422 拒绝，不会截断 `entryPath` / `candidates` / `files[].path`。
       properties:
         format:
           type: string

@@ -40,7 +40,8 @@ import type { PackageInspectionFormat } from './packageInspectionFormat';
  * 共用同一处 `classifyZip` 与解压安全校验：候选入口是全部 basename 为
  * `index.html` 或 `index.htm` 的相对路径（按路径排序）；只有唯一且位于根目录的
  * 候选会自动写入 `entryPath`，子目录或歧义候选只出现在 `candidates` 里，
- * `entryPath` 为 `null`，不会自动执行。
+ * `entryPath` 为 `null`，不会自动执行。成员相对路径按 Unicode 字符计最长 500，
+ * 超长的包按 422 拒绝，不会截断 `entryPath` / `candidates` / `files[].path`。
  */
 export interface PackageInspection {
   /**

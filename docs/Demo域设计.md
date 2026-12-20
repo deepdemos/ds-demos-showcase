@@ -1254,6 +1254,10 @@ removed）只有**作者本人**或持有 `demo.review` 权限的角色能看。
   （`zip:html` / `zip:godot` / `zip:download`）、全部候选入口 `candidates`（basename 为
   `index.html` / `index.htm` 的相对路径，按路径排序，无则 `[]`）与 `entryPath`
   （仅唯一且位于根目录的候选自动填入，子目录 / 多候选 / 无候选为 `null`）。
+  成员相对路径归一化后按 Unicode 字符计最长 500 个字符；超过的包在解压阶段按非法路径
+  422 拒绝且不截断，因此 `entryPath` / `candidates` / `files[].path` 都不会超过契约
+  `maxLength: 500`，也与 `demo_revisions.entry_path` / `demo_revision_files.path` 的
+  500 字符约束一致。
   它不创建草稿、不执行包内代码，也不替作者确认歧义或子目录入口；提交与换包仍由原端点强校验。
 - `GET /api/v1/demos/{slug}` 可选的 `files` 字段返回当前可见版本的安全文件清单
   （每项 `path` / `size` / `mime`，按 `path` 排序，排除内部 `source.zip`，最多 500 条），
@@ -1270,7 +1274,7 @@ removed）只有**作者本人**或持有 `demo.review` 权限的角色能看。
   429 `rate_limited` + `Retry-After`（频率给窗口剩余秒数、忙给 1 秒），请求结束/失败/取消
   通过 `defer release` 释放名额，账号 A 不阻塞账号 B。限额器只在当前 API 进程内存中
   （无迁移/无依赖），重启清空且不跨实例共享；当前单 API 部署下的边界与常量登记在
-  `docs/运行手册-可变常量.md` §7.12。既有投稿/换包路径不受此限流影响（已知松点第 65 条不变）。
+  `docs/运行手册-可变常量.md` §7.13。既有投稿/换包路径不受此限流影响（已知松点第 65 条不变）。
 
 形态由 `backend/internal/domain/demo/shapes.go` 一处决定（`singleFileKinds` /
 `stagedName` / `isRootIndex` / `analyzeZip` / `classifyZip`），投稿、提交前检查与预览都从它取值，读侧**不再自己推导**。

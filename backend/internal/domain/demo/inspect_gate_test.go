@@ -1,6 +1,9 @@
 package demo
 
 import (
+	"archive/zip"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -110,5 +113,34 @@ func TestInspectGateConcurrencyIsolationAndRelease(t *testing.T) {
 	}
 	for _, release := range append(held[1:], release13) {
 		release()
+	}
+}
+
+// ZIP 成员相对路径按归一化后的 Unicode 字符数计最长 500：500 字符放行，501 字符按
+// ErrBadPackage（HTTP 422）拒绝且不截断；覆盖多字节字符，与契约 maxLength=500 对齐。
+func TestInspectArchivePathLengthBoundary(t *testing.T) {
+	seg := strings.Repeat("中", 80) // 80 字符 / 240 字节，单段不超文件系统上限
+	rel500 := strings.Repeat(seg+"/", 6) + strings.Repeat("中", 14)
+	if n := len([]rune(rel500)); n != 500 {
+		t.Fatalf("构造的边界路径 = %d 字符，想要 500", n)
+	}
+	files := func(names ...string) []*zip.File {
+		out := make([]*zip.File, 0, len(names))
+		for _, name := range names {
+			out = append(out, &zip.File{FileHeader: zip.FileHeader{Name: name}})
+		}
+		return out
+	}
+	if err := checkZipMemberPaths(files("./" + rel500)); err != nil {
+		t.Fatalf("500 字符路径（含 ./ 前缀归一化后 500）应放行，实际 %v", err)
+	}
+	if err := checkZipMemberPaths(files(rel500 + "中")); !errors.Is(err, ErrBadPackage) {
+		t.Fatalf("501 字符 Unicode 路径应返回 ErrBadPackage，实际 %v", err)
+	}
+	if err := checkZipMemberPaths(files(strings.Repeat("a", 501))); !errors.Is(err, ErrBadPackage) {
+		t.Fatalf("501 字符单段路径应返回 ErrBadPackage，实际 %v", err)
+	}
+	if err := checkZipMemberPaths(files(".git/" + strings.Repeat("a", 600))); err != nil {
+		t.Fatalf("隐藏文件仍按 storage 口径跳过，不应参与长度拒绝：%v", err)
 	}
 }

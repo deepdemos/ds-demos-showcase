@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -322,6 +323,9 @@ func (s *Service) stageWithLimits(ctx context.Context, in SubmitInput, limits st
 // 提交前检查共用：两处必须走同一套安全闸，否则检查通过的包提交时却可能被拒。
 func (s *Service) extractZipInto(ctx context.Context, limits storage.Limits, dir string, zr *zip.Reader) (staged, error) {
 	st := staged{dir: dir, contentDir: filepath.Join(dir, "content")}
+	if err := checkZipMemberPaths(zr.File); err != nil {
+		return staged{}, err
+	}
 	stats, err := storage.ExtractZip(ctx, zr, st.contentDir, limits)
 	if err != nil {
 		return staged{}, mapExtractError(err, limits)
@@ -331,6 +335,38 @@ func (s *Service) extractZipInto(ctx context.Context, limits storage.Limits, dir
 		return staged{}, err
 	}
 	return st, nil
+}
+
+// checkZipMemberPaths 在落盘前按 storage 的同一归一化口径检查成员相对路径长度。
+// 超长路径（含单段超过文件系统上限的）先按 422 拒绝，避免解压时才因 OS 错误变成 503。
+func checkZipMemberPaths(files []*zip.File) error {
+	for _, f := range files {
+		rel := archiveMemberRel(f.Name)
+		if n := utf8.RuneCountInString(rel); n > maxArchivePathLen {
+			return fmt.Errorf("%w: 压缩包成员路径归一化后为 %d 个字符，超过上限 %d", ErrBadPackage, n, maxArchivePathLen)
+		}
+	}
+	return nil
+}
+
+// archiveMemberRel 复刻 storage 对普通成员路径的归一化（目录项、隐藏项跳过），
+// 只用于解压前的长度预检；真正的安全校验仍由 storage.ExtractZip 负责。
+func archiveMemberRel(name string) string {
+	raw := strings.ReplaceAll(name, "\\", "/")
+	if strings.HasSuffix(raw, "/") {
+		return ""
+	}
+	parts := make([]string, 0, 4)
+	for _, seg := range strings.Split(raw, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if strings.HasPrefix(seg, ".") {
+			return "" // 隐藏项跳过；`..` 留给 storage 按非法路径拒绝
+		}
+		parts = append(parts, seg)
+	}
+	return strings.Join(parts, "/")
 }
 
 // collect 列出解压目录下的全部普通文件（相对路径，`/` 分隔）。
@@ -347,6 +383,9 @@ func (s *Service) collect(root string, st *staged) error {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if n := utf8.RuneCountInString(rel); n > maxArchivePathLen {
+			return fmt.Errorf("%w: 压缩包成员路径归一化后为 %d 个字符，超过上限 %d", ErrBadPackage, n, maxArchivePathLen)
+		}
 		st.files = append(st.files, rel)
 		return nil
 	})

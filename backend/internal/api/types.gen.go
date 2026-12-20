@@ -1546,12 +1546,13 @@ type DemoDetailMatchedIn string
 type DemoDetailModerationState string
 
 // DemoFile 安全文件清单的一项。只读清单里的相对路径 / 字节数 / MIME，
-// 不包含 blob 哈希、存储 key 或可执行链接；`path` 已经过解压路径安全校验。
+// 不包含 blob 哈希、存储 key 或可执行链接；`path` 已经过解压路径安全校验，
+// 超过 500 字符的成员路径在解压阶段按 422 拒绝（不截断）。
 type DemoFile struct {
 	// Mime 按扩展名登记的类型；只用于展示，不用于响应头
 	Mime string `json:"mime"`
 
-	// Path 包内相对路径（`/` 分隔，与清单写入时的归一化口径一致）
+	// Path 包内相对路径（`/` 分隔，与清单写入时的归一化口径一致；超长成员不会出现在清单里）
 	Path string `json:"path"`
 
 	// Size 解压后字节数
@@ -2551,7 +2552,8 @@ type NotificationList struct {
 // 共用同一处 `classifyZip` 与解压安全校验：候选入口是全部 basename 为
 // `index.html` 或 `index.htm` 的相对路径（按路径排序）；只有唯一且位于根目录的
 // 候选会自动写入 `entryPath`，子目录或歧义候选只出现在 `candidates` 里，
-// `entryPath` 为 `null`，不会自动执行。
+// `entryPath` 为 `null`，不会自动执行。成员相对路径按 Unicode 字符计最长 500，
+// 超长的包按 422 拒绝，不会截断 `entryPath` / `candidates` / `files[].path`。
 type PackageInspection struct {
 	// Candidates 包内全部候选入口的相对路径（`index.html` / `index.htm`），按路径排序；没有时为 `[]`。
 	Candidates []string `json:"candidates"`
