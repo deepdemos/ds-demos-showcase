@@ -23,7 +23,9 @@ JOIN account_emails e ON e.account_id = a.id AND e.is_primary
 WHERE s.id = $1
   AND s.revoked_at IS NULL
   AND s.expires_at > now()
-  AND a.status <> 'deleted';
+  AND a.status <> 'deleted'
+  -- 试迁身份永不可登录：即使误建了会话或凭据，会话回读也一律当未认证。
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id);
 
 -- ===== 注册（一事务六张表）=====
 
@@ -63,7 +65,8 @@ FROM accounts a
 JOIN profiles p ON p.account_id = a.id
 JOIN account_emails e ON e.account_id = a.id AND e.is_primary
 JOIN credentials c ON c.account_id = a.id AND c.kind = 'password'
-WHERE lower(e.email) = lower($1);
+WHERE lower(e.email) = lower($1)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id);
 
 -- name: GetLoginByUsername :one
 SELECT a.id, a.sub, a.status, a.role, a.level, a.created_at,
@@ -72,7 +75,8 @@ FROM accounts a
 JOIN profiles p ON p.account_id = a.id
 JOIN account_emails e ON e.account_id = a.id AND e.is_primary
 JOIN credentials c ON c.account_id = a.id AND c.kind = 'password'
-WHERE lower(p.username) = lower($1);
+WHERE lower(p.username) = lower($1)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id);
 
 -- name: RevokeWebSession :exec
 UPDATE web_sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL;
@@ -177,7 +181,8 @@ FROM accounts a
 JOIN profiles p ON p.account_id = a.id
 JOIN account_emails e ON e.account_id = a.id AND e.is_primary
 JOIN credentials c ON c.account_id = a.id AND c.kind = 'password'
-WHERE lower(e.email) = lower($1);
+WHERE lower(e.email) = lower($1)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id);
 
 -- name: UpdatePasswordHash :one
 -- 同时写 rotated_at：这两件事必须同一个事务，否则会出现「密码换了但旧会话还有效」
@@ -216,7 +221,8 @@ SELECT a.id, a.sub, a.role, a.status, p.username, p.display_name
 FROM accounts a
 JOIN account_emails e ON e.account_id = a.id
 JOIN profiles p ON p.account_id = a.id
-WHERE lower(e.email) = lower(@email::text);
+WHERE lower(e.email) = lower(@email::text)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id);
 
 -- name: SetAccountRole :exec
 -- accounts.role 没有外键指向 roles（两域同库但刻意不加），所以调用方必须先
@@ -246,7 +252,8 @@ SELECT a.id,
 FROM accounts a
 JOIN profiles p ON p.account_id = a.id
 JOIN account_emails e ON e.account_id = a.id
-WHERE lower(e.email) = lower(@email::text);
+WHERE lower(e.email) = lower(@email::text)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id);
 
 -- name: MarkEmailVerified :exec
 -- 只标主邮箱那一行；同一账号若有多条邮箱（未来可能加），验证的是被请求的那一条。
