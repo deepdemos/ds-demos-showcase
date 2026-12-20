@@ -33,10 +33,11 @@ type LoginInput struct {
 	IP string
 }
 
-// 限流阈值（身份域 §11.3）。这些是安全下限，不是运营旋钮——
-// 登记在 docs/运行手册-可变常量.md §3。
+// 固定限流阈值（身份域 §11.3）。这些是安全下限，不是运营旋钮——
+// 登记在 docs/运行手册-可变常量.md §3。站点参数 auth.login_rate_account /
+// auth.login_rate_network 只能在这三层之上追加更严的 5 分钟附加层
+// （见 login_rate_settings.go），不能放宽这里的任何一档。
 const (
-	failWindow       = 10 * time.Minute
 	accountIPLimit   = 10  // 同账号 + 同 IP，10 次失败 → 锁
 	ipBurstLimit     = 50  // 同 IP，10 次失败窗口内 50 次 → 延迟
 	ipHourlyLimit    = 200 // 同 IP，1 小时 200 次失败 → 封
@@ -72,7 +73,9 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Account, string, er
 	if found {
 		accountID = pgtype.Int8{Int64: row.ID, Valid: true}
 	}
-	limits, err := s.checkRateLimits(ctx, ipHash, accountID)
+	identifierHash := s.identifierHash(identifier)
+	// 固定三层 + 两项可配置附加层一次判定；设置每次登录读取，保存后立即生效。
+	limits, err := s.checkRateLimits(ctx, ipHash, accountID, identifierHash, s.readLoginRateLimits(ctx))
 	if err != nil {
 		return Account{}, "", err
 	}
@@ -82,7 +85,6 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Account, string, er
 	// **判定只看标识符，不看账号是否存在**，而且先于密码校验——否则「存在的账号
 	// 返回 verification_required、不存在的返回 401」就成了免费的枚举接口。
 	// 代价是密码输错时也要求验证码，这个取舍是刻意的。
-	identifierHash := s.identifierHash(identifier)
 	if s.requireEmailCode(ctx, identifierHash) {
 		if strings.TrimSpace(in.EmailCode) == "" {
 			// 没带码也算一次失败：服务端已经问了问题，不回答就是没通过。
@@ -265,14 +267,18 @@ type loginLimits struct {
 	ipHour    int32
 }
 
-// checkRateLimits 按 §11.3 的三层判定。
+// checkRateLimits 按 §11.3 的固定三层 + 两项站点附加层判定。
 //
-// 顺序有意：先判能不能进（硬封），再谈延迟。反过来的话，被硬封的请求
-// 还要白等 2 秒才收到 429。
-func (s *Service) checkRateLimits(ctx context.Context, ipHash string, accountID pgtype.Int8) (loginLimits, error) {
+// 顺序有意：先判所有 429 硬闸（固定 1 小时、固定账号+IP、站点附加层），
+// 再谈延迟。反过来的话，被硬封的请求还要白等 2 秒才收到 429。
+// 附加层（rate.account / rate.network）只在固定三层之上追加，始终为正阈值
+// （异常路径回退 fail-safe 30/60，见 readLoginRateLimits），触发时按 5 分钟
+// 窗口返回 429，不放宽任何固定阈值。
+func (s *Service) checkRateLimits(ctx context.Context, ipHash string, accountID pgtype.Int8, identifierHash string, rate loginRateLimits) (loginLimits, error) {
 	row, err := s.q.CountLoginFailures(ctx, store.CountLoginFailuresParams{
-		AccountID: accountID,
-		IpHash:    ipHash,
+		AccountID:      accountID,
+		IpHash:         ipHash,
+		IdentifierHash: pgtype.Text{String: identifierHash, Valid: identifierHash != ""},
 	})
 	if err != nil {
 		return loginLimits{}, fmt.Errorf("identity: 读限流计数失败: %w", err)
@@ -290,6 +296,13 @@ func (s *Service) checkRateLimits(ctx context.Context, ipHash string, accountID 
 	// 第 1 层：同账号 + 同 IP 10 次 → 锁 15 分钟。
 	if l.accountIP >= accountIPLimit {
 		return l, &RateLimitError{RetryAfter: lockDuration}
+	}
+	// 站点附加层（IDN-005，设置域 auth.login_rate_*）：5 分钟窗口，只能收紧。
+	if int64(row.IdentifierFails5m) >= rate.account {
+		return l, &RateLimitError{RetryAfter: loginRateWindow}
+	}
+	if int64(row.IpFails5m) >= rate.network {
+		return l, &RateLimitError{RetryAfter: loginRateWindow}
 	}
 	// 第 3 层（下界）：同 IP 短时间 50 次 → 每个请求多花 2 秒。
 	//
