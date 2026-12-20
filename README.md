@@ -46,7 +46,7 @@ cd backend && go test ./...
 ## 开发门禁
 
 - 每个 PR 必须关联 issue；CI 红或发现 bug 先建 issue，再修复。
-- 每个 PR 必须经过独立 review（由非 PR 作者提交；该独立评审规则待 #864 合入后生效），结果用 `gh pr review` 回复在 PR 上（普通 issue comment 不算）；review 评论必须晚于最新 commit，push 后必须重新 review；有潜在问题禁止合并。结论落地、盲审与合并条件见 [docs/development-workflow.md](docs/development-workflow.md)。
+- 每个 PR 必须经过独立 review（由非 PR 作者提交；作者自评、已撤销或身份无法确认的不算），结果用 `gh pr review` 回复在 PR 上（普通 issue comment 不算）；review 评论必须晚于最新 commit，push 后必须重新 review；有潜在问题禁止合并。未解除的 `CHANGES_REQUESTED` 阻断合并，只有同一评审人时间严格更晚、结论完整且校验通过的 `APPROVED` 能解除本人的请求修改。结论落地、盲审与合并条件见 [docs/development-workflow.md](docs/development-workflow.md)。
 - 不确定先 ask：需求/边界/选型/数据/安全等不确定问题先问用户，不要自行假设。
 - 一个 PR 只做一类修改；**手写部分**改动文件数 ≤20 才会过 `pr-guard`：生成物目录（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`）与 `web/public/archive/fonts/` 下仅 `.woff2` 的第三方字体分片不计入；改动全部位于 `docs/` 下时豁免文件数上限（混入任何非 `docs/` 文件即恢复校验）。**`pr-guard` 不限行数**。
 - 单文件行数由 `file-size` 管：只扫 git 跟踪的源码（`.go` `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` `.css`），排除 `.d.ts` 与三个生成目录；`backend/internal/httpapi/previewassets/model-viewer.min.js` 按内容 sha256 校验、不按行数。>500 行警告、>800 行失败。

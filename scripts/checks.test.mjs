@@ -14,7 +14,6 @@ import {
   parseChangedFiles,
   validatePullRequest,
 } from './check-pr.mjs';
-import { hasReviewComment } from './check-review.mjs';
 import { inspectDocument as inspectStandardObjects, inspectYamlFences, parseAuthority as parseStandardObjects, run as runStandardObjects } from './check-objects.mjs';
 import { inspectContracts } from './check-contracts.mjs';
 import { inspectSchema } from './check-schema.mjs';
@@ -29,17 +28,39 @@ function runPrGuard({ title, body, files = ['backend/main.go'], additions = 1, d
   try {
     const eventPath = path.join(dir, 'event.json');
     const listPath = path.join(dir, 'changed-files.txt');
+    const beforeSnapshotPath = path.join(dir, 'pr-snapshot-before.json');
+    const afterSnapshotPath = path.join(dir, 'pr-snapshot-after.json');
+    const headSha = 'a'.repeat(40);
     fs.writeFileSync(
       eventPath,
       JSON.stringify({
-        pull_request: { title, body, additions, deletions, changed_files: files.length },
+        pull_request: {
+          title,
+          body,
+          additions,
+          deletions,
+          changed_files: files.length,
+          head: { sha: headSha },
+        },
       }),
     );
-    fs.writeFileSync(listPath, files.join('\n'));
+    fs.writeFileSync(
+      listPath,
+      files.length > 0 ? `${files.map((file) => JSON.stringify(file)).join('\n')}\n` : '',
+    );
+    const snapshot = JSON.stringify({ head_sha: headSha, changed_files: files.length });
+    fs.writeFileSync(beforeSnapshotPath, snapshot);
+    fs.writeFileSync(afterSnapshotPath, snapshot);
     return spawnSync(process.execPath, [PR_SCRIPT], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: { ...process.env, GITHUB_EVENT_PATH: eventPath, CHANGED_FILES_PATH: listPath },
+      env: {
+        ...process.env,
+        GITHUB_EVENT_PATH: eventPath,
+        CHANGED_FILES_PATH: listPath,
+        PR_SNAPSHOT_BEFORE_PATH: beforeSnapshotPath,
+        PR_SNAPSHOT_AFTER_PATH: afterSnapshotPath,
+      },
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -80,6 +101,7 @@ test('PR 门禁：合法输入', () => {
       additions: 500,
       deletions: 0,
       changed_files: 20,
+      files: Array.from({ length: 20 }, (_, i) => `backend/f${i}.go`),
     }),
     [],
   );
@@ -90,6 +112,7 @@ test('PR 门禁：合法输入', () => {
       additions: 10,
       deletions: 5,
       changed_files: 2,
+      files: ['backend/a.go', 'backend/b.go'],
     }),
     [],
   );
@@ -102,6 +125,7 @@ test('PR 门禁：无 issue / 标题不合法 / 文件数超限', () => {
     additions: 501,
     deletions: 0,
     changed_files: 21,
+    files: Array.from({ length: 21 }, (_, i) => `backend/f${i}.go`),
   });
   assert.equal(errors.length, 3);
   assert.ok(errors.some((error) => error.includes('issue')));
@@ -112,6 +136,8 @@ test('PR 门禁：无 issue / 标题不合法 / 文件数超限', () => {
 test('PR 门禁：字段缺失 fail-closed', () => {
   const errors = validatePullRequest({ title: 'feat: 描述', body: 'Closes #47' });
   assert.ok(errors.some((error) => error.includes('缺少')));
+  const noList = validatePullRequest({ title: 'feat: 描述', body: 'Closes #47', changed_files: 1 });
+  assert.ok(noList.some((error) => error.includes('缺少') && error.includes('清单')));
 });
 
 test('PR 门禁：纯文档 PR 豁免规模上限，但仍要 issue 与合法标题', () => {
@@ -123,7 +149,7 @@ test('PR 门禁：纯文档 PR 豁免规模上限，但仍要 issue 与合法标
       body: 'Refs #100',
       additions: 1800,
       deletions: 0,
-      changed_files: 5,
+      changed_files: docsFiles.length,
       files: docsFiles,
     }),
     [],
@@ -133,7 +159,7 @@ test('PR 门禁：纯文档 PR 豁免规模上限，但仍要 issue 与合法标
     body: '无关联',
     additions: 1800,
     deletions: 0,
-    changed_files: 5,
+    changed_files: docsFiles.length,
     files: docsFiles,
   });
   assert.ok(noIssue.some((error) => error.includes('issue')));
@@ -157,6 +183,7 @@ test('PR 门禁：文件清单混入代码时不按纯文档放行', () => {
   const errors = validatePullRequest({
     title: 'docs(model): 设计文档入库',
     body: 'Refs #100',
+    changed_files: files.length,
     files,
   });
   assert.ok(errors.some((error) => error.includes('文件上限')));
@@ -182,7 +209,12 @@ test('PR 门禁：生成物不计入文件数', () => {
   assert.equal(size.files, 9);
   assert.equal(size.skipped.length, 3);
   assert.deepEqual(
-    validatePullRequest({ title: 'feat(identity): 新增端点', body: 'Refs #140', files }),
+    validatePullRequest({
+      title: 'feat(identity): 新增端点',
+      body: 'Refs #140',
+      changed_files: files.length,
+      files,
+    }),
     [],
   );
 });
@@ -208,7 +240,12 @@ test('PR 门禁：手写文件数仍超限要报错（生成物不背锅）', ()
     'backend/internal/api/server.gen.go',
     ...Array.from({ length: 21 }, (_, i) => `backend/f${i}.go`),
   ];
-  const errors = validatePullRequest({ title: 'feat(api): 大改动', body: 'Refs #1', files });
+  const errors = validatePullRequest({
+    title: 'feat(api): 大改动',
+    body: 'Refs #1',
+    changed_files: files.length,
+    files,
+  });
   assert.ok(errors.some((error) => error.includes('文件上限')));
 });
 
@@ -250,7 +287,12 @@ test('PR 门禁：archive/fonts 下的 .woff2 分片不计入手写文件数，�
   assert.equal(size.files, 2);
   assert.equal(size.skipped.length, 60);
   assert.deepEqual(
-    validatePullRequest({ title: 'feat(explore): 引入内置 MiSans 字体分片', body: 'Refs #637', files: okFiles }),
+    validatePullRequest({
+      title: 'feat(explore): 引入内置 MiSans 字体分片',
+      body: 'Refs #637',
+      changed_files: okFiles.length,
+      files: okFiles,
+    }),
     [],
   );
 
@@ -258,6 +300,7 @@ test('PR 门禁：archive/fonts 下的 .woff2 分片不计入手写文件数，�
   const errors = validatePullRequest({
     title: 'feat(explore): 混入过多手写文件',
     body: 'Refs #637',
+    changed_files: tooManyHand.length,
     files: tooManyHand,
   });
   assert.ok(errors.some((error) => error.includes('文件上限')));
@@ -288,26 +331,30 @@ test('file-size 跳过生成目录，但仍管上游手写文件', () => {
   }
 });
 
-test('parseChangedFiles：清单带不带行数都接受', () => {
+test('parseChangedFiles：按 JSON 行读取并保留换行、竖线与首尾空格', () => {
   const nl = String.fromCharCode(10);
-  assert.deepEqual(parseChangedFiles(`api/openapi.yaml|80|1${nl}backend/main.go|5|0${nl}`), [
+  const paths = [
     'api/openapi.yaml',
-    'backend/main.go',
-  ]);
-  assert.deepEqual(parseChangedFiles(`api/openapi.yaml${nl}backend/main.go${nl}`), [
-    'api/openapi.yaml',
-    'backend/main.go',
-  ]);
+    'backend/line\nbreak.go',
+    'backend/pipe|name.go',
+    'docs/带 空格.md',
+    ' backend/leading-space.go',
+  ];
+  const manifest = paths.map((file) => JSON.stringify(file)).join(nl) + nl;
+  assert.deepEqual(parseChangedFiles(manifest), paths);
+  assert.throws(() => parseChangedFiles(`api/openapi.yaml${nl}`), /JSON/);
+  assert.throws(() => parseChangedFiles(`["backend/main.go"]${nl}`), /JSON|字符串/);
 });
 
 test('parseChangedFiles：gh 清单只给路径，symlink/二进制没有额外状态位', () => {
-  // 生产者是 ci.yml 的 `gh pr view --json files --jq '.files[].path'`：每行一个路径。
+  // 生产者是 ci.yml 的 `gh api --paginate ... --jq '.[].filename | @json'`：每行一个 JSON 字符串。
   // `git diff --name-status` 对 symlink 也只给 A/M（120000 只在 --raw 里出现），
   // 二进制只在 --numstat 里表现为 "-"；两者都不会进入这份清单。因此这里没有
-  // 可分支的 symlink/二进制格式，最接近真实输入就是普通路径行。
+  // 可分支的 symlink/二进制格式，最接近真实输入就是普通路径的 JSON 行。
   const nl = String.fromCharCode(10);
   const paths = ['assets/logo.bin', 'scripts/legacy-link', 'docs/带 空格.md'];
-  assert.deepEqual(parseChangedFiles(paths.join(nl)), paths);
+  const manifest = paths.map((file) => JSON.stringify(file)).join(nl) + nl;
+  assert.deepEqual(parseChangedFiles(manifest), paths);
   assert.equal(handwrittenFiles(paths).files, 3);
 });
 
@@ -320,49 +367,6 @@ test('PR 门禁：issue 编号不能为 0', () => {
     changed_files: 1,
   });
   assert.ok(errors.some((error) => error.includes('issue')));
-});
-
-test('review 锁：评论必须提交、非空且晚于最新 commit', () => {
-  const commit = '2026-10-25T10:00:00Z';
-  const longBody = '## 审查结论\n无阻断项，建议合并。';
-  assert.equal(hasReviewComment([], commit), false);
-  assert.equal(hasReviewComment([{ state: 'COMMENTED', body: longBody }], commit), false);
-  assert.equal(
-    hasReviewComment(
-      [{ state: 'COMMENTED', body: longBody, submitted_at: '2026-10-25T09:59:59Z' }],
-      commit,
-    ),
-    false,
-  );
-  assert.equal(
-    hasReviewComment(
-      [{ state: 'COMMENTED', body: longBody, submitted_at: '2026-10-25T10:00:00Z' }],
-      commit,
-    ),
-    false,
-  );
-  assert.equal(
-    hasReviewComment(
-      [{ state: 'COMMENTED', body: longBody, submitted_at: '2026-10-25T10:00:01Z' }],
-      commit,
-    ),
-    true,
-  );
-  assert.equal(
-    hasReviewComment(
-      [{ state: 'PENDING', body: longBody, submitted_at: '2026-10-25T10:00:01Z' }],
-      commit,
-    ),
-    false,
-  );
-  assert.equal(
-    hasReviewComment(
-      [{ state: 'COMMENTED', body: 'LGTM', submitted_at: '2026-10-25T10:00:01Z' }],
-      commit,
-    ),
-    false,
-  );
-  assert.equal(hasReviewComment([{ state: 'COMMENTED', body: longBody }], undefined), false);
 });
 
 test('PR 门禁：代码块里的 issue 关键字不算关联', () => {
@@ -384,6 +388,7 @@ test('PR 门禁：单字符标题描述也合法', () => {
       additions: 1,
       deletions: 0,
       changed_files: 1,
+      files: ['backend/main.go'],
     }),
     [],
   );
@@ -417,6 +422,7 @@ test('PR 门禁：行内代码、HTML 注释、缩进代码块里的 issue 关�
       additions: 1,
       deletions: 0,
       changed_files: 1,
+      files: ['backend/main.go'],
     }),
     [],
   );
@@ -452,6 +458,7 @@ test('PR 门禁：Closes/Fixes/Resolves/Refs 的各形态都认', () => {
         additions: 1,
         deletions: 0,
         changed_files: 1,
+        files: ['backend/main.go'],
       }),
       [],
       body,
@@ -479,6 +486,7 @@ test('PR 门禁 main()：缺 issue 关联退出 1', () => {
   assert.match(result.stdout, /::error::PR 必须关联 issue/);
   assert.match(result.stderr, /pr-guard failed \(1\)/);
 });
+
 const AUTHORITY_TEXT = [
   '## 登记表',
   '| `ST-1` | 账号状态 | 身份域 | 全部 | **已展开** |',
