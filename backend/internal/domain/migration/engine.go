@@ -196,6 +196,9 @@ func (e *Engine) ensureBatch(ctx context.Context, q *store.Queries, opts TargetO
 // Import 执行（或续跑）一个完整批次的手动增量导入。不完整导出在 Plan 阶段被整批拒绝，不产生任何写入。
 func (e *Engine) Import(ctx context.Context, opts TargetOptions, pkg *Package) (*ImportResult, error) {
 	opts = normalizeTargetOptions(opts)
+	if opts.AdapterName == LegacyAdapterName {
+		return e.legacyImport(ctx, opts, pkg)
+	}
 	plan, planErr := e.Plan(ctx, opts, pkg)
 	res := &ImportResult{
 		Status:              StatusCompleted,
@@ -328,6 +331,9 @@ func (e *Engine) Import(ctx context.Context, opts TargetOptions, pkg *Package) (
 // Verify 只读校验：批次包完整性、启动前检查、账本映射与目标对象/文件摘要一致性（不写目标或账本）。
 func (e *Engine) Verify(ctx context.Context, opts TargetOptions, pkg *Package) (*VerifyResult, error) {
 	opts = normalizeTargetOptions(opts)
+	if opts.AdapterName == LegacyAdapterName {
+		return e.legacyVerify(ctx, opts, pkg)
+	}
 	res := &VerifyResult{
 		Status:              StatusVerified,
 		Complete:            pkg.Complete,

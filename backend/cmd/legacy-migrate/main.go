@@ -27,13 +27,15 @@ import (
 
 const usage = `legacy-migrate 子命令：
   inspect   --package <incoming>                                            只读盘点批次包
-  plan      --package <incoming> --env <e> --target-id <id> --recovery-point <file> [--adapter fixture] [--source legacy] [--min-free-mib 256]
+  plan      --package <incoming> --env <e> --target-id <id> --recovery-point <file> [--adapter fixture|legacy-entities] [--source legacy] [--min-free-mib 256]
   import    （参数同 plan）                                                 手动增量导入/续跑（写账本与目标）
   verify    （参数同 plan）                                                 只读校验账本、目标对象与文件摘要
   rollback  --batch <批次> --env <e> --target-id <id> --recovery-point <file> [--adapter fixture] [--source legacy] [--min-free-mib 256]
 
+适配器：fixture 仅合成演练/测试；legacy-entities 映射模型、分类标签、题目与作品声明（待核项只写账本）。
+注意：rollback 只支持 fixture 批次；legacy-entities 映射批次拒绝回滚（返回 rollback_partial + skipped，退出码 2，不改写批次报告）。
 环境变量：DATABASE_URL（目标 PostgreSQL）、STORAGE_ROOT（目标本地存储根）。
-退出码：0 成功；1 参数/启动前校验/不完整导出/致命错误；2 完成但存在冲突、部分失败、校验未通过或回滚不完整。`
+退出码：0 成功；1 参数/启动前校验/不完整导出/致命错误；2 完成但存在冲突、待核项、部分失败、校验未通过或回滚不完整。`
 
 type cliOptions struct {
 	command    string
@@ -69,7 +71,7 @@ func parseCLI(args []string, stderr io.Writer) (cliOptions, error) {
 	fs.StringVar(&opts.targetID, "target-id", "", "目标标识（与 migration_target_identity.target_id 一致）")
 	fs.StringVar(&opts.recovery, "recovery-point", "", "恢复点清单 JSON 文件路径")
 	fs.StringVar(&opts.source, "source", migration.DefaultSource, "来源标识（默认 legacy）")
-	fs.StringVar(&opts.adapter, "adapter", "", "实体适配器（当前仅内置 fixture，仅用于合成演练/测试）")
+	fs.StringVar(&opts.adapter, "adapter", "", "实体适配器（fixture 仅合成演练/测试；legacy-entities 映射模型/分类/题目）")
 	fs.StringVar(&opts.batch, "batch", "", "回滚的批次名（rollback 必填）")
 	fs.Int64Var(&opts.minFreeMiB, "min-free-mib", migration.DefaultMinFreeMiB, "可用空间安全余量下限（MiB，默认 256，另加预计占用 10%）")
 	help := false
@@ -111,8 +113,8 @@ func parseCLI(args []string, stderr io.Writer) (cliOptions, error) {
 	if strings.TrimSpace(opts.recovery) == "" {
 		return opts, fmt.Errorf("%s 需要 --recovery-point", opts.command)
 	}
-	if opts.adapter != "" && opts.adapter != migration.FixtureAdapterName {
-		return opts, fmt.Errorf("不支持的适配器 %q（当前仅支持 fixture）", opts.adapter)
+	if opts.adapter != "" && opts.adapter != migration.FixtureAdapterName && opts.adapter != migration.LegacyAdapterName {
+		return opts, fmt.Errorf("不支持的适配器 %q（支持 fixture、%s）", opts.adapter, migration.LegacyAdapterName)
 	}
 	return opts, nil
 }
@@ -183,7 +185,6 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, getenv
 		}
 		adapters = append(adapters, fa)
 	}
-	engine := migration.NewEngine(nil, storageRoot, adapters, migration.Hooks{})
 	pool, err := database.Open(ctx, databaseURL)
 	if err != nil {
 		writeError(stderr, err)
@@ -194,8 +195,15 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, getenv
 		writeError(stderr, fmt.Errorf("连接目标数据库失败: %w", err))
 		return 1
 	}
-	engine.Pool = pool
-	engine.Q = nil
+	if opts.adapter == migration.LegacyAdapterName {
+		la, err := migration.NewLegacyAdapter(storageRoot, pool)
+		if err != nil {
+			writeError(stderr, err)
+			return 1
+		}
+		adapters = append(adapters, la)
+	}
+	engine := migration.NewEngine(pool, storageRoot, adapters, migration.Hooks{})
 
 	switch opts.command {
 	case "plan", "import", "verify":
@@ -220,7 +228,8 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, getenv
 				writeError(stderr, err)
 				return 1
 			}
-			if res.Status == migration.StatusPartial || res.Counts.Conflicts > 0 || res.Counts.Failed > 0 {
+			if res.Status == migration.StatusPartial || res.Counts.Conflicts > 0 || res.Counts.Failed > 0 ||
+				(res.Legacy != nil && res.Legacy.Counts.Pending > 0) {
 				return 2
 			}
 			return 0
