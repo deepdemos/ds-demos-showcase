@@ -108,7 +108,9 @@ frontends.json              前端角色配置（default / enabled / sources）
 | 后端 | Go 1.27.3 + chi 5.5 + slog |
 | 数据 | PostgreSQL 18（自托管）+ sqlc + pgx |
 | 接口 | OpenAPI 3.0.3（3.1 待工具支持）；oapi-codegen v2.5.0 与 orval 8.46.0 均已接入，两侧生成产物入库并由 CI 重新生成比对 |
-| 部署 | Nginx 静态 + Go API 同域反代；Docker Compose（可选 Caddy TLS）或裸机 systemd；本地存储承担在线读写与分发，OSS 仅用于异地备份（不做预签名直传，在线主链路不读 OSS）；取回/恢复须单独授权，见 [docs/部署.md](docs/部署.md) §11「存储、备份与恢复」（#878 合入后生效） |
+| 部署 | Nginx 静态 + Go API 同域反代；Docker Compose（可选 Caddy TLS）或裸机 systemd；本地存储承担在线读写与分发，OSS 仅用于异地备份（不做预签名直传，在线主链路不读 OSS；取回/恢复须单独授权，见 [docs/部署.md](docs/部署.md) §11「存储、备份与恢复」） |
+
+存储与备份边界：#838 已确认由本地 `STORAGE_ROOT` 承担在线读写与分发（上传走后端 multipart 中转，预览、下载等在线路径只读本地存储，不做 OSS 预签名直传、不依赖 OSS 读取）；OSS 仅用于异地备份，取回与恢复须按 [docs/部署.md](docs/部署.md) §11「存储、备份与恢复」单独授权。迁移只读取旧站本地数据，缺文件进入异常清单，不从 OSS 补齐。
 
 已接通数据库 migration、登录会话、投稿上传、审核发布、模型目录、通知、收藏、浏览历史、榜单、第三方基准与业务页面。契约共 110 个操作（`api/surface.json`：175 模型 / 69 枚举 / 110 端点）；契约外另有 preview / download / 前端变种切换处理器。完整端点以 `api/openapi.yaml` 与 `api/surface.json` 为准；无数据库时只有 `/healthz` 可用，业务端点返回 503。
 

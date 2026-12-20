@@ -9,7 +9,7 @@
 - `dev` 已有业务实现，不是脚手架：后端入口在 `backend/cmd/api`（另有 `cmd/migrate`、`cmd/admin-grant`），按 `httpapi → domain → platform` 分层，域包括 `demo` / `identity` / `model` / `entity`；数据层为 PostgreSQL 18 + sqlc/pgx（冻结基线 `db/schema/*.sql` + 只增迁移 `db/migrations/`）；契约 `api/openapi.yaml` 为唯一事实源，Go 与 TypeScript 两侧生成产物均入库（`backend/internal/api/`、`web/src/api/gen/`）。前端源码在 `web/`，页面清单在 `web/src/app/routes.ts`，控件库在 `web/src/components/ui/`（当前 default `classic`，含 16 个控件 / 48 个注册项；Dev Room `/dev-room` 仅开发环境注册）。
 - 默认前端是仓库根 `frontends.json` 的 `default` 角色；当前配置为 `{"default":"classic","enabled":["classic"],"sources":{"classic":"web"}}`，即 `classic` 源码在 `web/`；`labs` 当前不保留。第二前端按实现票入库；角色、`enabled`、cookie、匹配规则与判定表见 [前端变种设计](docs/前端变种设计.md)；换 default 只改配置，不搬源码。
 - **契约操作数不等于实测可用范围**：`api/openapi.yaml` 当前有 110 个操作（`api/surface.json`：175 模型 / 69 枚举 / 110 端点），另有 `GET /preview/...`、`GET /download/{slug}`、`GET /_frontend/{id}` 等契约外处理器；`api/negative-cases.json` 为 110 个契约操作 + 3 个契约外处理器登记反例（当前 240 条）。业务端点要求配置数据库（`DATABASE_URL`）；未配库时只有 `/healthz` 可用，业务端点返回 503。集成测试在 CI 的 PostgreSQL 18 上跑全量，本地未设 `TEST_DATABASE_URL` 时会 skip。页面与前端实际接线见 `web/src/app/routes.ts` 与 `web/e2e/`，不要把契约端点数量当成页面功能数。
-- 已定方向与当前接入：PostgreSQL 18 + sqlc/pgx、OpenAPI 3.0.3 契约生成（oapi-codegen + orval）、Nginx 静态 + Go API 同域反代均已接入；本地存储承担在线读写与分发，OSS 仅用于异地备份（不做预签名直传，在线主链路不读 OSS）；取回/恢复须单独授权，见 [docs/部署.md](docs/部署.md) §11「存储、备份与恢复」（#878 合入后生效）。
+- 已定方向与当前接入：PostgreSQL 18 + sqlc/pgx、OpenAPI 3.0.3 契约生成（oapi-codegen + orval）、Nginx 静态 + Go API 同域反代均已接入；本地存储承担在线读写与分发，OSS 仅用于异地备份（不做预签名直传，在线主链路不读 OSS）；取回/恢复须单独授权，见 [docs/部署.md](docs/部署.md) §11「存储、备份与恢复」。
 - 未经讨论不要改架构、加依赖或跳过上面的接入顺序。
 
 ## 旧栈源码参考（只读，不在版本控制内）
