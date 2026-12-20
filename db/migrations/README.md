@@ -15,7 +15,7 @@
 
 ## 加一条迁移
 
-1. 文件名 `NNNN_短名.sql`，四位序号，接着当前最大号往下排。
+1. 文件名 `NNNN_短名.sql`，四位序号，接着当前最大号往下排。**迁移的身份与顺序只认文件名前缀**（执行器按它解析版本并排序），文件头注释里的编号只是说明；引用迁移时也一律写文件名。
 2. 内容只写**这一次的变化**（`ALTER TABLE` / `CREATE INDEX` / `INSERT` 种子…），不写「最终形状」。
 3. 生成校验清单：`node scripts/check-migrations.mjs --seal`
 4. 跑一遍：`cd backend && DATABASE_URL=… go run ./cmd/migrate up`
@@ -49,6 +49,21 @@ DATABASE_URL=postgres://... go run ./cmd/migrate up       # 应用待跑的
 两台机器的结构就会**悄悄分叉**——你本地改完重跑没感觉，别人的库已经跑过那一条，永远拿不到修改。
 
 `checksums.json` 就是抓这个的：文件内容变了，校验和对不上，CI 直接红。
+
+## 历史迁移头注释编号勘误
+
+以下四条已合入迁移的首行编号写错了。按上一节「已合入的不许改」，**保留原文件与校验和原样**，不改写历史迁移；识别与引用只看文件名，不按误写编号追溯：
+
+| 文件名 | 首行误写编号 | 正确编号与内容 |
+| --- | --- | --- |
+| `db/migrations/0043_model_create_permission.sql` | `0041` | `0043`：新增 `model.create` 权限（不是通知对象泛化的 `0041`） |
+| `db/migrations/0045_catalog_license.sql` | `0044` | `0045`：把 models.dev 的许可证接进目录镜像与导入链（不是 `0044_model_govern_permission.sql` 的 `model.govern`） |
+| `db/migrations/0046_public_demos_during_review.sql` | `0044` | `0046`：复审期间公开性修正与 `demo_public_models` 视图（见下） |
+| `db/migrations/0047_notification_compat_window.sql` | `0044` | `0047`：通知对象泛化的滚动发布 / 回滚兼容窗口（文件内提到的 `0041` / `0042` 是正确引用） |
+
+`0044_model_govern_permission.sql` 自身文件名编号就是 `0044`（没有首行编号注释），内容是 `model.govern` 权限；不要把它和上面三条误写 `0044` 的迁移混同。
+
+**复审期间公开版本规则**：`demo_public_demos` 的现行定义来自 `db/migrations/0046_public_demos_during_review.sql`（不是误写的 `0044`，也取代了 `0022_demo_public_demos.sql` 的初版）：`published_revision_id` 非空、`lifecycle_state = 'published'`、未删除且未擦除并有 `listed` 渠道的作品才公开。已发布作品改稿或回滚进入复审时，已审核的对外版本继续公开；首次投稿待审没有 `published_revision_id`，不公开。`demo_public_models` 同样按 `published_revision_id` 投影。文档引用这条规则时指向该迁移文件名，不要沿用旧编号 `0044`。
 
 ## 改错了怎么办
 
