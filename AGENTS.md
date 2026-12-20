@@ -5,10 +5,11 @@
 
 ## 当前状态
 
-- 本仓库正在**完全重构**：后端 Go 1.27 + chi，前端 React 18.3 + Ring UI 7。旧的 Vue 3 + FastAPI 实现只保留在 `main` 历史中，不再维护。
-- `dev` 上已有基础脚手架：`backend/`（chi + `/healthz`）、`web/`（Vite 8 + React Router 7 + TanStack Query 5 + Ring UI + Tailwind CSS 4）、Dev Room（分类、分页、浅色/暗色）与 `ui-contract` 检查；尚无业务代码。
-- 默认前端的目标态是仓库根 `frontends.json` 的 `default` 角色；当前 `classic` 的源码在 `web/`，`frontends.json` 与第二前端按实现票入库；`labs` 当前不保留。角色、`enabled`、cookie、匹配规则与判定表见 [前端变种设计](docs/前端变种设计.md)；换 default 只改配置，不搬源码。
-- 已定方向：PostgreSQL 18 + sqlc/pgx、OpenAPI 契约生成、Nginx 静态 + Go API 同域反代、本地存储承担在线读写与分发、OSS 仅用于异地备份（不做预签名直传，在线主链路不读 OSS；取回/恢复须单独授权，见 [docs/部署.md](docs/部署.md) §11）；按里程碑接入。
+- 本仓库正在**完全重构**：后端 Go 1.27.3 + chi v5，前端 React 18.3 + Vite 8 + React Router 7 + TanStack Query 5 + Ring UI 7 + Tailwind CSS 4。旧的 Vue 3 + FastAPI 实现只保留在 `main` 历史中，不再维护。
+- `dev` 已有业务实现，不是脚手架：后端入口在 `backend/cmd/api`（另有 `cmd/migrate`、`cmd/admin-grant`），按 `httpapi → domain → platform` 分层，域包括 `demo` / `identity` / `model` / `entity`；数据层为 PostgreSQL 18 + sqlc/pgx（冻结基线 `db/schema/*.sql` + 只增迁移 `db/migrations/`）；契约 `api/openapi.yaml` 为唯一事实源，Go 与 TypeScript 两侧生成产物均入库（`backend/internal/api/`、`web/src/api/gen/`）。前端源码在 `web/`，页面清单在 `web/src/app/routes.ts`，控件库在 `web/src/components/ui/`（当前 default `classic`，含 16 个控件 / 48 个注册项；Dev Room `/dev-room` 仅开发环境注册）。
+- 默认前端是仓库根 `frontends.json` 的 `default` 角色；当前配置为 `{"default":"classic","enabled":["classic"],"sources":{"classic":"web"}}`，即 `classic` 源码在 `web/`；`labs` 当前不保留。第二前端按实现票入库；角色、`enabled`、cookie、匹配规则与判定表见 [前端变种设计](docs/前端变种设计.md)；换 default 只改配置，不搬源码。
+- **契约操作数不等于实测可用范围**：`api/openapi.yaml` 当前有 110 个操作（`api/surface.json`：175 模型 / 69 枚举 / 110 端点），另有 `GET /preview/...`、`GET /download/{slug}`、`GET /_frontend/{id}` 等契约外处理器；`api/negative-cases.json` 为 110 个契约操作 + 3 个契约外处理器登记反例（当前 240 条）。业务端点要求配置数据库（`DATABASE_URL`）；未配库时只有 `/healthz` 可用，业务端点返回 503。集成测试在 CI 的 PostgreSQL 18 上跑全量，本地未设 `TEST_DATABASE_URL` 时会 skip。页面与前端实际接线见 `web/src/app/routes.ts` 与 `web/e2e/`，不要把契约端点数量当成页面功能数。
+- 已定方向与当前接入：PostgreSQL 18 + sqlc/pgx、OpenAPI 3.0.3 契约生成（oapi-codegen + orval）、Nginx 静态 + Go API 同域反代均已接入；本地存储承担在线读写与分发，OSS 仅用于异地备份（不做预签名直传，在线主链路不读 OSS）；取回/恢复须单独授权，见 [docs/部署.md](docs/部署.md) §11「存储、备份与恢复」。
 - 未经讨论不要改架构、加依赖或跳过上面的接入顺序。
 
 ## 旧栈源码参考（只读，不在版本控制内）
@@ -49,8 +50,8 @@
 - 每个 PR 必须关联 issue（`Closes #N` / `Fixes #N` / `Refs #N`）；CI 红或发现 bug 必须先建 issue，再修复。
 - 每个 PR 必须经过独立 review，review 结果必须用 `gh pr review` 回复在 PR 上（普通 issue comment 不算）；review 评论必须晚于最新 commit，push 后必须重新 review。有潜在问题禁止合并。不强制其他 owner approve，作者可在无阻断项后自行合并。CI `pr-guard` 会检查该 review 评论。
 - 不确定先 ask：需求、边界、技术选型、数据/安全取舍等任何不确定问题，必须先问用户/负责人，不得自行假设或替用户拍板；review 时也必须检查这一点。
-- 一个 PR 只做一类修改；**手写部分**改动超过 20 个文件会被 `pr-guard` 直接打回。生成物（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`）不计入——它们由 `contract` job 的「重新生成后 diff 为空」校验。当前 default（classic）的源码在 `web/`；其余前端由 `frontends.json.sources` 决定（目标态），产物一律 `/<id>/`；默认只是角色，不绑定某个目录。**pr-guard 不限行数**：单文件大小由 `file-size` 管（>500 警告，>800 失败）。
-- 单文件超过 500 行报告过耦合风险（不红）；超过 800 行 `file-size` 直接失败，必须拆分。
+- 一个 PR 只做一类修改；**手写部分**改动超过 20 个文件会被 `pr-guard` 直接打回。生成物（`backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/`）不计入——它们由 `contract` job 的「重新生成后 diff 为空」校验；`web/public/archive/fonts/` 下仅 `.woff2` 第三方字体分片也不计入（同目录其它文件与带 `..` 的路径仍计入）。改动全部位于 `docs/` 下时豁免文件数上限（混入任何非 `docs/` 文件即恢复校验）。当前 default（classic）的源码在 `web/`；其余前端由 `frontends.json.sources` 决定（目标态），产物一律 `/<id>/`；默认只是角色，不绑定某个目录。**pr-guard 不限行数**：单文件大小由 `file-size` 管（>500 警告，>800 失败）。
+- 单文件超过 500 行报告过耦合风险（不红）；超过 800 行 `file-size` 直接失败，必须拆分。`file-size` 只扫 git 跟踪的源码（`.go` `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` `.css`），排除 `.d.ts` 与三个生成目录；`backend/internal/httpapi/previewassets/model-viewer.min.js` 是第三方原样分发文件，按内容 sha256 校验，不按行数统计。
 
 ## 前端开发规范（硬约束）
 
@@ -88,7 +89,7 @@
 ### 接线
 
 - **Dev Room 之外的交互型控件必须已接线**：点击/提交/跳转/受控状态必须连接到真实的 handler、路由或 API。判定口径是「收到一个 React 事件回调（`onXxx`）或一个导航目标（`href` / `to` / `type=submit`）」。
-- **纯展示型控件可以没有回调**，但必须在当前 default（classic）的 `web/src/components/ui/registry.tsx` 的 `presentationalControls` 里显式列出（当前是 `Skeleton` / `EmptyState`）；变种在自己的对应文件里维护同样的名单。这份名单放在 registry 而不是门禁脚本里，是为了让它和控件定义出现在同一个 diff 里、有人 review。**往名单里加一个控件 = 声明它不承载交互**，所以只在真的没有交互时才加。
+- **纯展示型控件可以没有回调**，但必须在当前 default（classic）的 `web/src/components/ui/registry.tsx` 的 `presentationalControls` 里显式列出（当前是 `Skeleton` / `EmptyState` / `Icon`）；变种在自己的对应文件里维护同样的名单。这份名单放在 registry 而不是门禁脚本里，是为了让它和控件定义出现在同一个 diff 里、有人 review。**往名单里加一个控件 = 声明它不承载交互**，所以只在真的没有交互时才加。
 - 禁止占位实现：空 `onClick`、`TODO`、仅 `console.log`、只有样式没有行为的按钮，一律不允许合入。
 - 演示用途的未接线控件只允许存在于 Dev Room。
 
@@ -129,7 +130,7 @@ CI 必须自动拦截以下情况，不依赖人工 review：
 - TypeScript / React 18：`eslint` + `prettier` 干净；`tsc --noEmit` 通过；组件 PascalCase，hooks 以 `use` 开头；服务端状态统一走 TanStack Query 5，不手写缓存层。
 - 样式：简单布局/自定义用 Tailwind utilities，复杂样式用 CSS Modules；不要在页面里绕开控件库直接使用第三方 UI。
 - **改契约先想兼容性**：删字段、删枚举值、可空变必填、删端点会打断调用方，门禁 `node scripts/check-api-compat.mjs` 会红；判定表与「它抓不到什么」见 `api/COMPATIBILITY.md`。
-- API 以 `api/openapi.yaml` 为唯一事实源：先改契约 → 重新生成（`pnpm gen:api:go`）→ 再改实现；禁止手改生成目录 `backend/internal/api/`。CI 会重新生成并比对，不一致就红。
+- API 以 `api/openapi.yaml` 为唯一事实源：先改契约 → 重新生成（根目录 `npm run gen:api:go` / `npm run gen:api:web`，或 `npm run gen:api`）→ 再改实现；禁止手改生成目录 `backend/internal/api/` 与 `web/src/api/gen/`。CI 会重新生成并比对，不一致就红。
 - **契约是 OpenAPI 3.0.3，不是 3.1**：`oapi-codegen` 至今不支持 3.1（上游 issue #373），选 3.1 会让生成直接失败。理由写在 `api/README.md`「为什么是 3.0.3」；等工具支持后再升。
 - 数据库变更只加新 migration，禁止修改已合入的 migration。
 - **表结构是两段式历史**：`db/schema/*.sql` 是**冻结基线**（等价于「0000 号迁移」，永不再改），`db/migrations/NNNN_*.sql` 是基线之后的全部变化（只增不改）。**改表只有一条路：加一条迁移**，见 `db/migrations/README.md`。
