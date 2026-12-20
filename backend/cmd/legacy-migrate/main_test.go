@@ -3,13 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -139,126 +135,6 @@ func TestRunCLIInspectSyntheticPackage(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || out["status"] != "incomplete-export" {
 		t.Fatalf("incomplete inspect output unexpected: %v %+v", err, out)
 	}
-}
-
-func sha256HexTest(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
-// writeCLIIncoming 构造最小完整 #841 incoming/（仅 demos + 可选 excluded），供 CLI 集成断言使用。
-func writeCLIIncoming(t *testing.T, root, batch string, demoIDs []int, excluded map[int]string) string {
-	t.Helper()
-	dir := filepath.Join(root, batch)
-	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ids := append([]int(nil), demoIDs...)
-	sort.Ints(ids)
-	var lines []string
-	for _, id := range ids {
-		row, err := json.Marshal(map[string]any{
-			"id": id, "slug": fmt.Sprintf("demo-%d", id), "title": fmt.Sprintf("Demo %d", id),
-			"description": "", "demo_type": "web", "status": "approved", "sites": "deep",
-			"view_count": 0, "download_count": 0,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines = append(lines, string(row))
-	}
-	demosText := ""
-	if len(lines) > 0 {
-		demosText = strings.Join(lines, "\n") + "\n"
-		if err := os.WriteFile(filepath.Join(dir, "data", "demos.jsonl"), []byte(demosText), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	names := []string{"demos", "prompts", "users", "models", "model_aliases", "demo_models", "tags", "demo_tags", "tasks", "demo_tasks"}
-	emptySHA := sha256HexTest(nil)
-	tables := make([]map[string]any, 0, len(names))
-	for _, name := range names {
-		if name == "demos" {
-			var archive any
-			if len(ids) > 0 {
-				archive = "data/demos.jsonl"
-			}
-			tables = append(tables, map[string]any{
-				"name": "demos", "columns": []string{"id", "slug", "title"}, "rows": len(ids),
-				"bytes": len(demosText), "sha256": sha256HexTest([]byte(demosText)), "archivePath": archive,
-			})
-			continue
-		}
-		tables = append(tables, map[string]any{
-			"name": name, "columns": []string{"id"}, "rows": 0, "bytes": 0, "sha256": emptySHA, "archivePath": nil,
-		})
-	}
-	exIDs := make([]int, 0, len(excluded))
-	for id := range excluded {
-		exIDs = append(exIDs, id)
-	}
-	sort.Ints(exIDs)
-	excludedDemos := make([]map[string]any, 0, len(exIDs))
-	byReason := map[string]int{}
-	for _, id := range exIDs {
-		reason := excluded[id]
-		byReason[reason]++
-		excludedDemos = append(excludedDemos, map[string]any{
-			"id": id, "slug": fmt.Sprintf("demo-%d", id), "reason": reason, "scope": "demo",
-		})
-	}
-	shaA, shaB := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	manifest := map[string]any{
-		"format": migration.ManifestFormat, "batch": batch, "createdAt": "2026-12-19T08:00:00Z",
-		"allowlistVersion": "old-stack-docs-v3",
-		"source": map[string]any{
-			"capturedAt": "2026-12-19T07:59:00Z", "journalMode": "wal", "walPresent": true, "walSizeAtCapture": 0,
-			"first":  map[string]any{"label": "snapshot-1", "capturedAt": "2026-12-19T07:59:00Z", "size": 1, "sha256": shaA},
-			"second": map[string]any{"label": "snapshot-2", "capturedAt": "2026-12-19T07:59:01Z", "size": 1, "sha256": shaB},
-		},
-		"tables":       tables,
-		"files":        map[string]any{"count": 0, "bytes": 0, "digest": emptySHA, "entries": []any{}},
-		"quarantine":   map[string]any{"count": 0},
-		"missingFiles": []any{},
-		"skipped":      map[string]any{"items": len(excludedDemos), "byReason": byReason, "filesystem": []any{}, "demos": excludedDemos, "tables": []any{}},
-		"recheck":      map[string]any{"changes": []any{}, "appeared": []any{}, "summary": map[string]any{}},
-		"summary": map[string]any{
-			"candidateWorks": len(ids) + len(excludedDemos), "exportedWorks": len(ids), "quarantinedWorks": 0, "excludedDemos": len(excludedDemos),
-			"tables": map[string]any{"count": len(names), "rows": len(ids), "byTable": map[string]any{"demos": len(ids)}},
-			"files":  map[string]any{"count": 0, "bytes": 0, "digest": emptySHA},
-		},
-	}
-	raw, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), append(raw, '\n'), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
-
-func writeCLIRecoveryPoint(t *testing.T, root, env, targetID, backupID string) string {
-	t.Helper()
-	artifactName := backupID + ".backup"
-	content := "SYNTHETIC_BACKUP_" + backupID
-	if err := os.WriteFile(filepath.Join(root, artifactName), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	spec := map[string]any{
-		"format": migration.RecoveryPointFormat, "env": env, "targetId": targetID,
-		"createdAt": "2026-12-19T07:00:00Z", "backupId": backupID,
-		"artifact": artifactName, "sha256": sha256HexTest([]byte(content)),
-	}
-	raw, err := json.MarshalIndent(spec, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	specPath := filepath.Join(root, backupID+".json")
-	if err := os.WriteFile(specPath, append(raw, '\n'), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return specPath
 }
 
 type cliTestEnv struct {
@@ -454,6 +330,62 @@ func TestCLIRollbackExitCodesAndSkipReporting(t *testing.T) {
 		}
 		if _, err := adapter.Read(ctx, migration.FixtureEntityType, migration.NewFixtureID("pre", "legacy", "1")); err == nil {
 			t.Fatal("complete rollback must remove created target object")
+		}
+	})
+
+	t.Run("legacy batch rollback rejected and keeps report.legacy", func(t *testing.T) {
+		e := newCLITestEnv(t)
+		cleanupCLILegacyBusiness(t, e)
+		t.Cleanup(func() { cleanupCLILegacyBusiness(t, e) })
+		dir := writeCLILegacyPackage(t, "batch-legacy-rb", true)
+		src := "it843cli-rb"
+		code, out := e.runJSON("import", "--package", dir, "--env", "pre", "--target-id", "pre-test",
+			"--recovery-point", e.recovery, "--adapter", "legacy-entities", "--source", src)
+		if code != 2 || out["status"] != migration.StatusCompleted {
+			t.Fatalf("legacy import unexpected: code=%d out=%+v", code, out)
+		}
+		var beforeModels int64
+		var beforeReport, beforeStatus string
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM models WHERE slug='it843cli-model'`).Scan(&beforeModels); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.pool.QueryRow(ctx, `SELECT report::text, status FROM migration_batches WHERE env='pre' AND source=$1 AND batch='batch-legacy-rb'`, src).
+			Scan(&beforeReport, &beforeStatus); err != nil || !strings.Contains(beforeReport, `"legacy"`) || beforeStatus != migration.BatchCompleted {
+			t.Fatalf("legacy batch report/status unexpected: %q %q err=%v", beforeReport, beforeStatus, err)
+		}
+		// 错误 target-id / 不存在的 recovery-point 必须先被 §4 启动前校验拦截（退出 1，preflight 有 reasons）。
+		wrongTarget := []string{"rollback", "--batch", "batch-legacy-rb", "--env", "pre", "--target-id", "WRONG-TARGET",
+			"--recovery-point", e.recovery, "--adapter", "legacy-entities", "--source", src}
+		codeBadTarget, outBadTarget := e.runJSON(wrongTarget...)
+		legacyAssertRollbackPreflightFailed(t, "wrong target-id", codeBadTarget, outBadTarget)
+		missingRP := []string{"rollback", "--batch", "batch-legacy-rb", "--env", "pre", "--target-id", "pre-test",
+			"--recovery-point", filepath.Join(e.root, "no-such-recovery.json"), "--adapter", "legacy-entities", "--source", src}
+		codeMissingRP, outMissingRP := e.runJSON(missingRP...)
+		legacyAssertRollbackPreflightFailed(t, "missing recovery-point", codeMissingRP, outMissingRP)
+		// 合法参数下带/不带 --adapter legacy-entities 都返回 rollback_partial/skipped=1/legacy-rollback-unsupported。
+		for _, withAdapter := range []bool{true, false} {
+			args := []string{"rollback", "--batch", "batch-legacy-rb", "--env", "pre", "--target-id", "pre-test",
+				"--recovery-point", e.recovery, "--source", src}
+			if withAdapter {
+				args = append(args, "--adapter", "legacy-entities")
+			}
+			rbCode, rbOut := e.runJSON(args...)
+			counts := rollbackCounts(t, rbOut)
+			items := rollbackItems(t, rbOut)
+			if rbCode != 2 || rbOut["status"] != migration.StatusRollbackPartial || counts["skipped"] != float64(1) ||
+				len(items) != 1 || !strings.HasPrefix(items[0]["reason"].(string), "legacy-rollback-unsupported") {
+				t.Fatalf("legacy rollback (adapter=%v) unexpected: code=%d out=%+v", withAdapter, rbCode, rbOut)
+			}
+		}
+		legacyAssertEngineRollbackRejected(t, e, src)
+		var afterModels int64
+		var afterReport, afterStatus string
+		_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM models WHERE slug='it843cli-model'`).Scan(&afterModels)
+		_ = e.pool.QueryRow(ctx, `SELECT report::text, status FROM migration_batches WHERE env='pre' AND source=$1 AND batch='batch-legacy-rb'`, src).
+			Scan(&afterReport, &afterStatus)
+		if afterModels != beforeModels || afterReport != beforeReport || afterStatus != beforeStatus ||
+			!strings.Contains(afterReport, `"legacy"`) {
+			t.Fatalf("legacy rollback 不应改业务行/报告/状态: models %d->%d status=%s report=%s", beforeModels, afterModels, afterStatus, afterReport)
 		}
 	})
 }
