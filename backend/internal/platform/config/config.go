@@ -48,11 +48,10 @@ type Config struct {
 	// 它是**部署拓扑**不是运营参数：换盘、换挂载点属于部署动作。所以不进设置域。
 	StorageRoot string
 
-	// UploadMaxPackageMiB 是单个上传包的体积上限（MiB）。
+	// UploadMaxPackageMiB 是单个上传包的部署上限（MiB）。
 	//
 	// 默认 200，与 `setting_keys` 里 `demo.upload_package_mib` 的默认值一致。
-	// **目前还没接设置域**（设置域服务尚未实现），等它落地后改为运行时读；
-	// 在那之前改这个值要发版——已登记在 docs/已知松点.md。
+	// 站点值由后台运行时读取，只能在部署上限内收紧、不能突破；改这个值仍要改环境变量 + 重启。
 	UploadMaxPackageMiB int64
 	// ModelCatalogURL 是模型目录镜像的上游整包地址，默认 models.dev。
 	//

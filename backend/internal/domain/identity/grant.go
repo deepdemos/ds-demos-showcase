@@ -169,7 +169,7 @@ func (s *Service) activate(ctx context.Context, id int64, email string) error {
 	if err := s.q.MarkEmailVerified(ctx, store.MarkEmailVerifiedParams{AccountID: id, Email: email}); err != nil {
 		return fmt.Errorf("identity: 标记邮箱已验证失败: %w", err)
 	}
-	if err := s.q.ActivatePendingAccount(ctx, id); err != nil {
+	if _, err := s.q.ActivatePendingAccount(ctx, id); err != nil {
 		return fmt.Errorf("identity: 启用账号失败: %w", err)
 	}
 	return nil

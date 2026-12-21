@@ -9,12 +9,12 @@ info:
     当前范围：站点可用性、作品列表与详情、投稿与更新、审核队列与裁决、发布到渠道、
     生命周期（下架 / 重新上架 / 软删 / 恢复）、版本历史与回滚、浏览计数、模型目录、
     模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
-    作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
+    作品榜与相关推荐、我的作品、渠道主数据与渠道上架与撤下、模型 × 基准总览，
     以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
     管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
     精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
     公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
-    共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+    共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
     （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
 
     不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -959,6 +959,53 @@ paths:
                     maxLength: 2048
                   maxItems: 50
 
+                modelConfigs:
+                  type: array
+                  description: |
+                    这一版按模型填写的**生成配置**（#831），语义是**整体替换**
+                    （与 `modelSlugs` / `modelCalls` 同一套版本声明语义）。每一项是一个
+                    JSON 对象的字符串形式，形如
+                    `{"model":"deepseek-v4-flash","provider":{"slug":"deepseek"},"thinkingMode":"on","reasoningEffort":"high","thinkingBudgetTokens":1024,"tools":["Claude Code"],"quantization":"fp8"}`。
+
+                    为什么同样按项 JSON 编码：multipart 的字段值只能是字符串，理由与
+                    `modelCalls` 相同。
+
+                    - `model`（必填）：模型指称（slug / 展示名 / 别名，大小写不敏感），
+                      与 `modelSlugs` 走同一套解析；解析不到一律 400。**一条生成配置也算
+                      该模型的声明**（与 `modelCalls` 相同），同一模型重复出现时后一条覆盖
+                      前一条。
+                    - `provider`（可空）：服务商，两种形态二选一：
+                      - 目录服务商：`{"slug":"deepseek"}`，slug 必须是 `providers` 表里
+                        `status='active'` 的条目，否则 400；此时不能再给 `name` / `kind`。
+                      - 自定义服务商：`{"name":"本地 Ollama","kind":"self_hosted"}`，
+                        `name` 与 `kind` 必须同时给出；`kind` 取
+                        `official` / `aggregator` / `self_hosted` / `other`。自定义名称只
+                        存在这一版的声明上，不写入 `providers` 主数据。
+                      - 留空或 `null` = 未填写服务商。
+                      服务商名称是公开的自述标签，不能是网址或含凭据（含 `://`、`@`、
+                      `?`、`#` 或控制字符）——私人接口地址与凭据不进公开契约。
+                    - `inferenceProvider`（可空）：使用聚合平台时另填的实际推理提供方
+                      （自由文本，最长 100 字）；自动路由不清楚时留空，不推断。
+                    - `thinkingMode`（可空）：`on` / `off` / `auto` / `unknown`；留空
+                      表示未声明（响应为 `null`），显式选「未知」写 `unknown`，两者不混用。
+                    - `reasoningEffort`（可空）：推理强度档位，按模型原生档位原样填写
+                      （如 `low` / `medium` / `high` / `max`，也允许自定义值，最长 64 字）；
+                      不做枚举校验、不把未知值映射成默认档位。
+                    - `thinkingBudgetTokens`（可空）：按 token 设置思考预算时的正整数
+                      （1–10000000）。
+                    - `tools`（可空）：使用工具名称数组（最多 20 项，每项 1–64 字）。
+                    - `quantization`（可空）：量化方式（如 `fp8` / `Q4_K_M`，最长 64 字）。
+                    - `thinkingMode = "off"` 时**禁止**同时给 `reasoningEffort` 或
+                      `thinkingBudgetTokens`（400）：关闭思考后不留下残留档位。
+
+                    最多 50 条，单条 JSON 最长 4096 个字符；不传或空数组合法（未填写配置）。
+                    任何未知键、类型错误、取值越界一律 400。模型版本继续复用
+                    `modelCalls.checkpoint`，不在 `modelConfigs` 重复。
+                  items:
+                    type: string
+                    maxLength: 4096
+                  maxItems: 50
+
                 modelProposals:
                   type: array
                   description: |
@@ -1048,7 +1095,106 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 包内容不合格（空包、必需入口缺失或选择无效、压缩炸弹、成员过多等）
+          description: 包内容不合格（空包、必需入口缺失或选择无效、成员路径超过 500 字符、压缩炸弹、成员过多等）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 存储或数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/demos/package-inspection:
+    post:
+      operationId: inspectDemoPackage
+      tags: [作品]
+      summary: 检查 ZIP 包（候选入口与安全文件清单，不创建草稿）
+      description: |
+        需要登录。上传一个 ZIP 包做提交前检查：复用投稿 / 换包同一套上传上限、
+        解压安全校验（路径、软链、隐藏文件、成员数、解压体积、压缩比、成员相对路径最长 500 字符）
+        与候选入口规则，返回包内容格式、自动选用的根入口、全部候选入口与安全文件清单。
+
+        **不创建草稿、不进入审核队列、不执行包内代码**；临时暂存目录在请求结束时清理。
+        只有唯一且位于根目录的 `index.html` 或 `index.htm` 会自动填入 `entryPath`；
+        子目录候选或存在多个候选时 `entryPath` 为 `null`、全部候选项列在 `candidates`，
+        由作者明确确认；没有候选时 `candidates` 为空数组，不生成虚假入口路径。
+        提交与换包仍由 `POST /api/v1/demos` / `PUT /api/v1/demos/{slug}` 按同样的规则强校验。
+
+        包内成员按内容清单口径列出（最多 500 条，完整计数见 `fileCount` / `totalBytes`）；
+        内部原始包 `source.zip` 不在文件清单与计数里。成员相对路径按 Unicode 字符计最长 500，
+        超过的包按 422 拒绝且不截断，因此 `entryPath`、`candidates` 与 `files[].path` 都不会超过 500 字符。
+
+        限流（#872，按登录账号的进程内内存限额，仅当前 API 进程有效、不跨实例/重启共享）：
+        同一账号 5 次/分钟且 20 次/小时（滑动窗口；被并发拒绝或返回 429 不计数，准入后
+        解析/落盘/解压失败也计数）；同时在途检查每账号 1 路、全进程 4 路。超限在读取
+        请求体、落临时文件与解压之前立即返回 429 `rate_limited` 与 `Retry-After`
+        （频率为窗口剩余秒数，并发已满为 1 秒），不排队；名额在请求结束、失败或取消时释放。
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [package]
+              properties:
+                package:
+                  type: string
+                  format: binary
+                  description: 待检查的 ZIP 包（其余形态返回 415）
+      responses:
+        '200':
+          description: 检查结果（不落库）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageInspection'
+        '400':
+          description: 请求格式不对或缺少作品文件 package
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 包体积超过上限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: 不是支持的 ZIP 包
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 包内容不合格（空包、损坏、非法路径、成员路径超过 500 字符、成员/体积/压缩比超限等）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: |
+            检查频率超限（同一账号 5 次/分钟或 20 次/小时）或并发已满（每账号 1 路、
+            全进程 4 路）；在读取上传体与解压之前拒绝，不排队。频率超限时 `Retry-After`
+            为窗口剩余秒数，并发已满时为 1 秒。
+          headers:
+            Retry-After:
+              description: 建议等待秒数（≥1）
+              schema:
+                type: integer
+                minimum: 1
           content:
             application/json:
               schema:
@@ -1432,6 +1578,20 @@ paths:
                     maxLength: 2048
                   maxItems: 50
 
+                modelConfigs:
+                  type: array
+                  description: |
+                    这一版的生成配置，语义是**整体替换**；每一项的形状、校验与公开口径与
+                    `POST /api/v1/demos` 的同名字段完全相同。
+
+                    改稿时**未带某模型的 `modelConfigs` 时，沿用上一版给该模型记的配置**
+                    （与 checkpoint 的带过来策略一致，防止只改标题的旧客户端把配置静默抹掉）；
+                    请求里显式给了该模型的配置项就按该项整体覆盖（只写 `model` 即显式清空）。
+                  items:
+                    type: string
+                    maxLength: 4096
+                  maxItems: 50
+
                 modelProposals:
                   type: array
                   description: |
@@ -1499,7 +1659,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 包内容不合格
+          description: 包内容不合格（含成员路径超过 500 字符等）
           content:
             application/json:
               schema:
@@ -1970,11 +2130,35 @@ paths:
       description: |
         消费验证码，把账号从 `pending` 推到 `active`，并给主邮箱盖上 `verified_at`。
 
-        **成功后不自动登录**：这一步证明的是邮箱归属，不是身份。用户拿着刚验证过的
-        邮箱再登录一次，才拿到会话——两个动作各自只做一件事。
+        **默认不自动登录（兼容旧客户端）**：`autoLogin` 缺省或为 `false` 时，成功后返回
+        `204`，不创建会话。
 
-        已经验证过的账号再提交一次直接返回 204（幂等，不消费码）：用户可能刷新页面
-        重提交，回一句「验证码不对」只会让他以为码坏了。
+        **首次注册连续流程**：请求体带 `autoLogin: true`，且本次请求确实把账号从
+        `pending` 激活为 `active` 时，激活先提交，随后尝试创建会话并 `Set-Cookie`
+        下发，返回 `200` + 当前用户 `Me`。仅实际完成首次激活才创建会话：已经验证过的
+        账号重复提交（重放验证码）仍返回 `204`（幂等，不消费码），不新建会话。
+
+        **自动登录失败降级**：首次激活已成功后，若创建会话或回读新会话/账号信息失败，
+        保留邮箱已验证与账号 `active` 的激活结果；本次为自动登录新建但无法交付的会话会被
+        吊销清理（精确按新会话 ID，不影响该账号或其他账号已有会话），响应返回 `204`、
+        不下发 cookie。因此 `autoLogin: true` 收到 `204` 表示「邮箱已验证，但本次未建立
+        会话」：前端应提示「邮箱已验证，请手动登录」并给出手动登录入口（或按现有 204 流程
+        跳转登录页），不要继续引导用户重复验证；用户用原验证码重试仍得到幂等 `204`，
+        用邮箱和密码登录即可恢复。`503` 只表示邮箱验证/激活事务本身失败（此时账号未激活）。
+
+        **跨设备与注册上下文**：注册上下文就是待验证账号加有效验证码，不绑定浏览器。
+        任何设备提交正确验证码完成首次激活，都会在**该设备**建立会话；原设备不会被
+        远程登录。验证码过期、已使用或账号已被激活时不新建会话，回到登录页即可。
+
+        **已有其他账号会话**：请求带 `autoLogin: true` 且浏览器当前携带有效会话时，
+        若目标邮箱不属于该会话账号（包括不存在、已注销、已注册待验证或已验证的其他账号），
+        统一返回 `409`。该判定先于目标账号状态分流，不泄露目标邮箱是否注册过；
+        **不消费验证码、不改变账号状态、不覆盖原会话**——避免在用户不知情的情况下切换账号。
+        目标就是当前账号自身时继续正常验证流程（已验证幂等 204）。请先退出当前账号再验证。
+
+        未触发上述会话冲突时，验证码错误、过期、账号不存在或已注销统一返回 `401`
+        （不区分原因），不激活账号、不创建会话。账号状态不是 `pending`（如 `banned` /
+        `suspended`）时只完成邮箱验证，不创建会话。
       requestBody:
         required: true
         content:
@@ -1982,8 +2166,25 @@ paths:
             schema:
               $ref: '#/components/schemas/VerifyEmailRequest'
       responses:
+        '200':
+          description: |
+            `autoLogin: true` 且本次请求实际完成首次激活（`pending → active`）：
+            已为该账号建立会话并通过 `Set-Cookie` 下发，响应体为当前用户 `Me`。
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
         '204':
-          description: 验证通过（或本来就已通过）
+          description: |
+            邮箱已验证（或账号本来就已通过），但本次没有建立登录会话。包括：未传
+            `autoLogin` 或传 `false`（兼容旧客户端）；账号已验证/重复提交（幂等，不消费码）；
+            账号状态不是 `pending`（只完成邮箱验证）；以及 `autoLogin: true` 首次激活已成功
+            但自动登录失败（建会话或回读失败，激活结果保留、本次未交付会话已吊销）。
+            无响应体、无 `Set-Cookie`。`autoLogin: true` 收到本响应时，前端应明确提示
+            「邮箱已验证，请手动登录」并提供登录入口，不要继续引导重复验证。
         '400':
           description: 邮箱格式不对或没填验证码
           content:
@@ -1991,7 +2192,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: 验证码不对或已过期（`code` 为 `unauthorized`）
+          description: 验证码不对或已过期（`code` 为 `unauthorized`）；不创建会话
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            请求带 `autoLogin: true`，浏览器当前携带其他账号的有效会话；判定先于目标
+            账号状态分流——目标邮箱不存在、已注销、待验证或已验证都返回同一 409，
+            不泄露是否注册过。为避免意外切换账号，本次不消费验证码、不改变账号状态、
+            不覆盖原会话；请先退出当前账号。
           content:
             application/json:
               schema:
@@ -2061,7 +2272,9 @@ paths:
       summary: 注册
       description: |
         建账号并发一封验证邮件。**注册完不是登录态**：账号落在 `pending`，要先去
-        `POST /api/v1/auth/verify-email` 证明邮箱是自己的，之后才能登录。
+        `POST /api/v1/auth/verify-email` 证明邮箱是自己的。首次验证时带
+        `autoLogin: true` 可在激活账号后尝试建立会话并返回 `Me`；不带或自动登录失败
+        （返回 `204`）则邮箱已验证但需手动登录。
 
         为什么这么设计：没有这一步时「邮箱」只是用户随手敲的字符串，抢注别人的邮箱
         会让真正的主人在注册时撞 409，更麻烦的是找回密码——重置码寄往一个不属于
@@ -3835,6 +4048,53 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           description: 作品未上架或没有公开 `listed` 渠道（如待审、草稿、已下架或仅非公开直链）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/admin/channels:
+    get:
+      operationId: listAdminChannels
+      tags: [治理]
+      summary: 渠道主数据（可选渠道与已停用渠道）
+      description: |
+        管理端专用：返回 `channels` 主数据表里的全部渠道（code / name / status），
+        按 `sort`、`code` 排序。
+
+        与 `GET /api/v1/admin/demos/{slug}/channels` 的区别：那个读的是**这件作品
+        已发布到哪些渠道**（`demo_channels` 行，含可见性与语言），只回答作品与渠道
+        的关系；这个读的是**渠道本身的可选集合**——发布面板和渠道面板的可选项都从
+        这里来，不写死 `deep` / `astra`。
+
+        `status='active'` 才是当前可选渠道；`status='deprecated'` 仍会返回，供管理
+        界面给已经挂在旧渠道上的作品显示渠道名（这些渠道不能新发布或新上架）。
+
+        权限：持 `demo.publish`（发布面板）或 `demo.curate`（渠道展示 / 上架撤下）
+        任一即可读；这是只读主数据，真正的渠道写入与发布校验仍在服务端。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 渠道主数据（没有渠道时是空数组）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelMasterList'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 既没有 `demo.publish` 也没有 `demo.curate` 权限
           content:
             application/json:
               schema:
@@ -8014,6 +8274,18 @@ components:
 
                 `null` 不等于「最新版」：作者没填、插件没上报、或者这行是更早写入的。
                 展示必须落到「未固定」。
+            generationConfig:
+              nullable: true
+              allOf:
+                - $ref: '#/components/schemas/GenerationConfig'
+              description: |
+                这一版给这个模型记录的**生成配置**（#831）；未填写时缺省（或 `null`）。
+
+                只有作品详情里可能非空——配置挂在「作品版本 × 模型」这条关系上
+                （见 `DemoDetail.models`）；模型目录接口不返回它（缺省 / `null`）。
+                作者看当前版本、访客看对外版本，与 `checkpoint` 同一口径。
+                内容全部是作者自述：未填/未知不推断成默认档位；服务商只给可公开的
+                `slug` / `name` / `kind`，不含内部数字 id、接口地址或凭据。
 
     ModelCheckpoint:
       type: object
@@ -8033,6 +8305,87 @@ components:
 
             不设「不能晚于今天」的校验：上游常常只给到月份，编一个准确日期比空着更假。
             未来日期也不拒（时钟回拨有过先例），展示时按「未发布」处理。
+
+    ProviderRef:
+      type: object
+      additionalProperties: false
+      description: |
+        生成配置里的公开服务商信息：只含可公开的标识与展示名，不含内部数字 id、
+        接口地址或凭据。
+      required: [slug, name, kind]
+      properties:
+        slug:
+          type: string
+          maxLength: 64
+          description: 目录服务商 slug；作者自定义的服务商为空串
+        name:
+          type: string
+          maxLength: 100
+          description: 公开展示名（目录服务商取 `providers.name`，自定义取作者自述名称）
+        kind:
+          type: string
+          maxLength: 16
+          description: |
+            服务商类型：`official`（官方）/ `aggregator`（聚合平台）/
+            `self_hosted`（自部署）/ `other`（其他）。
+            这里不写成 OpenAPI enum：新增枚举值会让 oapi-codegen 与既有枚举常量撞名
+            （`other` / `unknown`），把全仓引用一起改名；取值仍由服务端与库层 CHECK 校验。
+
+    GenerationConfig:
+      type: object
+      additionalProperties: false
+      description: |
+        一个模型在某一版上的可选生成配置（#831），全部字段都是作者自述。
+        未填写字段为 `null`；`thinkingMode = "off"` 时 `reasoningEffort` 与
+        `thinkingBudgetTokens` 必为 `null`。未知 / 自定义推理强度原样保留，
+        不推断成任何默认档位。
+      required: [provider, inferenceProvider, thinkingMode, reasoningEffort, thinkingBudgetTokens, tools, quantization]
+      properties:
+        provider:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/ProviderRef'
+          description: 服务商；未填写为 `null`
+        inferenceProvider:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: 使用聚合平台时的实际推理提供方（作者自述）；未填写或自动路由不清楚时为 `null`
+        thinkingMode:
+          type: string
+          nullable: true
+          maxLength: 16
+          description: |
+            思考模式：`on`（开启）/ `off`（关闭）/ `auto`（自动）/ `unknown`（未知）。
+            `null` = 未声明，`unknown` = 作者显式标注未知；两者不混用。
+            显式未知不推断成任何默认档位。
+            这里不写成 OpenAPI enum：`unknown` 会与既有枚举常量撞名，导致 oapi-codegen
+            给既有枚举常量整体改名；取值仍由服务端与库层 CHECK 校验。
+        reasoningEffort:
+          type: string
+          nullable: true
+          maxLength: 64
+          description: 推理强度原样值（如 `low` / `medium` / `high` / `max` 或自定义）；未填写或 `thinkingMode=off` 时为 `null`
+        thinkingBudgetTokens:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 10000000
+          description: 思考预算 token 数；未填写或 `thinkingMode=off` 时为 `null`
+        tools:
+          type: array
+          nullable: true
+          maxItems: 20
+          description: 使用工具名称；未填写时为 `null`
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+        quantization:
+          type: string
+          nullable: true
+          maxLength: 64
+          description: 量化方式（如 `fp8` / `Q4_K_M`）；未填写时为 `null`
 
     ModelList:
       type: object
@@ -8350,6 +8703,10 @@ components:
         - type: object
           additionalProperties: false
           required: [description, updatedAt, demoType, downloadable, canEdit, lifecycleActions, viewCount, downloadCount, author, publishedAt, models, moderationState, rating]
+          description: |
+            作品详情。`files` / `fileCount` / `totalBytes` 是本版清单的安全视图：
+            作者与审核看当前版本，访客看对外版本；墓碑态与已删除态为空数组 / 零值；
+            隐藏内部 `source.zip` 行，路径已通过解压安全校验，不暴露哈希与存储 key。
           properties:
             description:
               type: string
@@ -8441,11 +8798,38 @@ components:
                 - 空数组是正常状态：作品可以不声明模型（展示件未必用了模型）
                 - 墓碑态恒为空数组：墓碑不承载内容，也就不承载「用了什么模型」
                 - 每一项就是目录里的那个 `Model`（同一个 schema），只是这一份的
-                  `checkpoint` 可能非空——版本挂在「作品 × 模型」这条关系上，
-                  目录那份没有这个概念，所以那边恒为 `null`
+                  `checkpoint` 与 `generationConfig` 可能非空——两者都挂在「作品版本 × 模型」
+                  这条关系上，目录那份没有这个概念，所以那边恒为 `null` / 缺省
                 - `checkpoint` 为 `null` 时展示必须落到「未固定」：**不得**当成最新版
+                - `generationConfig` 为缺省 / `null` 表示作者未填写生成配置；按版本返回，
+                  作者看当前版本、访客看对外版本，改稿未过审前公开页仍是原版配置
               items:
                 $ref: '#/components/schemas/Model'
+            files:
+              type: array
+              maxItems: 500
+              description: |
+                当前可见版本的安全文件清单（普通成员，排除内部 `source.zip` 行），
+                按 `path` 升序，最多返回 500 条；完整数量见 `fileCount`。
+                每项只含路径 / 字节数 / MIME，不含哈希与存储 key，也不生成可预览成员链接。
+                可选字段：老服务端不返回它时，界面按空列表处理。
+              items:
+                $ref: '#/components/schemas/DemoFile'
+            fileCount:
+              type: integer
+              minimum: 0
+              description: |
+                当前可见版本的完整普通成员数（不含内部 `source.zip`），不因 `files`
+                的 500 条展示上限而截断；墓碑态、已删除态与没有版本时为 0。
+                可选字段：老服务端不返回它时按 0 处理。
+            totalBytes:
+              type: integer
+              format: int64
+              minimum: 0
+              description: |
+                当前可见版本全部普通成员的解压后总字节数（不含内部 `source.zip`）；
+                墓碑态、已删除态与没有版本时为 0。
+                可选字段：老服务端不返回它时按 0 处理。
             moderationState:
               type: string
               enum: [pending, approved, rejected]
@@ -8547,6 +8931,77 @@ components:
           minimum: 0
           description: 满足条件的总条数（不是当前页条数）
 
+    DemoFile:
+      type: object
+      additionalProperties: false
+      required: [path, size, mime]
+      description: |
+        安全文件清单的一项。只读清单里的相对路径 / 字节数 / MIME，
+        不包含 blob 哈希、存储 key 或可执行链接；`path` 已经过解压路径安全校验，
+        超过 500 字符的成员路径在解压阶段按 422 拒绝（不截断）。
+      properties:
+        path:
+          type: string
+          maxLength: 500
+          description: 包内相对路径（`/` 分隔，与清单写入时的归一化口径一致；超长成员不会出现在清单里）
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 解压后字节数
+        mime:
+          type: string
+          maxLength: 128
+          description: 按扩展名登记的类型；只用于展示，不用于响应头
+
+    PackageInspection:
+      type: object
+      additionalProperties: false
+      required: [format, entryPath, candidates, fileCount, totalBytes, files]
+      description: |
+        提交前检查 ZIP 包的结果（不创建草稿、不执行包内代码）。检测规则与投稿 / 换包
+        共用同一处 `classifyZip` 与解压安全校验：候选入口是全部 basename 为
+        `index.html` 或 `index.htm` 的相对路径（按路径排序）；只有唯一且位于根目录的
+        候选会自动写入 `entryPath`，子目录或歧义候选只出现在 `candidates` 里，
+        `entryPath` 为 `null`，不会自动执行。成员相对路径按 Unicode 字符计最长 500，
+        超长的包按 422 拒绝，不会截断 `entryPath` / `candidates` / `files[].path`。
+      properties:
+        format:
+          type: string
+          enum: ['zip:html', 'zip:godot', 'zip:download']
+          description: |
+            按包内容检测的格式：同时含引擎脚本（`.wasm` / `.asm.js`）与资源包（`.pck`）
+            时为 `zip:godot`；有候选入口时为 `zip:html`；无候选入口时为 `zip:download`。
+            它描述包本身，不代表已经替作者确认入口；提交时的类型与入口校验仍由服务端执行。
+        entryPath:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: |
+            自动选用的入口：仅当包内只有一个候选且该候选位于根目录时返回；子目录、
+            多候选或没有候选时为 `null`。不生成虚假入口路径。
+        candidates:
+          type: array
+          description: 包内全部候选入口的相对路径（`index.html` / `index.htm`），按路径排序；没有时为 `[]`。
+          items:
+            type: string
+            maxLength: 500
+        fileCount:
+          type: integer
+          minimum: 0
+          description: 完整普通成员数（不含内部 `source.zip`），不因 `files` 的 500 条展示上限而截断
+        totalBytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 完整普通成员的解压后总字节数（不含内部 `source.zip`）
+        files:
+          type: array
+          maxItems: 500
+          description: 安全文件清单（按 path 排序，最多 500 条）
+          items:
+            $ref: '#/components/schemas/DemoFile'
+
     SubmissionResult:
       type: object
       additionalProperties: false
@@ -8609,6 +9064,12 @@ components:
           description: |
             当前版本的审核态，作者视角给真实值。
             与 `lifecycleState` 正交：`published` + `pending` = 复审中的已上线作品。
+        downloadOnly:
+          type: boolean
+          description: |
+            当前版本是仅下载 ZIP 时为真（按这一版的 `demo_type` 与已确认入口判定）。
+            作者草稿列表据此避免给出无效的预览链接。
+            可选字段：老服务端不返回它时按 `false` 处理。
         deletedAt:
           type: string
           format: date-time
@@ -8643,6 +9104,36 @@ components:
         total:
           type: integer
           minimum: 0
+
+    ChannelMaster:
+      type: object
+      additionalProperties: false
+      required: [code, name, status]
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          description: 渠道 code（`channels.code`），与 `demo_channels.channel` 外键一致
+        name:
+          type: string
+          description: 渠道展示名（`channels.name`）
+        status:
+          type: string
+          enum: [active, deprecated]
+          x-enum-varnames: [ChannelActive, ChannelDeprecated]
+          description: |
+            `active` 是当前可选渠道；`deprecated` 已停用，不能新发布或新上架，
+            仍返回供已发布渠道展示名字。
+
+    ChannelMasterList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelMaster'
 
     DemoChannelRequest:
       type: object
@@ -8827,6 +9318,16 @@ components:
         code:
           type: string
           pattern: '^[0-9]{6}$'
+        autoLogin:
+          type: boolean
+          default: false
+          description: |
+            是否在本次请求实际完成首次邮箱验证（`pending → active`）时创建登录会话。
+            缺省 `false` 保持旧的 `204` 行为，不创建会话；浏览器注册后的连续验证流程传
+            `true` 以返回 `200 Me` 并 `Set-Cookie`。仅对本次真正完成激活的账号生效：
+            已验证账号、重复提交或验证码失败一律不创建会话。若首次激活成功但自动登录失败
+            （建会话或回读失败），激活结果保留、本次新会话被清理，响应降级为 `204`
+            （无 cookie）——客户端据此提示「邮箱已验证，请手动登录」，不要引导重复验证。
 
     VerifyEmailResendRequest:
       type: object
@@ -9894,9 +10395,18 @@ components:
           description: |
             进入当前队列的时间：待审队列是投稿时间；已通过待发布队列是通过审核的时间
             （`demos.updated_at`，demos 上没有单独的 reviewed_at）。
+        downloadOnly:
+          type: boolean
+          description: |
+            当前待审 / 待发布版本是仅下载 ZIP 时为真。为真时 `previewPath` 是空串，
+            审核页不应给出预览链接，而应展示仅下载说明与详情页文件清单。
+            可选字段：老服务端不返回它时按 `false` 处理。
         previewPath:
           type: string
-          description: 作品入口的相对地址，审核员直接拼到本站域名后使用
+          description: |
+            作品入口的相对地址，审核员直接拼到本站域名后使用。
+            仅下载版本没有可运行的入口，这里返回空串而不是虚假的 `/preview/...` 路径；
+            预览服务对这类版本的所有成员仍一律返回 404。
 
     ReviewDecision:
       type: object

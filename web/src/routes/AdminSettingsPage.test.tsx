@@ -39,6 +39,16 @@ const SAMPLE_ITEMS = [
     isOverridden: false,
     updatedAt: null,
   },
+  {
+    id: null,
+    key: 'demo.upload_extracted_mib',
+    valueType: 'number' as const,
+    description: '文件包累计解压大小上限 MiB',
+    value: 500,
+    defaultValue: 500,
+    isOverridden: false,
+    updatedAt: null,
+  },
 ];
 
 function renderPage(initialEntry = '/admin/settings') {
@@ -84,7 +94,11 @@ describe('AdminSettingsPage', () => {
 
     expect(await screen.findByText('demo.auto_approve')).toBeInTheDocument();
     expect(screen.getByText('demo.upload_package_mib')).toBeInTheDocument();
+    expect(screen.getByText('demo.upload_extracted_mib')).toBeInTheDocument();
     expect(screen.getByText('全局自动上架：新提交的作品跳过审核直接上架')).toBeInTheDocument();
+    expect(screen.getByText(/部署上限（UPLOAD_MAX_PACKAGE_MIB）中的较小值/)).toBeInTheDocument();
+    expect(screen.getByText(/解压安全硬上限中的较小值/)).toBeInTheDocument();
+    expect(screen.getAllByText(/保存成功后，新请求开始时读取/)).toHaveLength(2);
 
     const checkbox = screen.getByRole('checkbox');
     fireEvent.click(checkbox);

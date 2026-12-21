@@ -7,12 +7,12 @@
  * 当前范围：站点可用性、作品列表与详情、投稿与更新、审核队列与裁决、发布到渠道、
  * 生命周期（下架 / 重新上架 / 软删 / 恢复）、版本历史与回滚、浏览计数、模型目录、
  * 模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
- * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
+ * 作品榜与相关推荐、我的作品、渠道主数据与渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
  * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 109 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -49,6 +49,7 @@ import type {
   AppealDecision,
   AppealReviewResult,
   AuditLogList,
+  ChannelMasterList,
   DemoChannelList,
   DemoChannelRequest,
   DemoChannelResult,
@@ -746,6 +747,78 @@ const res = await fetch(getReplaceAdminFeaturedUrl(),
 
   const data: replaceAdminFeaturedResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as replaceAdminFeaturedResponse
+}
+
+
+export type listAdminChannelsResponse200 = {
+  data: ChannelMasterList
+  status: 200
+}
+
+export type listAdminChannelsResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type listAdminChannelsResponse403 = {
+  data: Error
+  status: 403
+}
+
+export type listAdminChannelsResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type listAdminChannelsResponseSuccess = (listAdminChannelsResponse200) & {
+  headers: Headers;
+};
+export type listAdminChannelsResponseError = (listAdminChannelsResponse401 | listAdminChannelsResponse403 | listAdminChannelsResponse503) & {
+  headers: Headers;
+};
+
+export type listAdminChannelsResponse = (listAdminChannelsResponseSuccess | listAdminChannelsResponseError)
+
+export const getListAdminChannelsUrl = () => {
+
+
+
+
+  return `/api/v1/admin/channels`
+}
+
+/**
+ * 管理端专用：返回 `channels` 主数据表里的全部渠道（code / name / status），
+ * 按 `sort`、`code` 排序。
+ *
+ * 与 `GET /api/v1/admin/demos/{slug}/channels` 的区别：那个读的是**这件作品
+ * 已发布到哪些渠道**（`demo_channels` 行，含可见性与语言），只回答作品与渠道
+ * 的关系；这个读的是**渠道本身的可选集合**——发布面板和渠道面板的可选项都从
+ * 这里来，不写死 `deep` / `astra`。
+ *
+ * `status='active'` 才是当前可选渠道；`status='deprecated'` 仍会返回，供管理
+ * 界面给已经挂在旧渠道上的作品显示渠道名（这些渠道不能新发布或新上架）。
+ *
+ * 权限：持 `demo.publish`（发布面板）或 `demo.curate`（渠道展示 / 上架撤下）
+ * 任一即可读；这是只读主数据，真正的渠道写入与发布校验仍在服务端。
+ * @summary 渠道主数据（可选渠道与已停用渠道）
+ */
+export const listAdminChannels = async ( options?: RequestInit): Promise<listAdminChannelsResponse> => {
+
+  const res = await fetch(getListAdminChannelsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAdminChannelsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listAdminChannelsResponse
 }
 
 

@@ -42,7 +42,7 @@
 | 统计 | **`DemoStat`** 独立表，可重建，不作为权威 |
 | 评分 | **`DemoRating`** 只增不改（撤销是 delete），聚合进 `DemoStat` |
 | 模型关联 | **挂 `DemoRevision`**（方案 B，见 §2.2 / §3.2.1）；demo 层 `demo_models` 是视图 |
-| 删除 | **软删除**（`deleted_at` + tombstone，30 天内可恢复）；**擦除**（`erased_at`，内容列清成 `NULL`、行永久保留）；派生物（目录 / OSS / blob）走 GC |
+| 删除 | **软删除**（`deleted_at` + tombstone，30 天内可恢复）；**擦除**（`erased_at`，内容列清成 `NULL`、行永久保留）；派生物（本地目录 / 对象文件 / blob）走 GC（异地备份不参与在线 GC，见 [部署.md](./部署.md) §11.4） |
 | 社区 | **`DemoExternalThread`** 只存外链标识，不复制帖子 |
 
 ### 0.1 DDL 方言与类型映射（C2）
@@ -148,7 +148,7 @@ flowchart TB
 | `description` | text | **是** | NULL | 可编辑。**内容列** |
 | `cover_url` | text | **是** | NULL | 当前版本封面（便于列表直读；≤500 字符）。**内容列** |
 | `cover_thumb_url` | text | **是** | NULL | 200 档小图（≤500 字符）。**内容列** |
-| `cover_inline` | bytea | **是** | NULL | ≤32 KiB 的内联封面（生命周期 §8.3）；超过就走 OSS。**内容列**，擦除置 NULL |
+| `cover_inline` | bytea | **是** | NULL | ≤32 KiB 的内联封面（生命周期 §8.3）；超过 32 KiB 落本地对象存储（`STORAGE_ROOT`）。**内容列**，擦除置 NULL |
 | `author_id` | bigint FK→users | 是 | NULL | NULL = 匿名 |
 | `guest_name` | text | 是 | NULL | 匿名展示名（≤64 字符） |
 | `current_revision_id` | bigint FK→demo_revisions（`ON DELETE SET NULL`） | 是 | NULL | 建库时可能还没有版本；版本被删时指针自动置空（见 `db/migrations/0006_demo_revision_fk.sql`） |
@@ -284,7 +284,7 @@ INDEX  (blob_hash)   -- GC 反查
 | `size` | bigint | 否 | 字节数 |
 | `mime` | text | 否 | （≤128 字符） |
 | `storage_key` | text | 否 | 物理位置，如 `blobs/ab/cd/abcd…`（≤500 字符） |
-| `backend` | text | 否 | `local` / `oss`（≤16 字符） |
+| `backend` | text | 否 | 历史 schema 取值 `local` / `oss`（≤16 字符）；当前实现只写 `local`，在线读路径不读 `oss` |
 | `created_at` | timestamptz | 否 | |
 | `last_ref_at` | timestamptz | 否 | GC 用：最近一次被引用 |
 
@@ -935,7 +935,7 @@ stateDiagram-v2
 | `pending` / `rejected` / `draft`（无已发布版本） | 未公开 | **404** | — | 作者本人与持 `demo.review` / `demo.publish` 的人走**带权限读路径**（#462，不套公开谓词） |
 | `deleted`（软删） | 作者/管理员删除 | 404 | — | 30 天内作者可恢复；管理员仍可查 |
 | **已擦除**（`erased_at` 非空） | 作者申请数据删除 | **404** | — | 内容列已 `NULL`，**不可恢复**；行仍在（Q11） |
-| GC 之后（派生物已删） | 派生物真删 | 404 | — | **行仍在**；目录 / OSS / blob 已不在，恢复只得空壳（409，治理域 §9.2） |
+| GC 之后（派生物已删） | 本地派生物真删 | 404 | — | **行仍在**；本地目录 / 对象文件 / blob 已不在（异地备份不参与在线读），恢复只得空壳（409，治理域 §9.2） |
 
 **tombstone 页一律不出**：作品内容、预览 iframe、下载、评分、评论/讨论入口、会话日志、时间线。
 
@@ -992,12 +992,20 @@ sequenceDiagram
     R-->>C: 201 {slug, revision, status}
 ```
 
+**自动化投稿鉴权（#817）**：`POST /api/v1/demos` 除现有网页会话外，支持作者在站内创建的可撤销受限 PAT（`Authorization: Bearer`，scope 仅 `demo:submit`）。作者只由服务端绑定账号映射 `users.id` 得出，仅当 API 识别到的表单 / 元数据字段中显式出现作者身份声明（如 `authorId`、`author`、`sub` 等）时返回 400 `invalid_param` 拒绝；作品包 / 元数据文件（ZIP 等）内的内容只作不可信作品内容，不解析为作者归属依据，也不因包内出现 author 字样而扫描拒绝；PAT 不继承账号角色权限，也不能编辑已有作品或调用生命周期 / 审核 / 发布 / 渠道 / 管理端端点；未授权、过期、撤销、账号受限按判定表拒绝，不建匿名作品。设计、判定表与审计口径见 [`Agent 投稿授权设计`](./Agent投稿授权设计.md)。
+
 #### 落地状态（2026-11-06）——幂等键与审核态读出
 
 - **幂等键已经真的接了**：`POST /api/v1/demos` 认一个可选的 `Idempotency-Key` 头（≤128 字符）。命中已有键时**不新建、连包都不解压**，直接回 **200** 与第一次那份回执（`slug` / `revNo` / 当前审核态），而不是 201——201 的语义是「又建了一条」。
 - **键在作者范围内唯一**（迁移 `0016_idempotency_per_author.sql`）。基线是 `UNIQUE (idempotency_key)`，全库一把钥匙：两个作者的脚本都用了 `"1"` 这种键时，第二个人拿到的不是重放而是别人的 slug。键是「这次调用」的标识，调用有主体，所以键空间按主体切分；改成复合唯一也让「报一个键就知道有没有人用过」不再成立。
 - **审核态对作者可见**：`DemoDetail.moderationState` 是 `pending|approved|rejected`。**作者看的是真实值**，访客恒为 `approved`——访客能看到详情的前提是「有对外版本」（`published_revision_id`），那一版的内容本来就是审过的；对他回 `pending` 只会让人以为作品没审完就上线了。字段与 `lifecycleState` 正交：一个说「审没审过」，一个说「在不在架上」。
 - **非法 UTF-8 回 400，不是 503**：标题 / 简介 / 类型 / 幂等键 / 模型标识都先过 `utf8.ValidString`。不挡的话这些字节会被送进 PG（22021），再落到 `writeDemoError` 的 default 变成「服务暂时不可用」——输入问题被说成我们这边坏了。真栈上第一次撞到它，是 Windows 的 curl 按 GBK 把中文标题发了出来。
+
+#### 落地状态（2026-12-18）——封面上传与像素上限尚未接入（#800）
+
+当前投稿与编辑的适用输入形态仍是作品文件或外链：`web` 收单文件 HTML/SVG 或 zip，`zip` 收可运行的 `zip:html` 或仅下载的 `zip:download`，`godot` 收 Godot zip，`model` 收单文件 GLB，`image` 收单文件 PNG/JPG/WebP，`link` 收外链。`POST /api/v1/demos` 与 `PUT /api/v1/demos/{slug}` 只接收 `package` / `externalUrl` / `entryPath` 等作品字段，**没有封面字段，也没有封面处理链路**。后端不做图片解码、缩略图或 EXIF 处理，`demos.cover_url` / `demos.cover_thumb_url` / `demos.cover_inline` 与 `demo_revisions.cover_url` / `demo_revisions.cover_inline` 只有读路径与种子数据，没有应用写入方；`image` 类型上传的图片是作品本体，同样不经过封面像素上限校验。
+
+因此 `demo.cover_max_megapixels`（DEMO-005 的目标上限，默认 `40`）从保存到消费没有业务读取路径；按设置域设计 D12 与迁移 `db/migrations/0051_inactive_unwired_settings.sql` 已将 `setting_keys.is_active` 置为 `false`（键与已有 `site_settings` 值行保留）：`GET /api/v1/admin/settings` 不再返回该键，后台 `/admin/settings` 不再展示它，`PUT /api/v1/admin/settings` 返回 422。DEMO-005 的「超限拒绝并说明」仍未实现；本次不扩大上传能力，也不补封面处理。等封面上传与图片处理落地时，再由封面处理真正读取该键、加 migration 重新启用，并补默认值（`40`）与覆盖值（例如 `10`）的行为测试与超限 422 验收。
 
 ### 7.2 编辑（产生新版本）
 
@@ -1138,6 +1146,18 @@ sequenceDiagram
   渠道「已登记且启用」收进 `activeChannel`：发布与上架两条路径共用，副本数从 4 降到 0
   （`check-single-source` 的棘轮也跟着下拨）。
 
+**渠道主数据读取（#801）——可发布渠道不写死**
+
+发布面板与渠道面板以前各自写死 `deep` / `astra`，运营在 `channels` 主数据里新增或停用渠道后，界面选项不会跟着变。现在管理端从 `GET /api/v1/admin/channels` 读渠道主数据（`channels` 表全部行：`code` / `name` / `status`，按 `sort`、`code` 排序），与读「这件作品已发布到哪些渠道」的 `GET /api/v1/admin/demos/{slug}/channels` 分工明确：
+
+| 端点 | 回答什么 | 权限 |
+|---|---|---|
+| `GET /api/v1/admin/channels` | **渠道本身有哪些、哪些可选**（主数据，`active` 才是可选；`deprecated` 仍返回供已发布渠道显示名字，不能新发布 / 新上架） | `demo.publish` 或 `demo.curate` 任一 |
+| `GET /api/v1/admin/demos/{slug}/channels` | **这件作品已发布到哪些渠道**（`demo_channels` 行，含可见性 / 语言） | `demo.curate` |
+
+- 管理端唯一读取入口在 `web/src/features/admin/channel-master.ts`；发布面板（`web/src/features/admin/publish-card.tsx`）只用 `active` 渠道，并在主数据刷新发现选中渠道已停用时提示并改选可用渠道；渠道面板（`web/src/features/admin/channel-panel.tsx`）用主数据渲染已发布渠道名字与「上架到 …」按钮。
+- 读到主数据不等于能写：发布与上架的服务端校验（`backend/internal/domain/demo/channels.go` 的 `activeChannel`）保持不变，向已停用渠道发布 / 上架仍返回 400；界面在 400 后刷新主数据以收掉已停用渠道。
+
 ### 7.5 预览服务（版本化路径）
 
 ```mermaid
@@ -1146,7 +1166,7 @@ sequenceDiagram
     participant B as 浏览器
     participant P as /preview/{slug}/v{rev_no}/{path}
     participant DB as DB
-    participant S as 对象存储
+    participant S as 本地存储（STORAGE_ROOT）
 
     B->>P: GET style.css
     P->>DB: SELECT lifecycle_state, author_sub, current_rev_no FROM demos WHERE slug = :slug
@@ -1227,8 +1247,37 @@ removed）只有**作者本人**或持有 `demo.review` 权限的角色能看。
 投稿和换包各自确定入口。恢复时沿用目标版本的选择，复审期间公开访问沿用已发布版本。
 详情、回执和版本记录通过 `downloadOnly` 表示对应版本是否仅供下载。
 
+**提交前检查与安全文件清单（#835 补齐）**
+
+- `POST /api/v1/demos/package-inspection`：登录后上传单个 ZIP，复用投稿同一套上传上限、
+  解压安全校验与 `analyzeZip` / `classifyZip` 候选规则，返回内容格式 `format`
+  （`zip:html` / `zip:godot` / `zip:download`）、全部候选入口 `candidates`（basename 为
+  `index.html` / `index.htm` 的相对路径，按路径排序，无则 `[]`）与 `entryPath`
+  （仅唯一且位于根目录的候选自动填入，子目录 / 多候选 / 无候选为 `null`）。
+  成员相对路径归一化后按 Unicode 字符计最长 500 个字符；超过的包在解压阶段按非法路径
+  422 拒绝且不截断，因此 `entryPath` / `candidates` / `files[].path` 都不会超过契约
+  `maxLength: 500`，也与 `demo_revisions.entry_path` / `demo_revision_files.path` 的
+  500 字符约束一致。
+  它不创建草稿、不执行包内代码，也不替作者确认歧义或子目录入口；提交与换包仍由原端点强校验。
+- `GET /api/v1/demos/{slug}` 可选的 `files` 字段返回当前可见版本的安全文件清单
+  （每项 `path` / `size` / `mime`，按 `path` 排序，排除内部 `source.zip`，最多 500 条），
+  `fileCount` / `totalBytes` 给出不含展示截断的完整成员数与解压后总字节数；
+  权限沿用详情（作者 / 审核看当前版本，访客看对外版本；墓碑态、已删除态与没有清单行的旧版本
+  返回空清单与零值，不编造文件）。
+- 作者草稿列表 `MyDemoSummary` 与审核队列 / 收件箱 `ReviewQueueItem` 带可选 `downloadOnly`
+  （按当前版本 `demo_type` + `entry_path` 判定）。仅下载版本在审核队列里的 `previewPath`
+  是空串而不是虚假的 `/preview/...` 地址；页面隐藏预览入口与展示文件清单由 #836 跟进。
+- 包检查限流（#872）：`POST /api/v1/demos/package-inspection` 在 `identity.Me` 鉴权后、
+  `uploadLimitsFor` / 读取请求体 / 落临时文件 / 解压之前，经 `demo.Service` 的进程内限额器
+  按 `account.UserID` 申请名额与频率：同一账号 5 次/分钟且 20 次/小时（滑动窗口；429 与并发
+  拒绝不计数，准入后解析/解压失败也计一次）；在途并发每账号 1、全进程 4。超额不排队立即
+  429 `rate_limited` + `Retry-After`（频率给窗口剩余秒数、忙给 1 秒），请求结束/失败/取消
+  通过 `defer release` 释放名额，账号 A 不阻塞账号 B。限额器只在当前 API 进程内存中
+  （无迁移/无依赖），重启清空且不跨实例共享；当前单 API 部署下的边界与常量登记在
+  `docs/运行手册-可变常量.md` §7.13。既有投稿/换包路径不受此限流影响（已知松点第 65 条不变）。
+
 形态由 `backend/internal/domain/demo/shapes.go` 一处决定（`singleFileKinds` /
-`stagedName` / `isRootIndex` / `classifyZip`），投稿校验与预览都从它取值，读侧**不再自己推导**。
+`stagedName` / `isRootIndex` / `analyzeZip` / `classifyZip`），投稿、提交前检查与预览都从它取值，读侧**不再自己推导**。
 门禁 `check-single-source` 把这些文件名的字面量登记成一类判定：除该文件外出现即红。
 
 **可预览版本不带文件名时返回 302，不直接回字节**：跳到
@@ -1301,7 +1350,7 @@ sequenceDiagram
 
     Note over G: 定期任务（治理域 §9.3）
     G->>DB: 找 gc_queue 到期的行（purge_after <= now() AND purged_at IS NULL）
-    G->>G: 删目录 / OSS 对象 / 无引用的 blob
+    G->>G: 删本地目录 / 对象文件（oss_object）/ 无引用 blob
     G->>DB: UPDATE gc_queue.purged_at（+ 写 audit purge）
 ```
 
@@ -1320,11 +1369,18 @@ sequenceDiagram
 ├── blobs/
 │   └── ab/cd/abcdef0123456789…      ← 内容块，无扩展名（mime 在 DB）
 └── media/
-    ├── covers/{hash}.webp
-    │   ├── {hash}-thumb.webp
-    │   └── {hash}-card.webp
-    └── avatars/
+    ├── covers/{owner_type}/{owner_id}/
+    │   ├── {sha256}.webp
+    │   ├── {sha256}-thumb.webp
+    │   └── {sha256}-card.webp
+    └── avatars/{owner_id}/{content_hash}.webp
 ```
+
+**落地状态（2026-12-20，#838）——本地在线存储 / OSS 仅异地备份**：
+
+- 在线读写与分发只读本地 `STORAGE_ROOT`（当前实现：`blobs/<sha 前两位>/<sha256>` + 旧版本回退 `demos/{slug}/r{rev}/...`）；OSS 仅用于异地备份，不参与在线读取，上传、预览、下载、迁移都不依赖 OSS 读权限。
+- 上面的 `media/covers` / `media/avatars` 是目标布局（按归属目录 + 内容摘要命名，与生命周期 §8.2 一致）；当前还没有封面上传/头像托管写入方（见 §7.1 落地状态与已知松点 #84），只写 `blobs/`。`backend/internal/platform/storage/store.go` 的 `CoverKey`（`demos/{slug}/r{revNo}/cover.{ext}`）是未接线的旧布局，新封面不得再按它命名。未来写入本地存储，≤32 KiB 的可按生命周期 §8.3 内联，在线经站内端点或 CDN 回源本地读取，不读 OSS。
+- `gc_kinds` 的 `oss_object` 是历史 GC 键名，仍用于单个对象派生物（封面/缩略图等）；GC 只删本地在线派生物，异地备份保留 30 天为 #838 公开确认的设计目标（2026-12-20，实际能力由 #840 验证），删除传播与其余保留细节见 [部署.md](./部署.md) §11.4（实施建议/待确认）。
 
 ## 9. 不变量
 
@@ -1340,7 +1396,7 @@ sequenceDiagram
 10. `DemoChannel.(demo_id, channel)` 唯一；`visibility='listed'` 要求 `moderation_state='approved'`。✅ **唯一性靠 `uq_channel`，跨表那条靠两个触发器**（迁移 0009）：写渠道时校验父作品已审核，作品退回审核状态时校验没有上架中的渠道。
 11. `DemoStat` 可随时从 `DemoRating` 重建；不得作为唯一数据源。⬜ **语义，库里管不了**。
 12. `Demo.slug` 永久唯一；改名写入 `DemoSlugHistory` 并 301。
-13. 软删除的 `Demo` 不出现在任何公开查询。⬜ **查询口径**（靠 `ListPublishedDemos` 的 WHERE），不塞进 schema；**行永不物理删除**（台账 G19 Q11）——GC 只清派生物（目录 / OSS 对象 / 无引用 blob），擦除只清内容字段。已擦除的 `Demo` 与 revision 一律按 404（§6.4）。
+13. 软删除的 `Demo` 不出现在任何公开查询。⬜ **查询口径**（靠 `ListPublishedDemos` 的 WHERE），不塞进 schema；**行永不物理删除**（台账 G19 Q11）——GC 只清本地派生物（目录 / 对象文件（历史 kind `oss_object`）/ 无引用 blob），擦除只清内容字段。已擦除的 `Demo` 与 revision 一律按 404（§6.4）。
 14. 生成条件（模型 / 平台 / 平台配置 / 技能 / MCP）是 **revision 级事实**：每个 revision 的关联行只描述该版本；**历史版本可追溯**。demo 层只提供「当前版本」（`current_revision_id`）的派生值，不得作为独立事实源（见 §2.2 / §3.2.1）。
 
 ## 10. 与模型域的衔接

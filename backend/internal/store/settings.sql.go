@@ -17,6 +17,7 @@ SELECT
     k.value_type,
     k.is_active,
     COALESCE(s.value, k.default_value)::jsonb AS current_value,
+    k.default_value::jsonb AS default_value,
     s.id AS setting_id
 FROM setting_keys k
 LEFT JOIN site_settings s ON s.key = k.key
@@ -28,10 +29,11 @@ type GetSiteSettingForUpdateRow struct {
 	ValueType    string
 	IsActive     bool
 	CurrentValue []byte
+	DefaultValue []byte
 	SettingID    pgtype.Int8
 }
 
-// 读取单个站点参数的注册元数据与当前生效值，供 PUT 校验类型、停用态与审计 before 快照。
+// 读取单个站点参数的注册元数据与当前生效值，供 PUT 校验类型、停用态、收紧上限与审计 before 快照。
 func (q *Queries) GetSiteSettingForUpdate(ctx context.Context, key string) (GetSiteSettingForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getSiteSettingForUpdate, key)
 	var i GetSiteSettingForUpdateRow
@@ -40,6 +42,7 @@ func (q *Queries) GetSiteSettingForUpdate(ctx context.Context, key string) (GetS
 		&i.ValueType,
 		&i.IsActive,
 		&i.CurrentValue,
+		&i.DefaultValue,
 		&i.SettingID,
 	)
 	return i, err
@@ -168,8 +171,16 @@ WITH requested AS (
         ELSE jsonb_typeof(r.value) = k.value_type
     END
     AND CASE WHEN r.key = 'notify.retention_days' AND jsonb_typeof(r.value) = 'number'
-        THEN (r.value #>> '{}')::numeric <= (
-            SELECT (COALESCE(s.value, sk.default_value) #>> '{}')::numeric
+        THEN (r.value #>> '{}')::numeric BETWEEN 1 AND 36500
+         AND (r.value #>> '{}')::numeric = trunc((r.value #>> '{}')::numeric)
+         AND (r.value #>> '{}')::numeric <= (
+            SELECT CASE
+                WHEN s.value IS NOT NULL
+                 AND (s.value #>> '{}')::numeric BETWEEN 1 AND 36500
+                 AND (s.value #>> '{}')::numeric = trunc((s.value #>> '{}')::numeric)
+                    THEN (s.value #>> '{}')::numeric
+                ELSE (sk.default_value #>> '{}')::numeric
+            END
             FROM setting_keys sk
             LEFT JOIN site_settings s ON s.key = sk.key
             WHERE sk.key = 'notify.retention_days' AND sk.scope = 'site' AND sk.value_type = 'number'
@@ -192,6 +203,8 @@ type UpdateUserPreferencesParams struct {
 }
 
 // 校验与整批写入共用一条语句，且按键加锁，避免并发多键更新的锁顺序相反。
+// notify.retention_days 必须是 1..36500 的整数且不长于站点有效值；站点遗留非法值
+// 按读侧同一口径回退注册表默认值，避免写校验与清理读取看到两个不同的站点上限。
 func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPreferencesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateUserPreferences, arg.AccountID, arg.Preferences)
 	if err != nil {

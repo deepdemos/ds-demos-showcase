@@ -47,11 +47,11 @@ func (h *Handler) UpdateDemo(w http.ResponseWriter, r *http.Request, slug string
 		}
 	}
 
-	maxBytes := h.maxUploadBytes
-	if maxBytes <= 0 {
-		maxBytes = 200 << 20
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	// 按申诉预检之后、读请求体之前一次读取并冻结本次请求的上传上限；
+	// 后续上传、校验与解压都沿用这个快照。
+	uploadLimits := h.uploadLimitsFor(r.Context())
+	maxBytes := uploadLimits.MaxPackageBytes
+	r.Body = http.MaxBytesReader(w, r.Body, multipartBodyLimit(maxBytes))
 
 	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -83,7 +83,9 @@ func (h *Handler) UpdateDemo(w http.ResponseWriter, r *http.Request, slug string
 		// 表单里没带 modelSlugs 就等于「这一版不声明任何模型」。
 		ModelSlugs: formValues(r, "modelSlugs"),
 		// 端点上报同样是整体替换（#445 的 4d），校验与投稿共用领域层那一处。
-		ModelCalls:          formValues(r, "modelCalls"),
+		ModelCalls: formValues(r, "modelCalls"),
+		// 生成配置（#831）：未带某模型的配置项时领域层从上一版带过来，显式给了则整体覆盖。
+		ModelConfigs:        formValues(r, "modelConfigs"),
 		ModelProposals:      formValues(r, "modelProposals"),
 		ClassificationSlugs: formValues(r, "classificationSlugs"),
 	}
@@ -124,7 +126,7 @@ func (h *Handler) UpdateDemo(w http.ResponseWriter, r *http.Request, slug string
 	ctx, cancel := context.WithTimeout(r.Context(), demo.SubmitTimeout)
 	defer cancel()
 
-	res, err := h.demos.Update(ctx, in)
+	res, err := h.demos.UpdateWithLimits(ctx, in, uploadLimits)
 	if err != nil {
 		h.writeDemoError(w, err)
 		return
