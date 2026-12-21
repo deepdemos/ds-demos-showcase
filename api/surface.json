@@ -198,6 +198,54 @@
         "optional": false
       }
     },
+    "AdminFeedback": {
+      "authorName": {
+        "type": "string",
+        "optional": false
+      },
+      "body": {
+        "type": "string",
+        "optional": false
+      },
+      "createdAt": {
+        "type": "time.Time",
+        "optional": false
+      },
+      "handledAt": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "handledByName": {
+        "type": "string",
+        "optional": true
+      },
+      "id": {
+        "type": "int",
+        "optional": false
+      },
+      "status": {
+        "type": "AdminFeedbackStatus",
+        "optional": false
+      }
+    },
+    "AdminFeedbackList": {
+      "items": {
+        "type": "[]AdminFeedback",
+        "optional": false
+      },
+      "page": {
+        "type": "int",
+        "optional": false
+      },
+      "pageSize": {
+        "type": "int",
+        "optional": false
+      },
+      "total": {
+        "type": "int",
+        "optional": false
+      }
+    },
     "AdminInbox": {
       "approvedUnpublished": {
         "type": "[]ReviewQueueItem",
@@ -1638,6 +1686,26 @@
         "optional": true
       },
       "message": {
+        "type": "string",
+        "optional": false
+      }
+    },
+    "FeedbackReceipt": {
+      "createdAt": {
+        "type": "time.Time",
+        "optional": false
+      },
+      "id": {
+        "type": "int",
+        "optional": false
+      },
+      "status": {
+        "type": "FeedbackReceiptStatus",
+        "optional": false
+      }
+    },
+    "FeedbackSubmission": {
+      "body": {
         "type": "string",
         "optional": false
       }
@@ -3522,6 +3590,11 @@
       "pending",
       "rejected"
     ],
+    "AdminFeedbackStatus": [
+      "dismissed",
+      "open",
+      "resolved"
+    ],
     "AppealDecisionDecision": [
       "approve",
       "reject"
@@ -3659,6 +3732,9 @@
       "verification_required",
       "wrong_audience"
     ],
+    "FeedbackReceiptStatus": [
+      "open"
+    ],
     "HealthzStatus": [
       "ok"
     ],
@@ -3792,7 +3868,9 @@
     ],
     "ReviewDecisionDecision": [
       "approve",
-      "reject"
+      "dismiss",
+      "reject",
+      "resolve"
     ],
     "ReviewQueueItemModerationState": [
       "approved",
@@ -3800,11 +3878,14 @@
     ],
     "ReviewResultKind": [
       "demo",
+      "feedback",
       "proposal"
     ],
     "ReviewResultModerationState": [
       "approved",
-      "rejected"
+      "dismissed",
+      "rejected",
+      "resolved"
     ],
     "SetAdminUserStatusRequestStatus": [
       "active",
@@ -3827,6 +3908,11 @@
       "pending",
       "rejected"
     ],
+    "ListAdminFeedbackParamsStatus": [
+      "dismissed",
+      "open",
+      "resolved"
+    ],
     "ListAdminProposalsParamsStatus": [
       "approved",
       "pending",
@@ -3848,6 +3934,7 @@
     ],
     "ReviewEntityParamsKind": [
       "demo",
+      "feedback",
       "proposal"
     ],
     "ListDemosParamsSort": [
@@ -3955,6 +4042,11 @@
       "method": "ReplaceAdminFeatured",
       "pathParams": 0,
       "params": null
+    },
+    "GET /api/v1/admin/feedback": {
+      "method": "ListAdminFeedback",
+      "pathParams": 0,
+      "params": "ListAdminFeedbackParams"
     },
     "GET /api/v1/admin/inbox": {
       "method": "GetAdminInbox",
@@ -4303,6 +4395,11 @@
     },
     "GET /api/v1/featured": {
       "method": "ListFeaturedDemos",
+      "pathParams": 0,
+      "params": null
+    },
+    "POST /api/v1/feedback": {
+      "method": "SubmitFeedback",
       "pathParams": 0,
       "params": null
     },

@@ -14,12 +14,15 @@ import (
 //   - demo：id 是 slug，委托给已有的 demo 裁决逻辑（含权限、状态机、通知）。
 //   - proposal：id 是提案编号，校验权限后委托给 reviewProposalOne 做提案裁决
 //     （含状态校验、按 kind 的执行器与审计，驳回时仅 new_model 通知提交人）。
+//   - feedback：反馈裁决（resolve / dismiss），落状态 + 审计 + 通知提交人。
 //
 // 旧路径 /admin/reviews/demo/{slug} 保留为兼容别名；前端已改走这里。
 func (h *Handler) ReviewEntity(w http.ResponseWriter, r *http.Request, kind api.ReviewEntityParamsKind, id string) {
 	switch kind {
 	case api.ReviewEntityParamsKindDemo:
 		h.ReviewDemo(w, r, id)
+	case api.ReviewEntityParamsKindFeedback:
+		h.reviewFeedback(w, r, id)
 	case api.ReviewEntityParamsKindProposal:
 		proposalID, err := strconv.Atoi(id)
 		if err != nil || proposalID < 1 {
@@ -50,6 +53,6 @@ func (h *Handler) ReviewEntity(w http.ResponseWriter, r *http.Request, kind api.
 			Kind:            &kindValue,
 		})
 	default:
-		writeError(w, http.StatusBadRequest, api.InvalidParam, "kind 只能是 demo 或 proposal")
+		writeError(w, http.StatusBadRequest, api.InvalidParam, "kind 只能是 demo、proposal 或 feedback")
 	}
 }

@@ -36,6 +36,10 @@ const (
 	PermFeatured       = "demo.featured"
 	PermCurate         = "demo.curate"
 	PermProposalReview = "proposal.review"
+	// PermFeedbackReview 是审核队列里唯一不属于作品/提案的权限键（#522 反馈队列）。
+	// 与 demo.review / proposal.review 分开：反馈正文可能涉及对其他用户的投诉，
+	// 「能审作品」不等于「能读别人的投诉」。
+	PermFeedbackReview = "feedback.review"
 )
 
 var (
