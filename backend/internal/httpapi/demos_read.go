@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/api"
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -182,6 +183,12 @@ func (h *Handler) GetDemo(w http.ResponseWriter, r *http.Request, slug string) {
 		writeError(w, http.StatusNotFound, api.NotFound, "作品不存在")
 		return
 	}
+	// 安全文件清单与完整计数按「版本」取，口径同模型声明：作者与审核看当前版本，
+	// 访客看对外版本；墓碑态、已删除态与没有版本时保持空清单与零值。
+	files, fileCount, totalBytes := h.filesOf(ctx, row, viewerIsAuthor || viewerIsStaff, detail)
+	detail.Files = &files
+	detail.FileCount = &fileCount
+	detail.TotalBytes = &totalBytes
 	// 模型声明按「版本」取：访客看对外版本，作者看当前版本——与标题、简介同一口径。
 	// 墓碑态与已删除态 detailOf 已经把内容清空了，这里也不需要再取。
 	detail.Models = h.modelsOf(ctx, row, viewerIsAuthor || viewerIsStaff, detail)
@@ -203,6 +210,32 @@ func (h *Handler) GetDemo(w http.ResponseWriter, r *http.Request, slug string) {
 // canReadDemoAsStaff 使用服务端从当前角色展开的会话权限。审核和发布各有独立的写权限。
 func canReadDemoAsStaff(account identity.Account) bool {
 	return slices.Contains(account.Permissions, "demo.review") || slices.Contains(account.Permissions, "demo.publish")
+}
+
+// filesOf 取这一版的安全文件清单与完整计数：只读 path/size/mime（SQL 同时给出截断前的完整 fileCount/totalBytes），不暴露哈希与存储 key。
+func (h *Handler) filesOf(ctx context.Context, row store.GetDemoBySlugRow, viewerSeesCurrent bool, detail api.DemoDetail) ([]api.DemoFile, int, int64) {
+	files := []api.DemoFile{}
+	if detail.DemoType == "" {
+		return files, 0, 0
+	}
+	revID := row.PublishedRevisionID
+	if viewerSeesCurrent && row.CurrentRevisionID.Valid && row.CurrentDemoType != "" {
+		revID = row.CurrentRevisionID
+	}
+	if !revID.Valid || revID.Int64 <= 0 {
+		return files, 0, 0
+	}
+	rows, err := h.queries.ListRevisionFiles(ctx, store.ListRevisionFilesParams{RevisionID: revID.Int64, RowLimit: demo.MaxListedFiles})
+	if err != nil {
+		slog.Error("读版本文件清单失败", "slug", row.Slug, "err", err)
+		return files, 0, 0
+	}
+	count, total := 0, int64(0)
+	for _, f := range rows {
+		files = append(files, api.DemoFile{Path: f.Path, Size: f.Size, Mime: f.Mime})
+		count, total = int(f.FileCount), f.TotalBytes
+	}
+	return files, count, total
 }
 
 // modelsOf 取这一版声明的模型。
@@ -265,8 +298,9 @@ func (h *Handler) modelsOf(ctx context.Context, row store.GetDemoBySlugRow, view
 			CreatedAt:      m.CreatedAt,
 			UpdatedAt:      m.UpdatedAt,
 		}, aliases[m.ID])
-		// 只有详情这一路填 checkpoint：目录那份 Model 没有「用了哪一版」的概念。
+		// 只有详情这一路填 checkpoint 与生成配置：目录那份 Model 没有「用了哪一版」的概念。
 		item.Checkpoint = checkpointOf(m)
+		item.GenerationConfig = generationConfigOf(m)
 		out = append(out, item)
 	}
 	return out
@@ -288,6 +322,36 @@ func checkpointOf(m store.ListRevisionModelsRow) *api.ModelCheckpoint {
 		cp.ReleasedOn = &openapi_types.Date{Time: m.CheckpointReleasedOn.Time}
 	}
 	return &cp
+}
+
+// generationConfigOf 把这一版声明的生成配置摊成契约对象（#831）；全部未填返回 nil。
+// 服务商只从版本行的公开列构建 ProviderRef，不读 model_offerings 的 endpoint / base_url，也不带 provider_id。
+func generationConfigOf(m store.ListRevisionModelsRow) *api.GenerationConfig {
+	if m.ProviderName == "" && m.InferenceProvider == "" && m.ThinkingMode == "" && m.ReasoningEffort == "" && m.ThinkingBudgetTokens == 0 && len(m.ToolsUsed) == 0 && m.Quantization == "" {
+		return nil
+	}
+	cfg := &api.GenerationConfig{
+		InferenceProvider: ptrWhen(m.InferenceProvider != "", m.InferenceProvider),
+		ThinkingMode:      ptrWhen(m.ThinkingMode != "", m.ThinkingMode),
+		ReasoningEffort:   ptrWhen(m.ReasoningEffort != "", m.ReasoningEffort),
+		Quantization:      ptrWhen(m.Quantization != "", m.Quantization),
+		Tools:             ptrWhen(len(m.ToolsUsed) > 0, m.ToolsUsed),
+	}
+	if m.ProviderName != "" {
+		cfg.Provider = &api.ProviderRef{Slug: m.ProviderSlug, Name: m.ProviderName, Kind: m.ProviderKind}
+	}
+	if m.ThinkingBudgetTokens > 0 {
+		v := int(m.ThinkingBudgetTokens)
+		cfg.ThinkingBudgetTokens = &v
+	}
+	return cfg
+}
+
+func ptrWhen[T any](ok bool, v T) *T {
+	if ok {
+		return &v
+	}
+	return nil
 }
 
 // detailOf 决定「对外可见吗」与「是不是墓碑」，false 表示 404：
@@ -405,12 +469,14 @@ func detailOf(row store.GetDemoBySlugRow, viewerIsAuthor, viewerIsStaff bool) (a
 	//
 	// current_* 是 COALESCE 出来的空串——没有当前版本时（异常数据）
 	// 退回 demos 上的列，不要给作者一个空标题。
+	entry := row.PublishedEntryPath
 	if viewerIsAuthor || viewerIsStaff {
 		detail.Title = preferString(row.CurrentTitle, row.Title)
 		detail.Description = preferString(row.CurrentDescription, row.Description)
 		detail.CoverUrl = textPtr(row.CoverUrl)
 		if row.CurrentDemoType != "" {
 			detail.DemoType = row.CurrentDemoType
+			entry = row.CurrentEntryPath
 		} else {
 			detail.DemoType = row.DemoType
 		}
@@ -420,6 +486,8 @@ func detailOf(row store.GetDemoBySlugRow, viewerIsAuthor, viewerIsStaff bool) (a
 		detail.CoverUrl = textPtr(row.CoverUrl)
 		detail.DemoType = row.DemoType
 	}
+	only := demo.IsDownloadOnly(detail.DemoType, entry)
+	detail.DownloadOnly = &only
 	// 作者能不能接着改：作者本人 + 非墓碑 + 没被平台移除。
 	detail.CanEdit = viewerIsAuthor && !tombstone && state != api.LifecycleStateRemoved
 	// 与 canEdit 分开：canEdit 还要求「不是墓碑、没被移除」，

@@ -204,3 +204,48 @@ test('编辑作品时可顺带提交模型收录提案，原模型声明保持�
   ]);
   expect(await screen.findByText(/同时提交了 1 条模型收录提案/)).toBeInTheDocument();
 });
+
+test('换成 Godot 包时提交子目录入口并保留预览', async () => {
+  getDemo.mockResolvedValue({ status: 200, data: demo() });
+  updateDemo.mockResolvedValue({
+    status: 200,
+    data: { slug: 'demo-a', revisionNo: 2, downloadOnly: false },
+  });
+  renderPage();
+  fireEvent.change(await screen.findByLabelText('作品类型'), { target: { value: 'godot' } });
+  const file = new File(['zip'], 'game.zip', { type: 'application/zip' });
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+  fireEvent.change(screen.getByLabelText(/ZIP 入口路径/), { target: { value: 'game/index.html' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存并提交复审' }));
+  expect(await screen.findByRole('link', { name: '预览新版' })).toHaveAttribute(
+    'href',
+    '/preview/demo-a/',
+  );
+  expect(updateDemo.mock.calls[0][1]).toMatchObject({
+    demoType: 'godot',
+    package: file,
+    entryPath: 'game/index.html',
+  });
+});
+
+test('重新选包后清空旧入口，仅下载的新版不显示预览', async () => {
+  getDemo.mockResolvedValue({ status: 200, data: demo({ demoType: 'zip' }) });
+  updateDemo.mockResolvedValue({
+    status: 200,
+    data: { slug: 'demo-a', revisionNo: 2, downloadOnly: true },
+  });
+  renderPage();
+  await screen.findByDisplayValue('原标题');
+  function pick(name: string) {
+    const file = new File(['zip'], name, { type: 'application/zip' });
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+  }
+  pick('first.zip');
+  fireEvent.change(screen.getByLabelText(/ZIP 入口路径/), { target: { value: 'dist/index.html' } });
+  pick('second.zip');
+  expect(screen.getByLabelText(/ZIP 入口路径/)).toHaveValue('');
+  fireEvent.click(screen.getByRole('button', { name: '保存并提交复审' }));
+  expect(await screen.findByText(/本版仅供下载/)).toBeInTheDocument();
+  expect(updateDemo.mock.calls[0][1].entryPath).toBeUndefined();
+  expect(screen.queryByRole('link', { name: '预览新版' })).toBeNull();
+});

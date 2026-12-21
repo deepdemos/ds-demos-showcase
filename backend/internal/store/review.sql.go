@@ -200,7 +200,9 @@ SELECT d.id,
        d.description,
        d.updated_at,
        COALESCE(NULLIF(p.display_name, ''), p.username, '')::text AS author_name,
-       COALESCE(r.rev_no, 0)::int AS current_rev_no
+       COALESCE(r.rev_no, 0)::int AS current_rev_no,
+       COALESCE(r.demo_type, '')::text AS demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path
 FROM demos d
 LEFT JOIN users u ON u.id = d.author_id
 LEFT JOIN accounts a ON a.sub = u.sub
@@ -222,6 +224,8 @@ type ListApprovedUnpublishedDemosRow struct {
 	UpdatedAt    pgtype.Timestamptz
 	AuthorName   string
 	CurrentRevNo int32
+	DemoType     string
+	EntryPath    string
 }
 
 // 「已通过审核、还没发布」的队列（已知松点第 28 条）。
@@ -249,6 +253,8 @@ func (q *Queries) ListApprovedUnpublishedDemos(ctx context.Context, limit int32)
 			&i.UpdatedAt,
 			&i.AuthorName,
 			&i.CurrentRevNo,
+			&i.DemoType,
+			&i.EntryPath,
 		); err != nil {
 			return nil, err
 		}
@@ -340,7 +346,10 @@ SELECT d.id,
        d.description,
        d.created_at,
        COALESCE(NULLIF(p.display_name, ''), p.username, '')::text AS author_name,
-       COALESCE(r.rev_no, 0)::int AS current_rev_no
+       COALESCE(r.rev_no, 0)::int AS current_rev_no,
+       -- 当前待审版本是否仅下载：队列项据此隐藏虚假的预览路径。
+       COALESCE(r.demo_type, '')::text AS demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path
 FROM demos d
 LEFT JOIN users u ON u.id = d.author_id
 LEFT JOIN accounts a ON a.sub = u.sub
@@ -361,6 +370,8 @@ type ListPendingDemoReviewsRow struct {
 	CreatedAt    pgtype.Timestamptz
 	AuthorName   string
 	CurrentRevNo int32
+	DemoType     string
+	EntryPath    string
 }
 
 // 审核裁决（治理域 §7「审核契约」+ Demo 域 §7.3）。
@@ -390,6 +401,8 @@ func (q *Queries) ListPendingDemoReviews(ctx context.Context, limit int32) ([]Li
 			&i.CreatedAt,
 			&i.AuthorName,
 			&i.CurrentRevNo,
+			&i.DemoType,
+			&i.EntryPath,
 		); err != nil {
 			return nil, err
 		}

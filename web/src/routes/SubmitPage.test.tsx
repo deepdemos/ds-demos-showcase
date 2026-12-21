@@ -42,7 +42,7 @@ const classificationCatalog = {
 const demoTypes = vi.hoisted(() => ({
   items: [
     { code: 'web', name: '网页作品', formats: ['single:html', 'single:svg', 'zip:html'] },
-    { code: 'zip', name: '压缩包作品', formats: ['zip:html'] },
+    { code: 'zip', name: '压缩包作品', formats: ['zip:html', 'zip:download'] },
     { code: 'godot', name: 'Godot 游戏', formats: ['zip:godot'] },
     { code: 'image', name: '图片', formats: ['single:png', 'single:jpg', 'single:webp'] },
     { code: 'model', name: '三维模型', formats: ['single:glb'] },
@@ -450,3 +450,40 @@ test('外链地址不是 http(s) 时本地就挡住，不发请求', async () =>
   expect(await screen.findByText(/只能以 http/)).toBeInTheDocument();
   expect(submitDemo).not.toHaveBeenCalled();
 });
+
+test.each(['dist/index.htm', ''])(
+  'ZIP 投稿按作者选择提交入口「%s」，回执遵循服务端结果',
+  async (entry) => {
+    auth.me = { sub: 'x', username: 'u', displayName: 'U' };
+    auth.isLoading = false;
+    vi.mocked(submitDemo).mockResolvedValue({
+      status: 201,
+      data: {
+        slug: 'demo-a',
+        lifecycleState: 'draft',
+        moderationState: 'pending',
+        downloadOnly: !entry,
+      },
+    } as never);
+    renderAt('/submit');
+    fireEvent.change(screen.getByLabelText('标题'), { target: { value: '文件包' } });
+    fireEvent.change(await waitForType('zip'), { target: { value: 'zip' } });
+    const file = new File(['zip'], 'bundle.zip', { type: 'application/zip' });
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+    const input = screen.getByLabelText(/ZIP 入口路径/);
+    if (entry) fireEvent.change(input, { target: { value: entry } });
+    fireEvent.click(screen.getByRole('button', { name: '提交投稿' }));
+    await screen.findByRole('link', { name: '我的作品' });
+    const [body] = vi.mocked(submitDemo).mock.calls[0];
+    expect(body.demoType).toBe('zip');
+    expect(body.package).toBe(file);
+    expect(body.entryPath).toBe(entry || undefined);
+    const preview = screen.queryByRole('link', { name: '预览这条作品' });
+    if (entry) {
+      expect(preview).toHaveAttribute('href', '/preview/demo-a/');
+    } else {
+      expect(screen.getByText(/本版仅供下载/)).toBeInTheDocument();
+      expect(preview).toBeNull();
+    }
+  },
+);

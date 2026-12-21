@@ -1,7 +1,10 @@
 package demo
 
 import (
+	"fmt"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -9,7 +12,7 @@ import (
 // # 投稿形态：一个事实，一个出处
 //
 // 一次投稿会落成什么形状（单文件还是 zip、入口文件叫什么），**只由这里的
-// `singleFileKinds` 与 `stagedName` 决定**。别的任何地方都不许再推导一遍。
+// `singleFileKinds`、`stagedName` 与 `classifyZip` 决定**。别的任何地方都不许再推导一遍。
 //
 // 这条规矩是拿事故换来的：预览曾经在没有文件名时把入口写死成 index.html，
 // 而单文件 SVG 的入口叫 index.svg —— 于是「投稿成功、预览页 404」。
@@ -41,9 +44,14 @@ var singleFileKinds = map[string]string{
 	".webp": "webp",
 }
 
-// zipEntry 是 zip 包的入口文件名：`submit` 只认根目录下的它（或 `stagedName`
-// 归一后的同一名字）。压缩包不像单文件那样能「原件就是入口」，没有它就无从打开。
+// zipEntry 是网页包的标准入口名，短扩展名同样有效。
 const zipEntry = "index.html"
+
+// maxArchivePathLen 是 ZIP 成员相对路径（归一化后）与作者指定入口路径的字符数上限
+// （按 Unicode 码点计）。它与 OpenAPI 的 maxLength=500 及库表
+// demo_revisions.entry_path / demo_revision_files.path 的 CHECK 对齐；超长按
+// ErrBadPackage（422）拒绝，不截断路径。
+const maxArchivePathLen = 500
 
 // SubmitShape 描述一种**能被投稿的输入形态**，以及它落库之后的样子。
 //
@@ -106,16 +114,58 @@ func stagedName(fileName string) string {
 	return "index" + ext
 }
 
-// isRootIndex 判断 zip 里的某个相对路径是不是根目录的入口文件。
-//
-// 只有根目录的算入口：`dist/index.html` 是内容而不是入口——那样打开预览会直接
-// 看到一份没有静态资源的页面。要发布构建产物，请把 `dist` 里的东西作为根目录重新打包。
+// isRootIndex 只匹配文件名本身，子目录路径须由作者明确选择。
 func isRootIndex(rel string) bool {
 	switch rel {
 	case zipEntry, "index.htm":
 		return true
 	}
 	return false
+}
+
+// zipAnalysis 是 classifyZip 与提交前检查共用的唯一候选识别结果。
+type zipAnalysis struct {
+	// candidates 是全部 basename 为 index.html / index.htm 的相对路径（已排序、非 nil）。
+	candidates []string
+	// autoEntry 只在唯一候选位于根目录时非空；子目录或多候选必须由作者确认。
+	autoEntry string
+	engine    bool
+	pack      bool
+}
+
+// analyzeZip 只从已通过解压安全校验的成员里识别候选入口与 Godot 特征。
+// 提交校验与 package-inspection 共用它，避免两处对「什么是候选入口」各写一遍。
+func analyzeZip(files []string) zipAnalysis {
+	a := zipAnalysis{candidates: []string{}}
+	for _, name := range files {
+		if isRootIndex(path.Base(name)) {
+			a.candidates = append(a.candidates, name)
+		}
+		lower := strings.ToLower(name)
+		switch {
+		case strings.HasSuffix(lower, ".wasm"), strings.HasSuffix(lower, ".asm.js"):
+			a.engine = true
+		case strings.HasSuffix(lower, ".pck"):
+			a.pack = true
+		}
+	}
+	sort.Strings(a.candidates)
+	if len(a.candidates) == 1 && isRootIndex(a.candidates[0]) {
+		a.autoEntry = a.candidates[0]
+	}
+	return a
+}
+
+// contentFormat 按包内容判断可运行网页 / Godot / 仅下载，不因作者尚未确认入口而误报。
+func (a zipAnalysis) contentFormat() string {
+	switch {
+	case a.engine && a.pack:
+		return formatZip + "godot"
+	case len(a.candidates) > 0:
+		return formatZip + "html"
+	default:
+		return formatZipDownload
+	}
 }
 
 // 格式串是「类型允许什么」与「这份上传到底是什么」之间的对接词汇。
@@ -126,32 +176,46 @@ const (
 	// FormatURL 表示没有上传文件，作者给一个外部地址。
 	FormatURL = "url"
 
-	formatSingle = "single:"
-	formatZip    = "zip:"
+	formatSingle      = "single:"
+	formatZip         = "zip:"
+	formatZipDownload = formatZip + "download"
 )
 
 // FormatOfSingleFile 把 `demo_revisions.single_file` 的取值转成格式串。
 func FormatOfSingleFile(kind string) string { return formatSingle + kind }
 
-// ZipFormatOf 判断这个 zip 是哪一种包。
-//
-// Godot 导出的 Web 包一定带 `.pck`（4.x 另有 `.wasm`，3.x 是 `.asm.js`）。
-// 只看扩展名、不看内容：判错形态的代价是作者拿到一句可读的提示，
-// 而猜内容的代价是「上传成功、打开白屏」。
-func ZipFormatOf(files []string) string {
-	hasScript, hasPack := false, false
-	for _, f := range files {
-		switch strings.ToLower(filepath.Ext(f)) {
-		case ".wasm", ".asm.js":
-			hasScript = true
-		case ".pck":
-			hasPack = true
+// IsDownloadOnly 按版本的类型与已确认入口判断，外链与缺失入口的旧网页另行处理。
+func IsDownloadOnly(demoType, entry string) bool {
+	return demoType == "zip" && entry == ""
+}
+
+// classifyZip 只从解压校验通过的普通文件中选入口，不能靠遍历顺序决定运行哪个页面。
+func classifyZip(files []string, choice string) (format, entry string, err error) {
+	a := analyzeZip(files)
+	switch {
+	case choice != "":
+		if len([]rune(choice)) > maxArchivePathLen || !slices.Contains(a.candidates, choice) {
+			return "", "", fmt.Errorf("%w: 请选择包内实际存在的 index.html 或 index.htm 路径（最长 %d 字符）", ErrBadPackage, maxArchivePathLen)
 		}
+		entry = choice
+	case a.autoEntry != "":
+		entry = a.autoEntry
 	}
-	if hasScript && hasPack {
-		return formatZip + "godot"
+	switch {
+	case a.engine && a.pack:
+		format = formatZip + "godot"
+	case entry != "":
+		format = formatZip + "html"
+	default:
+		format = formatZipDownload
 	}
-	return formatZip + "html"
+	return format, entry, nil
+}
+
+// ZipFormatOf 返回作者尚未指定入口时的包形态。
+func ZipFormatOf(files []string) string {
+	format, _, _ := classifyZip(files, "")
+	return format
 }
 
 // KnownFormats 列出代码认识的格式串。
@@ -159,7 +223,12 @@ func ZipFormatOf(files []string) string {
 // `demo_type_formats` 里出现别的值说明代码与数据漂了：集成测试会拿这份清单
 // 与库里的行做差集，漂了就红。
 func KnownFormats() []string {
-	out := []string{FormatURL, ZipFormatOf([]string{"a.wasm", "a.pck"}), ZipFormatOf([]string{"index.html"})}
+	out := []string{
+		FormatURL,
+		ZipFormatOf([]string{zipEntry, "a.wasm", "a.pck"}),
+		ZipFormatOf([]string{zipEntry}),
+		formatZipDownload,
+	}
 	kinds := make([]string, 0, len(singleFileKinds))
 	seen := map[string]bool{}
 	for _, kind := range singleFileKinds {

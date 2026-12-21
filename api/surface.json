@@ -986,6 +986,26 @@
         "optional": false
       }
     },
+    "ChannelMaster": {
+      "code": {
+        "type": "string",
+        "optional": false
+      },
+      "name": {
+        "type": "string",
+        "optional": false
+      },
+      "status": {
+        "type": "ChannelMasterStatus",
+        "optional": false
+      }
+    },
+    "ChannelMasterList": {
+      "items": {
+        "type": "[]ChannelMaster",
+        "optional": false
+      }
+    },
     "Classification": {
       "aliases": {
         "type": "[]string",
@@ -1321,9 +1341,21 @@
         "type": "int64",
         "optional": false
       },
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
+      },
       "downloadable": {
         "type": "bool",
         "optional": false
+      },
+      "fileCount": {
+        "type": "int",
+        "optional": true
+      },
+      "files": {
+        "type": "[]DemoFile",
+        "optional": true
       },
       "isAuthor": {
         "type": "bool",
@@ -1369,11 +1401,29 @@
         "type": "string",
         "optional": true
       },
+      "totalBytes": {
+        "type": "int64",
+        "optional": true
+      },
       "updatedAt": {
         "type": "time.Time",
         "optional": false
       },
       "viewCount": {
+        "type": "int64",
+        "optional": false
+      }
+    },
+    "DemoFile": {
+      "mime": {
+        "type": "string",
+        "optional": false
+      },
+      "path": {
+        "type": "string",
+        "optional": false
+      },
+      "size": {
         "type": "int64",
         "optional": false
       }
@@ -1456,6 +1506,10 @@
       "demoType": {
         "type": "string",
         "optional": false
+      },
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
       },
       "erased": {
         "type": "bool",
@@ -1656,6 +1710,36 @@
         "optional": false
       }
     },
+    "GenerationConfig": {
+      "inferenceProvider": {
+        "type": "string",
+        "optional": true
+      },
+      "provider": {
+        "type": "ProviderRef",
+        "optional": true
+      },
+      "quantization": {
+        "type": "string",
+        "optional": true
+      },
+      "reasoningEffort": {
+        "type": "string",
+        "optional": true
+      },
+      "thinkingBudgetTokens": {
+        "type": "int",
+        "optional": true
+      },
+      "thinkingMode": {
+        "type": "string",
+        "optional": true
+      },
+      "tools": {
+        "type": "[]string",
+        "optional": true
+      }
+    },
     "Healthz": {
       "status": {
         "type": "HealthzStatus",
@@ -1748,6 +1832,10 @@
       "description": {
         "type": "string",
         "optional": false
+      },
+      "generationConfig": {
+        "type": "GenerationConfig",
+        "optional": true
       },
       "mergedIntoSlug": {
         "type": "string",
@@ -2413,6 +2501,10 @@
         "type": "time.Time",
         "optional": true
       },
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
+      },
       "lifecycleState": {
         "type": "LifecycleState",
         "optional": false
@@ -2541,6 +2633,32 @@
       },
       "unreadCount": {
         "type": "int",
+        "optional": false
+      }
+    },
+    "PackageInspection": {
+      "candidates": {
+        "type": "[]string",
+        "optional": false
+      },
+      "entryPath": {
+        "type": "string",
+        "optional": true
+      },
+      "fileCount": {
+        "type": "int",
+        "optional": false
+      },
+      "files": {
+        "type": "[]DemoFile",
+        "optional": false
+      },
+      "format": {
+        "type": "PackageInspectionFormat",
+        "optional": false
+      },
+      "totalBytes": {
+        "type": "int64",
         "optional": false
       }
     },
@@ -2834,6 +2952,20 @@
         "optional": false
       }
     },
+    "ProviderRef": {
+      "kind": {
+        "type": "string",
+        "optional": false
+      },
+      "name": {
+        "type": "string",
+        "optional": false
+      },
+      "slug": {
+        "type": "string",
+        "optional": false
+      }
+    },
     "PublicFeaturedItem": {
       "channel": {
         "type": "string",
@@ -3095,6 +3227,10 @@
         "type": "string",
         "optional": true
       },
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
+      },
       "moderationState": {
         "type": "ReviewQueueItemModerationState",
         "optional": false
@@ -3245,6 +3381,10 @@
       }
     },
     "SubmissionResult": {
+      "downloadOnly": {
+        "type": "bool",
+        "optional": true
+      },
       "lifecycleState": {
         "type": "LifecycleState",
         "optional": false
@@ -3313,6 +3453,10 @@
       }
     },
     "VerifyEmailRequest": {
+      "autoLogin": {
+        "type": "bool",
+        "optional": true
+      },
       "code": {
         "type": "string",
         "optional": false
@@ -3341,11 +3485,19 @@
         "type": "string",
         "optional": true
       },
+      "entryPath": {
+        "type": "string",
+        "optional": true
+      },
       "externalUrl": {
         "type": "string",
         "optional": true
       },
       "modelCalls": {
+        "type": "[]string",
+        "optional": true
+      },
+      "modelConfigs": {
         "type": "[]string",
         "optional": true
       },
@@ -3372,6 +3524,12 @@
         "optional": true
       }
     },
+    "InspectDemoPackageMultipartBody": {
+      "package": {
+        "type": "openapi_types.File",
+        "optional": false
+      }
+    },
     "UpdateDemoMultipartBody": {
       "classificationSlugs": {
         "type": "[]string",
@@ -3385,11 +3543,19 @@
         "type": "string",
         "optional": true
       },
+      "entryPath": {
+        "type": "string",
+        "optional": true
+      },
       "externalUrl": {
         "type": "string",
         "optional": true
       },
       "modelCalls": {
+        "type": "[]string",
+        "optional": true
+      },
+      "modelConfigs": {
         "type": "[]string",
         "optional": true
       },
@@ -3462,6 +3628,10 @@
       "cite",
       "link",
       "table"
+    ],
+    "ChannelMasterStatus": [
+      "active",
+      "deprecated"
     ],
     "ClassificationDimension": [
       "genre",
@@ -3603,6 +3773,11 @@
       "rejected",
       "superseded",
       "withdrawn"
+    ],
+    "PackageInspectionFormat": [
+      "zip:download",
+      "zip:godot",
+      "zip:html"
     ],
     "ProposalBatchItemStatus": [
       "approved",
@@ -3810,6 +3985,11 @@
     },
     "POST /api/v1/admin/benchmarks/import": {
       "method": "ImportBenchmarks",
+      "pathParams": 0,
+      "params": null
+    },
+    "GET /api/v1/admin/channels": {
+      "method": "ListAdminChannels",
       "pathParams": 0,
       "params": null
     },
@@ -4132,6 +4312,11 @@
       "method": "SubmitDemo",
       "pathParams": 0,
       "params": "SubmitDemoParams"
+    },
+    "POST /api/v1/demos/package-inspection": {
+      "method": "InspectDemoPackage",
+      "pathParams": 0,
+      "params": null
     },
     "DELETE /api/v1/demos/{slug}": {
       "method": "DeleteDemo",

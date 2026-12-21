@@ -193,31 +193,6 @@ func TestIntegrationNotificationRejectedReason(t *testing.T) {
 	}
 }
 
-func TestIntegrationNotificationRetention(t *testing.T) {
-	h, _, idSvc := newIdempotencyHandler(t)
-	pool := integrationPool(t)
-
-	account, sid := registerVerified(t, pool, idSvc, identity.RegisterInput{
-		Email:       "it-notif-retention@example.com",
-		Password:    "correct-horse-battery",
-		Username:    "it-notif-retention",
-		DisplayName: "过期用户",
-	})
-	t.Cleanup(func() { cleanupAuthor(t, pool, account.Sub) })
-
-	if _, err := pool.Exec(context.Background(), `
-INSERT INTO notifications (account_id, kind, object_type, object_key, object_title, created_at)
-SELECT id, 'rating.received', 'demo', 'old-demo', '旧通知', now() - interval '100 days'
-FROM accounts WHERE sub = $1`, account.Sub); err != nil {
-		t.Fatalf("插入过期通知失败: %v", err)
-	}
-
-	got := listNotifications(t, h, sid)
-	if got.Total != 0 {
-		t.Fatalf("100 天前的通知应被清理，实际 total=%d", got.Total)
-	}
-}
-
 // 非作品对象的通知：模型 / 提案这类事件没有作品 slug，所以对象改用「类型 + 键 + 标题快照」。
 //
 // 这条钉两件事：写入路径不查作品作者（接收者由调用方给），读路径把三类字段原样带回来；

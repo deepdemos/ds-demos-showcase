@@ -1,9 +1,19 @@
 -- 站内反馈（#522）。一表一语义：不塞进 proposals / demo_appeals。
 
+-- name: LockFeedbackAccount :one
+-- 同账号提交串行化。等锁结束后，下一条查询才能看到前一次已提交的反馈。
+SELECT id FROM accounts WHERE id = @account_id FOR NO KEY UPDATE;
+
+-- name: FeedbackQuotaReached :one
+SELECT (count(*) FILTER (WHERE created_at > statement_timestamp() - interval '1 hour') >= 5
+        OR count(*) >= 20)::boolean AS reached
+FROM feedbacks
+WHERE account_id = @account_id AND created_at > statement_timestamp() - interval '24 hours';
+
 -- name: CreateFeedback :one
 -- 提交只要求登录：account_id 由会话给出，不接受请求体自报。
-INSERT INTO feedbacks (account_id, body)
-VALUES (@account_id, @body)
+INSERT INTO feedbacks (account_id, body, created_at)
+VALUES (@account_id, @body, statement_timestamp())
 RETURNING id, status, created_at;
 
 -- name: CountAdminFeedbacks :one
@@ -23,10 +33,10 @@ SELECT f.id,
        COALESCE(NULLIF(p.display_name, ''), p.username, '')::text AS author_name,
        COALESCE(NULLIF(hp.display_name, ''), hp.username, '')::text AS handler_name
 FROM feedbacks f
-LEFT JOIN accounts ac ON ac.id = f.account_id
+LEFT JOIN accounts ac ON ac.id = f.account_id AND ac.status <> 'deleted'
 LEFT JOIN profiles p ON p.account_id = ac.id
 LEFT JOIN users hu ON hu.id = f.handled_by
-LEFT JOIN accounts hac ON hac.sub = hu.sub
+LEFT JOIN accounts hac ON hac.sub = hu.sub AND hac.status <> 'deleted'
 LEFT JOIN profiles hp ON hp.account_id = hac.id
 WHERE f.status = @status
 ORDER BY f.created_at ASC, f.id ASC

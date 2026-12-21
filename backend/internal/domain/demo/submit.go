@@ -2,6 +2,7 @@ package demo
 
 import (
 	"archive/zip"
+	"compress/flate"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -44,11 +46,15 @@ type Service struct {
 	pool  *pgxpool.Pool
 	q     *store.Queries
 	files storage.Store
-	// limits 是解压的四道数值闸，由配置注入（默认值与运行手册一致）。
+	// limits 是解压的四道数值闸，由配置注入（默认值与运行手册一致）；
+	// 其中 MaxUncompressed 是安全硬上限，站点值 demo.upload_extracted_mib 只能在其内收紧。
 	limits storage.Limits
-	// maxPackageBytes 是上传包本身的体积上限。
+	// maxPackageBytes 是部署上限（UPLOAD_MAX_PACKAGE_MIB），站点值 demo.upload_package_mib
+	// 只能在其内收紧。
 	maxPackageBytes int64
 	log             *slog.Logger
+	// inspectGate 是 package-inspection 的进程内频率/并发闸（#872）。
+	inspectGate *inspectGate
 }
 
 // New 组装服务。files 与 q 都必须非 nil——投稿没有「降级运行」这一说。
@@ -56,11 +62,8 @@ func New(pool *pgxpool.Pool, q *store.Queries, files storage.Store, limits stora
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{pool: pool, q: q, files: files, limits: limits, maxPackageBytes: maxPackageBytes, log: log}
+	return &Service{pool: pool, q: q, files: files, limits: limits, maxPackageBytes: maxPackageBytes, log: log, inspectGate: newInspectGate()}
 }
-
-// MaxPackageBytes 返回上传包的体积上限（字节）。
-func (s *Service) MaxPackageBytes() int64 { return s.maxPackageBytes }
 
 // staged 是一次投稿在本地暂存出来的东西。
 type staged struct {
@@ -84,7 +87,7 @@ type staged struct {
 	manifest   string
 }
 
-// Submit 处理一次投稿。
+// Submit 处理一次投稿，并在进入域层时读取一次设置、冻结本次请求的上传上限。
 //
 // 顺序：校验元数据 → 暂存（解压/校验）→ 落库（一个短事务）→ 上传文件 → 完成。
 //
@@ -93,13 +96,27 @@ type staged struct {
 // 阻塞 vacuum。折中是**先落库再上传，失败就把这一行删掉**——这一行是同一请求里刚建的、
 // 从未对外可见（`draft` + `pending`），删它不构成数据丢失。
 func (s *Service) Submit(ctx context.Context, in SubmitInput) (SubmitResult, error) {
+	if err := in.validate(); err != nil {
+		return SubmitResult{}, err
+	}
+	return s.submit(ctx, in, s.EffectiveUploadLimits(ctx))
+}
+
+// SubmitWithLimits 处理一次投稿，使用调用方在请求开始时已冻结的上传上限。
+//
+// HTTP 入口在读取请求体之前读取一次设置并传入，保证在途请求沿用发起时的单包与解压上限。
+func (s *Service) SubmitWithLimits(ctx context.Context, in SubmitInput, uploadLimits UploadLimits) (SubmitResult, error) {
+	if err := in.validate(); err != nil {
+		return SubmitResult{}, err
+	}
+	return s.submit(ctx, in, uploadLimits)
+}
+
+func (s *Service) submit(ctx context.Context, in SubmitInput, uploadLimits UploadLimits) (SubmitResult, error) {
 	var out SubmitResult
 
-	if err := in.validate(); err != nil {
-		return out, err
-	}
-	if s.maxPackageBytes > 0 && in.PackageSize > s.maxPackageBytes {
-		return out, fmt.Errorf("%w（%d > %d 字节）", ErrPackageTooLarge, in.PackageSize, s.maxPackageBytes)
+	if uploadLimits.MaxPackageBytes > 0 && in.PackageSize > uploadLimits.MaxPackageBytes {
+		return out, fmt.Errorf("%w（%d > %d 字节）", ErrPackageTooLarge, in.PackageSize, uploadLimits.MaxPackageBytes)
 	}
 
 	// 幂等键：空串与「没给」是一回事（都表示这次调用不要求幂等）。
@@ -130,7 +147,7 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (SubmitResult, err
 		return s.submitURL(ctx, in)
 	}
 
-	st, cleanup, err := s.stage(ctx, in)
+	st, cleanup, err := s.stageWithLimits(ctx, in, uploadLimits.Extract)
 	if err != nil {
 		return out, err
 	}
@@ -149,6 +166,7 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (SubmitResult, err
 		// 本次不新建、也不上传。
 		return *replay, nil
 	}
+	out.DownloadOnly = IsDownloadOnly(in.DemoType, st.entryPath)
 	out.Slug = slug
 	out.RevisionNo = 1
 	out.ModerationState = "pending"
@@ -212,34 +230,43 @@ func (s *Service) checkFormat(ctx context.Context, demoType, format string) erro
 		ErrInvalidInput, row.Name, format, strings.Join(row.Formats, "、"))
 }
 
-// stage 把上传包变成一份「即将上传的文件清单」。
-func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup func(), err error) {
+// stage 用服务注入的基准限制暂存（供单测直接验证 stage 的成员/清理行为）。
+func (s *Service) stage(ctx context.Context, in SubmitInput) (staged, func(), error) {
+	return s.stageWithLimits(ctx, in, s.limits)
+}
+
+// stageWithLimits 把上传包变成一份「即将上传的文件清单」。
+func (s *Service) stageWithLimits(ctx context.Context, in SubmitInput, limits storage.Limits) (st staged, cleanup func(), err error) {
 	dir, err := os.MkdirTemp("", "demo-submit-*")
 	if err != nil {
 		return st, func() {}, fmt.Errorf("demo: 创建暂存目录失败: %w", err)
 	}
 	cleanup = func() { _ = os.RemoveAll(dir) }
+	// 暂存失败时调用方拿不到可用的包，清理由创建目录的一侧负责。
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
 	st.dir = dir
 
 	zr, zipErr := zip.OpenReader(in.PackagePath)
 	if zipErr == nil {
 		defer func() { _ = zr.Close() }()
-		contentDir := filepath.Join(dir, "content")
-		st.contentDir = contentDir
-		stats, exErr := storage.ExtractZip(ctx, &zr.Reader, contentDir, s.limits)
-		if exErr != nil {
-			return st, cleanup, mapExtractError(exErr)
-		}
-		st.totalBytes = stats.Uncompressed
-		if err := s.collect(contentDir, &st); err != nil {
+		st, err = s.extractZipInto(ctx, limits, dir, &zr.Reader)
+		if err != nil {
 			return st, cleanup, err
 		}
-		if st.entryPath == "" {
-			return st, cleanup, fmt.Errorf("%w: 压缩包根目录必须有 index.html", ErrBadPackage)
+		st.format, st.entryPath, err = classifyZip(st.files, in.EntryPath)
+		if err != nil {
+			return st, cleanup, err
+		}
+		if st.entryPath == "" && (in.DemoType != "zip" || st.format != formatZipDownload) {
+			return st, cleanup, fmt.Errorf("%w: 网页和 Godot 压缩包须有唯一的根入口或由作者指定入口路径", ErrBadPackage)
 		}
 		// manifest 按「内容清单」算，不按 zip 字节算：同样的内容换个打包工具
 		// 或换台机器的 mtime，zip 哈希就变了，而设计要求它与打包方式无关。
-		st.manifest, err = canonicalManifest(contentDir, st.files)
+		st.manifest, err = canonicalManifest(st.contentDir, st.files)
 		if err != nil {
 			return st, cleanup, fmt.Errorf("demo: 计算清单哈希失败: %w", err)
 		}
@@ -250,7 +277,6 @@ func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup
 		}
 		st.sourcePath = srcCopy
 		st.singleFile = ""
-		st.format = ZipFormatOf(st.files)
 		return st, cleanup, nil
 	}
 
@@ -262,6 +288,12 @@ func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup
 	// 形态（接不接受、single_file 记什么、入口叫什么）全部由 shapes.go 决定：
 	// 这里再推导一遍就是「同一个事实两个出处」，预览那次 404 就是这么来的。
 	ext := strings.ToLower(filepath.Ext(in.PackageName))
+	if ext == ".zip" {
+		return st, cleanup, fmt.Errorf("%w: 无法读取 ZIP 文件", ErrBadPackage)
+	}
+	if in.EntryPath != "" {
+		return st, cleanup, fmt.Errorf("%w: 只有上传 ZIP 时才能选择入口", ErrInvalidInput)
+	}
 	kind, ok := singleFileKind(ext)
 	if !ok {
 		return st, cleanup, fmt.Errorf("%w: 只接受 zip 包或单个 .html / .svg 文件", ErrUnsupportedPackage)
@@ -287,6 +319,56 @@ func (s *Service) stage(ctx context.Context, in SubmitInput) (st staged, cleanup
 	return st, cleanup, nil
 }
 
+// extractZipInto 把已打开的 ZIP 安全解压到暂存目录并列出成员，供投稿/换包与
+// 提交前检查共用：两处必须走同一套安全闸，否则检查通过的包提交时却可能被拒。
+func (s *Service) extractZipInto(ctx context.Context, limits storage.Limits, dir string, zr *zip.Reader) (staged, error) {
+	st := staged{dir: dir, contentDir: filepath.Join(dir, "content")}
+	if err := checkZipMemberPaths(zr.File); err != nil {
+		return staged{}, err
+	}
+	stats, err := storage.ExtractZip(ctx, zr, st.contentDir, limits)
+	if err != nil {
+		return staged{}, mapExtractError(err, limits)
+	}
+	st.totalBytes = stats.Uncompressed
+	if err := s.collect(st.contentDir, &st); err != nil {
+		return staged{}, err
+	}
+	return st, nil
+}
+
+// checkZipMemberPaths 在落盘前按 storage 的同一归一化口径检查成员相对路径长度。
+// 超长路径（含单段超过文件系统上限的）先按 422 拒绝，避免解压时才因 OS 错误变成 503。
+func checkZipMemberPaths(files []*zip.File) error {
+	for _, f := range files {
+		rel := archiveMemberRel(f.Name)
+		if n := utf8.RuneCountInString(rel); n > maxArchivePathLen {
+			return fmt.Errorf("%w: 压缩包成员路径归一化后为 %d 个字符，超过上限 %d", ErrBadPackage, n, maxArchivePathLen)
+		}
+	}
+	return nil
+}
+
+// archiveMemberRel 复刻 storage 对普通成员路径的归一化（目录项、隐藏项跳过），
+// 只用于解压前的长度预检；真正的安全校验仍由 storage.ExtractZip 负责。
+func archiveMemberRel(name string) string {
+	raw := strings.ReplaceAll(name, "\\", "/")
+	if strings.HasSuffix(raw, "/") {
+		return ""
+	}
+	parts := make([]string, 0, 4)
+	for _, seg := range strings.Split(raw, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if strings.HasPrefix(seg, ".") {
+			return "" // 隐藏项跳过；`..` 留给 storage 按非法路径拒绝
+		}
+		parts = append(parts, seg)
+	}
+	return strings.Join(parts, "/")
+}
+
 // collect 列出解压目录下的全部普通文件（相对路径，`/` 分隔）。
 func (s *Service) collect(root string, st *staged) error {
 	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -301,10 +383,10 @@ func (s *Service) collect(root string, st *staged) error {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		st.files = append(st.files, rel)
-		if isRootIndex(rel) {
-			st.entryPath = rel
+		if n := utf8.RuneCountInString(rel); n > maxArchivePathLen {
+			return fmt.Errorf("%w: 压缩包成员路径归一化后为 %d 个字符，超过上限 %d", ErrBadPackage, n, maxArchivePathLen)
 		}
+		st.files = append(st.files, rel)
 		return nil
 	})
 }
@@ -399,9 +481,10 @@ func (s *Service) createRow(ctx context.Context, in SubmitInput, st *staged) (st
 			}
 			revID = revIDFromCreate
 
-			// 模型声明挂在**这一版**上（MODEL-007），端点上报（#445 的 4d）也在这里落库。
-			// 放在同一事务里：声明写失败就等于这次投稿失败，不能出现「作品建好了、声明丢了」。
-			if err := applyModelDeclarations(ctx, q, revID, in.ModelSlugs, in.ModelCalls, nil); err != nil {
+			// 模型声明挂在**这一版**上（MODEL-007），端点上报（#445 的 4d）与生成配置
+			// （#831）也在这里落库。放在同一事务里：写失败就等于这次投稿失败，不能出现
+			// 「作品建好了、声明丢了」或「声明写了、配置丢了」。
+			if err := applyModelDeclarations(ctx, q, revID, in.ModelSlugs, in.ModelCalls, in.ModelConfigs, nil, nil); err != nil {
 				return err
 			}
 
@@ -475,6 +558,7 @@ func replayOf(row store.FindDemoByIdempotencyKeyRow) SubmitResult {
 		RevisionNo:      int(row.RevNo),
 		ModerationState: row.ModerationState,
 		LifecycleState:  row.LifecycleState,
+		DownloadOnly:    IsDownloadOnly(row.DemoType, row.EntryPath),
 		Replayed:        true,
 	}
 }
@@ -580,11 +664,18 @@ func (s *Service) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 }
 
 // mapExtractError 把存储层的解压错误翻成领域错误，避免把实现细节漏给用户。
-func mapExtractError(err error) error {
+func mapExtractError(err error, lim storage.Limits) error {
+	var corrupt flate.CorruptInputError
 	switch {
-	case errors.Is(err, storage.ErrTooLarge), errors.Is(err, storage.ErrSuspiciousRatio),
-		errors.Is(err, storage.ErrTooManyMembers):
+	case errors.Is(err, storage.ErrTooManyMembers):
+		// 不把 storage 的哨兵文本和具体计数（10001 > 10000）透给作者；
+		// 只说明上限与计数口径，否则作者会以为目录项不占名额。
+		return fmt.Errorf("%w: 压缩包成员数超过上限（最多 %d 个，目录项也计入）", ErrBadPackage, lim.MaxMembers)
+	case errors.Is(err, storage.ErrTooLarge), errors.Is(err, storage.ErrSuspiciousRatio):
 		return fmt.Errorf("%w: %v", ErrBadPackage, err)
+	case errors.Is(err, zip.ErrChecksum), errors.Is(err, zip.ErrFormat), errors.Is(err, zip.ErrAlgorithm),
+		errors.Is(err, io.ErrUnexpectedEOF), errors.As(err, &corrupt):
+		return fmt.Errorf("%w: 无法读取 ZIP 成员", ErrBadPackage)
 	case errors.Is(err, storage.ErrUnsafePath), errors.Is(err, storage.ErrEmptyArchive):
 		return fmt.Errorf("%w: %v", ErrBadPackage, err)
 	default:

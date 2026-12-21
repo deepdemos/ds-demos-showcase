@@ -46,18 +46,15 @@ func feedbackNotificationObject(id int64) notificationObject {
 // 只要求登录：反馈的全部价值是「普通用户不用 GitHub 也能把话说出来」，
 // 加一道权限键等于把它关掉（#522「提交只要求登录，不设权限键」）。
 func (h *Handler) SubmitFeedback(w http.ResponseWriter, r *http.Request) {
-	if h.queries == nil || h.identity == nil {
+	if h.queries == nil || h.pool == nil {
 		writeError(w, http.StatusServiceUnavailable, api.Unavailable, "服务暂时不可用")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
-	defer cancel()
-
-	account, err := h.identity.Me(ctx, readSessionCookie(r))
-	if err != nil {
-		h.writeIdentityError(w, err)
+	account, ctx, cancel, ok := h.requireAccount(w, r)
+	if !ok {
 		return
 	}
+	defer cancel()
 
 	var body api.FeedbackSubmission
 	if err := decodeJSON(w, r, &body); err != nil {
@@ -70,11 +67,35 @@ func (h *Handler) SubmitFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	row, err := h.queries.CreateFeedback(ctx, store.CreateFeedbackParams{
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		unavailable(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := h.queries.WithTx(tx)
+	if _, err = q.LockFeedbackAccount(ctx, account.ID); err != nil {
+		unavailable(w, err)
+		return
+	}
+	reached, err := q.FeedbackQuotaReached(ctx, account.ID)
+	if err != nil {
+		unavailable(w, err)
+		return
+	}
+	if reached {
+		writeError(w, http.StatusTooManyRequests, api.RateLimited, "反馈提交已达上限，每小时最多 5 条，24 小时内最多 20 条，请稍后再试")
+		return
+	}
+	row, err := q.CreateFeedback(ctx, store.CreateFeedbackParams{
 		AccountID: account.ID,
 		Body:      text,
 	})
 	if err != nil {
+		unavailable(w, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
 		unavailable(w, err)
 		return
 	}

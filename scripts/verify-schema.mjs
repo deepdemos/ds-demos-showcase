@@ -51,6 +51,11 @@ const EXPECTED_KEYS = [
   // 提案频控（#525 / 迁移 0039）：上限是运营参数，改它不该发版。
   ['proposal.max_per_day', 'site', 'number', '10'],
 ];
+// #800：两键已登记但业务消费尚未接入，迁移 0051 把 is_active 置 false。
+const EXPECTED_INACTIVE_KEYS = new Set([
+  'demo.cover_max_megapixels',
+  'modelsdev.search_official_only',
+]);
 // demo.cover_inline 的内联上限（db/schema/30-demo.sql 的两条 CHECK 必须同值）
 const COVER_INLINE_LIMIT = 32768;
 
@@ -152,12 +157,14 @@ await ok('user 行数', "SELECT count(*) FROM setting_keys WHERE scope='user'",
   EXPECTED_KEYS.filter((k) => k[1] === 'user').length);
 for (const [k, sc, vt, dv] of EXPECTED_KEYS) {
   const r = await db.query(
-    'SELECT value_type, default_value::text AS dv FROM setting_keys WHERE key=$1 AND scope=$2',
+    'SELECT value_type, default_value::text AS dv, is_active FROM setting_keys WHERE key=$1 AND scope=$2',
     [k, sc],
   );
   const row = r.rows[0];
-  record(!!row && row.value_type === vt && row.dv === dv, '键 ' + k + ' / ' + sc,
-    JSON.stringify(row));
+  const wantActive = !EXPECTED_INACTIVE_KEYS.has(k);
+  record(!!row && row.value_type === vt && row.dv === dv && row.is_active === wantActive,
+    '键 ' + k + ' / ' + sc,
+    JSON.stringify(row) + '（期望 is_active=' + wantActive + '）');
 }
 // 白名单外的一律写不进去（SET-010 的根本保证）
 await rejects('未登记站点键被拒',

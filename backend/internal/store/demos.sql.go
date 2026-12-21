@@ -501,6 +501,8 @@ const findDemoByIdempotencyKey = `-- name: FindDemoByIdempotencyKey :one
 SELECT d.slug,
        d.moderation_state,
        d.lifecycle_state,
+       COALESCE(r.demo_type, '')::text AS demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path,
        COALESCE(r.rev_no, 1)::int AS rev_no
 FROM demos d
 LEFT JOIN demo_revisions r ON r.id = d.current_revision_id
@@ -516,6 +518,8 @@ type FindDemoByIdempotencyKeyRow struct {
 	Slug            string
 	ModerationState string
 	LifecycleState  string
+	DemoType        string
+	EntryPath       string
 	RevNo           int32
 }
 
@@ -535,6 +539,8 @@ func (q *Queries) FindDemoByIdempotencyKey(ctx context.Context, arg FindDemoById
 		&i.Slug,
 		&i.ModerationState,
 		&i.LifecycleState,
+		&i.DemoType,
+		&i.EntryPath,
 		&i.RevNo,
 	)
 	return i, err
@@ -558,6 +564,8 @@ SELECT d.id, d.slug, d.title, d.description, d.cover_url,
        COALESCE(cr.title, '')::text AS current_title,
        COALESCE(cr.description, '')::text AS current_description,
        COALESCE(cr.demo_type, '')::text AS current_demo_type,
+       COALESCE(cr.entry_path, '')::text AS current_entry_path,
+       COALESCE(r.entry_path, '')::text AS published_entry_path,
        COALESCE(cr.rev_no, 0)::int AS current_rev_no,
        EXISTS (
            SELECT 1 FROM demo_visible_channels c
@@ -616,6 +624,8 @@ type GetDemoBySlugRow struct {
 	CurrentTitle         string
 	CurrentDescription   string
 	CurrentDemoType      string
+	CurrentEntryPath     string
+	PublishedEntryPath   string
 	CurrentRevNo         int32
 	HasVisibleChannel    bool
 	ViewCount            int64
@@ -658,6 +668,8 @@ func (q *Queries) GetDemoBySlug(ctx context.Context, slug string) (GetDemoBySlug
 		&i.CurrentTitle,
 		&i.CurrentDescription,
 		&i.CurrentDemoType,
+		&i.CurrentEntryPath,
+		&i.PublishedEntryPath,
 		&i.CurrentRevNo,
 		&i.HasVisibleChannel,
 		&i.ViewCount,
@@ -877,6 +889,8 @@ SELECT d.id,
        -- 打开就是 404（真实事故：上传一张 SVG，预览页打不开）。
        COALESCE(r.entry_path, '')::text AS current_entry_path,
        COALESCE(pr.entry_path, '')::text AS published_entry_path,
+       COALESCE(r.demo_type, '')::text AS current_demo_type,
+       COALESCE(pr.demo_type, '')::text AS published_demo_type,
        -- 外链作品没有文件，只有一个地址：预览直接 302 过去。
        COALESCE(r.external_url, '')::text AS current_external_url,
        COALESCE(pr.external_url, '')::text AS published_external_url,
@@ -910,6 +924,8 @@ type GetDemoForPreviewRow struct {
 	PublishedErasedAt    pgtype.Timestamptz
 	CurrentEntryPath     string
 	PublishedEntryPath   string
+	CurrentDemoType      string
+	PublishedDemoType    string
 	CurrentExternalUrl   string
 	PublishedExternalUrl string
 	AuthorSub            string
@@ -938,6 +954,8 @@ func (q *Queries) GetDemoForPreview(ctx context.Context, slug string) (GetDemoFo
 		&i.PublishedErasedAt,
 		&i.CurrentEntryPath,
 		&i.PublishedEntryPath,
+		&i.CurrentDemoType,
+		&i.PublishedDemoType,
 		&i.CurrentExternalUrl,
 		&i.PublishedExternalUrl,
 		&i.AuthorSub,
@@ -1086,6 +1104,7 @@ const listDemoRevisions = `-- name: ListDemoRevisions :many
 SELECT r.rev_no,
        COALESCE(r.title, '')::text        AS title,
        r.demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path,
        r.source,
        COALESCE(r.file_count, 0)::bigint  AS file_count,
        COALESCE(r.total_bytes, 0)::bigint AS total_bytes,
@@ -1106,6 +1125,7 @@ type ListDemoRevisionsRow struct {
 	RevNo       int32
 	Title       string
 	DemoType    string
+	EntryPath   string
 	Source      string
 	FileCount   int64
 	TotalBytes  int64
@@ -1135,6 +1155,7 @@ func (q *Queries) ListDemoRevisions(ctx context.Context, slug string) ([]ListDem
 			&i.RevNo,
 			&i.Title,
 			&i.DemoType,
+			&i.EntryPath,
 			&i.Source,
 			&i.FileCount,
 			&i.TotalBytes,
@@ -1210,15 +1231,19 @@ func (q *Queries) ListDemoTimeline(ctx context.Context, demoID int64) ([]ListDem
 const listMyDemos = `-- name: ListMyDemos :many
 SELECT d.slug, d.title, d.cover_url, d.created_at, d.updated_at,
        d.lifecycle_state, d.moderation_state, d.deleted_at,
+       -- 作者视角的草稿列表按当前版本判断是否仅下载，界面据此不生成无效预览链接。
+       COALESCE(r.demo_type, '')::text AS demo_type,
+       COALESCE(r.entry_path, '')::text AS entry_path,
        MIN(g.purge_after)::timestamptz AS purge_after
   FROM demos d
+  LEFT JOIN demo_revisions r ON r.id = d.current_revision_id
   LEFT JOIN gc_queue g
          ON g.entity_type = 'demo' AND g.entity_id = d.id AND g.reason = 'delete'
  WHERE d.author_id = $1::bigint AND d.erased_at IS NULL
    AND ($2::text IS NULL OR d.lifecycle_state = $2::text)
    AND ($3::text IS NULL OR d.moderation_state = $3::text)
    AND ($4::boolean IS NULL OR (d.deleted_at IS NOT NULL) = $4::boolean)
- GROUP BY d.id
+ GROUP BY d.id, r.demo_type, r.entry_path
  ORDER BY d.updated_at DESC, d.id DESC
  LIMIT $6 OFFSET $5
 `
@@ -1241,6 +1266,8 @@ type ListMyDemosRow struct {
 	LifecycleState  string
 	ModerationState string
 	DeletedAt       pgtype.Timestamptz
+	DemoType        string
+	EntryPath       string
 	PurgeAfter      pgtype.Timestamptz
 }
 
@@ -1277,6 +1304,8 @@ func (q *Queries) ListMyDemos(ctx context.Context, arg ListMyDemosParams) ([]Lis
 			&i.LifecycleState,
 			&i.ModerationState,
 			&i.DeletedAt,
+			&i.DemoType,
+			&i.EntryPath,
 			&i.PurgeAfter,
 		); err != nil {
 			return nil, err
@@ -1898,6 +1927,62 @@ func (q *Queries) ListRelatedDemos(ctx context.Context, arg ListRelatedDemosPara
 			&i.DemoType,
 			&i.Description,
 			&i.Score,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRevisionFiles = `-- name: ListRevisionFiles :many
+SELECT f.path,
+       f.size,
+       f.mime,
+       COUNT(*) OVER()::int AS file_count,
+       COALESCE(SUM(f.size) OVER(), 0)::bigint AS total_bytes
+FROM demo_revision_files f
+WHERE f.revision_id = $1::bigint
+  AND f.path <> 'source.zip'
+ORDER BY f.path
+LIMIT $2
+`
+
+type ListRevisionFilesParams struct {
+	RevisionID int64
+	RowLimit   int32
+}
+
+type ListRevisionFilesRow struct {
+	Path       string
+	Size       int64
+	Mime       string
+	FileCount  int32
+	TotalBytes int64
+}
+
+// 详情页的安全文件清单：只读清单里的路径 / 大小 / 类型，不 join blobs、不暴露哈希或存储 key。
+// 内部原始包 `source.zip` 不是上传包成员，不计入清单与计数；成员总数与总字节数用窗口函数
+// 在 LIMIT 之前算完，所以超过 500 条被截断时 file_count / total_bytes 仍给出完整值。
+// 旧的、没有清单行的版本返回 0 行，调用方按空清单与零值返回，不编造文件。
+func (q *Queries) ListRevisionFiles(ctx context.Context, arg ListRevisionFilesParams) ([]ListRevisionFilesRow, error) {
+	rows, err := q.db.Query(ctx, listRevisionFiles, arg.RevisionID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRevisionFilesRow{}
+	for rows.Next() {
+		var i ListRevisionFilesRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Size,
+			&i.Mime,
+			&i.FileCount,
+			&i.TotalBytes,
 		); err != nil {
 			return nil, err
 		}

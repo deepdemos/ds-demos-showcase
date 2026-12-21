@@ -174,6 +174,8 @@ type PendingReview struct {
 	Description  string
 	AuthorName   string
 	CurrentRevNo int
+	// DownloadOnly 表示当前待审 / 待发布版本是仅下载 ZIP，队列不应给出预览地址。
+	DownloadOnly bool
 	SubmittedAt  time.Time
 }
 
@@ -191,6 +193,7 @@ func (s *Service) ListPendingReviews(ctx context.Context, limit int32) ([]Pendin
 			Description:  r.Description.String,
 			AuthorName:   r.AuthorName,
 			CurrentRevNo: int(r.CurrentRevNo),
+			DownloadOnly: IsDownloadOnly(r.DemoType, r.EntryPath),
 			SubmittedAt:  r.CreatedAt.Time,
 		})
 	}
@@ -217,6 +220,7 @@ func (s *Service) ListApprovedUnpublished(ctx context.Context, limit int32) ([]P
 			Description:  r.Description.String,
 			AuthorName:   r.AuthorName,
 			CurrentRevNo: int(r.CurrentRevNo),
+			DownloadOnly: IsDownloadOnly(r.DemoType, r.EntryPath),
 			SubmittedAt:  r.UpdatedAt.Time,
 		})
 	}

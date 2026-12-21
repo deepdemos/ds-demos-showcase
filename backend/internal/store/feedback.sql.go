@@ -25,9 +25,8 @@ func (q *Queries) CountAdminFeedbacks(ctx context.Context, status string) (int64
 }
 
 const createFeedback = `-- name: CreateFeedback :one
-
-INSERT INTO feedbacks (account_id, body)
-VALUES ($1, $2)
+INSERT INTO feedbacks (account_id, body, created_at)
+VALUES ($1, $2, statement_timestamp())
 RETURNING id, status, created_at
 `
 
@@ -42,7 +41,6 @@ type CreateFeedbackRow struct {
 	CreatedAt pgtype.Timestamptz
 }
 
-// 站内反馈（#522）。一表一语义：不塞进 proposals / demo_appeals。
 // 提交只要求登录：account_id 由会话给出，不接受请求体自报。
 func (q *Queries) CreateFeedback(ctx context.Context, arg CreateFeedbackParams) (CreateFeedbackRow, error) {
 	row := q.db.QueryRow(ctx, createFeedback, arg.AccountID, arg.Body)
@@ -81,6 +79,20 @@ func (q *Queries) DecideFeedback(ctx context.Context, arg DecideFeedbackParams) 
 	return i, err
 }
 
+const feedbackQuotaReached = `-- name: FeedbackQuotaReached :one
+SELECT (count(*) FILTER (WHERE created_at > statement_timestamp() - interval '1 hour') >= 5
+        OR count(*) >= 20)::boolean AS reached
+FROM feedbacks
+WHERE account_id = $1 AND created_at > statement_timestamp() - interval '24 hours'
+`
+
+func (q *Queries) FeedbackQuotaReached(ctx context.Context, accountID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, feedbackQuotaReached, accountID)
+	var reached bool
+	err := row.Scan(&reached)
+	return reached, err
+}
+
 const getFeedbackForReview = `-- name: GetFeedbackForReview :one
 SELECT id, account_id, status, created_at
 FROM feedbacks
@@ -115,10 +127,10 @@ SELECT f.id,
        COALESCE(NULLIF(p.display_name, ''), p.username, '')::text AS author_name,
        COALESCE(NULLIF(hp.display_name, ''), hp.username, '')::text AS handler_name
 FROM feedbacks f
-LEFT JOIN accounts ac ON ac.id = f.account_id
+LEFT JOIN accounts ac ON ac.id = f.account_id AND ac.status <> 'deleted'
 LEFT JOIN profiles p ON p.account_id = ac.id
 LEFT JOIN users hu ON hu.id = f.handled_by
-LEFT JOIN accounts hac ON hac.sub = hu.sub
+LEFT JOIN accounts hac ON hac.sub = hu.sub AND hac.status <> 'deleted'
 LEFT JOIN profiles hp ON hp.account_id = hac.id
 WHERE f.status = $1
 ORDER BY f.created_at ASC, f.id ASC
@@ -170,4 +182,18 @@ func (q *Queries) ListAdminFeedbacks(ctx context.Context, arg ListAdminFeedbacks
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockFeedbackAccount = `-- name: LockFeedbackAccount :one
+
+SELECT id FROM accounts WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// 站内反馈（#522）。一表一语义：不塞进 proposals / demo_appeals。
+// 同账号提交串行化。等锁结束后，下一条查询才能看到前一次已提交的反馈。
+func (q *Queries) LockFeedbackAccount(ctx context.Context, accountID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockFeedbackAccount, accountID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }

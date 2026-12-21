@@ -7,12 +7,12 @@
  * 当前范围：站点可用性、作品列表与详情、投稿与更新、审核队列与裁决、发布到渠道、
  * 生命周期（下架 / 重新上架 / 软删 / 恢复）、版本历史与回滚、浏览计数、模型目录、
  * 模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
- * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
+ * 作品榜与相关推荐、我的作品、渠道主数据与渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
  * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 113 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -32,6 +32,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { GenerationConfig } from './generationConfig';
 import type { ModelCheckpoint } from './modelCheckpoint';
 import type { ModelRef } from './modelRef';
 
@@ -81,4 +82,14 @@ export type Model = ModelRef & ({
      * 展示必须落到「未固定」。
      */
   checkpoint: ModelCheckpoint | null;
+  /**
+     * 这一版给这个模型记录的**生成配置**（#831）；未填写时缺省（或 `null`）。
+     *
+     * 只有作品详情里可能非空——配置挂在「作品版本 × 模型」这条关系上
+     * （见 `DemoDetail.models`）；模型目录接口不返回它（缺省 / `null`）。
+     * 作者看当前版本、访客看对外版本，与 `checkpoint` 同一口径。
+     * 内容全部是作者自述：未填/未知不推断成默认档位；服务商只给可公开的
+     * `slug` / `name` / `kind`，不含内部数字 id、接口地址或凭据。
+     */
+  generationConfig?: GenerationConfig | null;
 });

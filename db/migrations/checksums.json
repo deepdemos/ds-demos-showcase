@@ -58,5 +58,9 @@
   "db/migrations/0047_notification_compat_window.sql": "904f27e7db4c5de99e13014613f7281da080265529f00b857a700d472d109d4e",
   "db/migrations/0048_site_stats_daily.sql": "01034731e4c2dcd560d35159675499fb3e801134aa400d74bc37cbf85ca9e25c",
   "db/migrations/0049_demo_runtime_usage.sql": "672acf9793512b07244d4d5eca23868414116a2dce1119bb6a0572a297b59681",
-  "db/migrations/0050_feedback.sql": "15197fa5451314d16ae0a701c77b31a69fd9c9306beca00d39bc745f63beff0a"
+  "db/migrations/0050_zip_download.sql": "59abd3252b417cd67710d4430ac1f9fe1f3ce88d9bcb47995ea167c83972f770",
+  "db/migrations/0051_inactive_unwired_settings.sql": "341dd194658907485272c2cd123a117fa5ecf99ea9142fcaff8d1b584096da8c",
+  "db/migrations/0052_model_generation_config.sql": "fe1cef46e12306a1fa02f069685f11e24e1118f601e540d77743b3afde9f6038",
+  "db/migrations/0053_migration_ledger.sql": "85a87c5c55ea2d346960d545cfc4c87fdd01c8daa71dbed5d4dc4556bb337add",
+  "db/migrations/0054_feedback.sql": "11c4f26417900f89a4f2dfa41473c75e66fd9537f055cae07d4077363b9b1ab0"
 }

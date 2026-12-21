@@ -26,6 +26,9 @@ type ServerInterface interface {
 	// 导入一份第三方基准快照
 	// (POST /api/v1/admin/benchmarks/import)
 	ImportBenchmarks(w http.ResponseWriter, r *http.Request)
+	// 渠道主数据（可选渠道与已停用渠道）
+	// (GET /api/v1/admin/channels)
+	ListAdminChannels(w http.ResponseWriter, r *http.Request)
 	// 管理端分类词表（含退役态与引用计数）
 	// (GET /api/v1/admin/classifications)
 	ListAdminClassifications(w http.ResponseWriter, r *http.Request)
@@ -218,6 +221,9 @@ type ServerInterface interface {
 	// 投稿（multipart，连文件一起上传）
 	// (POST /api/v1/demos)
 	SubmitDemo(w http.ResponseWriter, r *http.Request, params SubmitDemoParams)
+	// 检查 ZIP 包（候选入口与安全文件清单，不创建草稿）
+	// (POST /api/v1/demos/package-inspection)
+	InspectDemoPackage(w http.ResponseWriter, r *http.Request)
 	// 删除作品（软删，可恢复）
 	// (DELETE /api/v1/demos/{slug})
 	DeleteDemo(w http.ResponseWriter, r *http.Request, slug string)
@@ -374,6 +380,12 @@ func (_ Unimplemented) ListAdminAudit(w http.ResponseWriter, r *http.Request, pa
 // 导入一份第三方基准快照
 // (POST /api/v1/admin/benchmarks/import)
 func (_ Unimplemented) ImportBenchmarks(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 渠道主数据（可选渠道与已停用渠道）
+// (GET /api/v1/admin/channels)
+func (_ Unimplemented) ListAdminChannels(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -758,6 +770,12 @@ func (_ Unimplemented) ListDemos(w http.ResponseWriter, r *http.Request, params 
 // 投稿（multipart，连文件一起上传）
 // (POST /api/v1/demos)
 func (_ Unimplemented) SubmitDemo(w http.ResponseWriter, r *http.Request, params SubmitDemoParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 检查 ZIP 包（候选入口与安全文件清单，不创建草稿）
+// (POST /api/v1/demos/package-inspection)
+func (_ Unimplemented) InspectDemoPackage(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1224,6 +1242,26 @@ func (siw *ServerInterfaceWrapper) ImportBenchmarks(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ImportBenchmarks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminChannels operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminChannels(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminChannels(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3073,6 +3111,26 @@ func (siw *ServerInterfaceWrapper) SubmitDemo(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// InspectDemoPackage operation middleware
+func (siw *ServerInterfaceWrapper) InspectDemoPackage(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionCookieScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InspectDemoPackage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteDemo operation middleware
 func (siw *ServerInterfaceWrapper) DeleteDemo(w http.ResponseWriter, r *http.Request) {
 
@@ -4438,6 +4496,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/admin/benchmarks/import", wrapper.ImportBenchmarks)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/channels", wrapper.ListAdminChannels)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/admin/classifications", wrapper.ListAdminClassifications)
 	})
 	r.Group(func(r chi.Router) {
@@ -4628,6 +4689,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/demos", wrapper.SubmitDemo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/demos/package-inspection", wrapper.InspectDemoPackage)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/demos/{slug}", wrapper.DeleteDemo)

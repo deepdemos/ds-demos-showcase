@@ -151,6 +151,27 @@ WHERE ac.sub = $1 AND n.kind = 'feedback.resolved'
 	if notices != 1 {
 		t.Fatalf("feedback.resolved 通知 = %d 条，想要 1 条", notices)
 	}
+	other := mkAdmin(t, pool, idSvc, "fbkprivacy")
+	if _, err := pool.Exec(context.Background(), "UPDATE accounts SET status='deleted',closed_at=now() WHERE sub IN ($1,$2)", author.Sub, admin.Sub); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	state := api.ListAdminFeedbackParamsStatus("resolved")
+	h.ListAdminFeedback(rec, feedbackReq(http.MethodGet, "/api/v1/admin/feedback", other, ""), api.ListAdminFeedbackParams{Status: &state})
+	var resolved api.AdminFeedbackList
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &resolved) != nil {
+		t.Fatalf("已处理列表: %s", rec.Body.String())
+	}
+	for _, item := range resolved.Items {
+		if item.Id == id {
+			if item.AuthorName != "" || item.HandledByName != nil || item.HandledAt == nil {
+				t.Fatalf("注销后列表: %+v", item)
+			}
+			return
+		}
+	}
+	t.Fatal("注销后缺少反馈记录")
+
 }
 
 func TestIntegrationFeedbackDismissNotifiesSubmitter(t *testing.T) {
@@ -259,6 +280,15 @@ func TestIntegrationFeedbackValidationAndAuth(t *testing.T) {
 			t.Fatalf("请求体 %s = %d，想要 400", raw, rec.Code)
 		}
 	}
+	if _, err := pool.Exec(context.Background(), "UPDATE web_sessions SET expires_at=now()-interval '1 minute' WHERE id=$1", sid); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	h.SubmitFeedback(rec, feedbackReq(http.MethodPost, "/api/v1/feedback", sid, `{"body":"一段足够长的反馈正文"}`))
+	if rec.Code != 401 || !strings.Contains(rec.Body.String(), "请先登录") {
+		t.Fatalf("过期会话: %d %s", rec.Code, rec.Body.String())
+	}
+
 }
 
 func TestIntegrationFeedbackRequirePermission(t *testing.T) {
@@ -368,4 +398,52 @@ func TestIntegrationFeedbackReviewRejectsBadInput(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("重复裁决 = %d，想要 409（body=%s）", rec.Code, rec.Body.String())
 	}
+}
+
+func TestIntegrationFeedbackQuota(t *testing.T) {
+	h, _, svc := newIdempotencyHandler(t)
+	pool := integrationPool(t)
+	a, sid := registerVerified(t, pool, svc, identity.RegisterInput{Email: "it-fbquota@example.com", Username: "it-fbquota", DisplayName: "额度用户", Password: "correct-horse-battery"})
+	t.Cleanup(func() { cleanupAuthor(t, pool, a.Sub) })
+	post := func() int {
+		rec := httptest.NewRecorder()
+		h.SubmitFeedback(rec, feedbackReq(http.MethodPost, "/api/v1/feedback", sid, `{"body":"这是一条用于测试额度的反馈"}`))
+		return rec.Code
+	}
+	check := func(want int) {
+		t.Helper()
+		if got := post(); got != want {
+			t.Fatalf("提交反馈 = %d, want %d", got, want)
+		}
+	}
+	for range 4 {
+		check(201)
+	}
+	results := make(chan int, 2)
+	for range 2 {
+		go func() { results <- post() }()
+	}
+	x, y := <-results, <-results
+	if !(x == 201 && y == 429 || x == 429 && y == 201) {
+		t.Fatalf("并发抢最后一个名额: %d %d", x, y)
+	}
+	check(429)
+	other, otherSID := registerVerified(t, pool, svc, identity.RegisterInput{Email: "it-fbother@example.com", Username: "it-fbother", DisplayName: "另一用户", Password: "correct-horse-battery"})
+	t.Cleanup(func() { cleanupAuthor(t, pool, other.Sub) })
+	submitFeedback(t, h, otherSID, "另一个账号仍然可以正常反馈")
+	age := func(hours int) {
+		if _, err := pool.Exec(context.Background(), "UPDATE feedbacks SET created_at=created_at-$2::int*interval '1 hour' WHERE account_id=$1", a.ID, hours); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 {
+		age(2)
+		for range 5 {
+			check(201)
+		}
+	}
+	age(2)
+	check(429)
+	age(24)
+	check(201)
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -18,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/demo"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/domain/identity"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/platform/storage"
 	"github.com/deepdemos/ds-demos-showcase/backend/internal/store"
@@ -135,21 +135,6 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		previewError(w, r, http.StatusNotFound, previewMissingDetail)
 		return
 	}
-	// 版本级的擦除：当前版本与对外版本各自的行状态都能从作品行上读出来，
-	// 所以这两种都要拦；更早的历史版本查不到行状态，磁盘上的 r{n} 目录仍在。
-	if rev > 0 && int32(rev) == row.CurrentRevNo {
-		if row.RevisionErasedAt.Valid || row.RevisionDeletedAt.Valid {
-			previewError(w, r, http.StatusNotFound, previewMissingDetail)
-			return
-		}
-	}
-	if rev > 0 && int32(rev) == row.PublishedRevNo {
-		if row.PublishedErasedAt.Valid || row.PublishedDeletedAt.Valid {
-			previewError(w, r, http.StatusNotFound, previewMissingDetail)
-			return
-		}
-	}
-
 	// 审核状态描述当前版本。复审期间继续按对外版本与渠道判断公开预览。
 	published := row.HasPublicPreview
 	privilegedView, permErr := p.mayPreviewDraft(ctx, r, row.AuthorSub)
@@ -171,64 +156,50 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rev = int(row.PublishedRevNo)
 		}
 	}
-	if rev <= 0 {
+	// 先确定本次读取的版本，再检查它自己的入口。仅下载版本的成员也不能走预览。
+	var kind, entry, external string
+	switch {
+	case rev <= 0 || (!privilegedView && rev != int(row.PublishedRevNo)):
 		previewError(w, r, http.StatusNotFound, previewMissingDetail)
 		return
-	}
-	// 明确指定版本号时，非作者**只能看对外版本**。
-	//
-	// 不加这道判定的话，作者改稿期间任何人都能拿 `/preview/{slug}/v{当前版本}/`
-	// 看到还没过审的内容——上面那个 `privilegedView` 只决定「rev==0 时选哪一版」，
-	// 而路径里的版本号是调用方自己填的。作者的「预览新版」按钮走的正是显式版本，
-	// 所以不能一刀切禁掉，只能对非作者收紧。
-	if rev > 0 && !privilegedView && int32(rev) != row.PublishedRevNo {
-		previewError(w, r, http.StatusNotFound, previewMissingDetail)
-		return
-	}
-	// 外链作品没有文件：预览就是「去这个作品的真实地址」。
-	//
-	// 302 而不是把外部页面嵌进 iframe：外部站点能不能嵌（X-Frame-Options / CSP）
-	// 不归我们决定，硬嵌的结果是白屏。跳过去至少作者看到的是真实页面。
-	if rel == "" {
-		external := ""
-		if privilegedView && int32(rev) == row.CurrentRevNo {
-			external = row.CurrentExternalUrl
-		} else if int32(rev) == row.PublishedRevNo {
-			external = row.PublishedExternalUrl
+	case rev == int(row.CurrentRevNo):
+		if row.RevisionErasedAt.Valid || row.RevisionDeletedAt.Valid {
+			previewError(w, r, http.StatusNotFound, previewMissingDetail)
+			return
 		}
+		kind, entry, external = row.CurrentDemoType, row.CurrentEntryPath, row.CurrentExternalUrl
+	case rev == int(row.PublishedRevNo):
+		if row.PublishedErasedAt.Valid || row.PublishedDeletedAt.Valid {
+			previewError(w, r, http.StatusNotFound, previewMissingDetail)
+			return
+		}
+		kind, entry, external = row.PublishedDemoType, row.PublishedEntryPath, row.PublishedExternalUrl
+	default:
+		// 作者与审核员可以回看历史版本；不能用当前版的入口代替目标版。
+		old, err := p.queries.GetDemoForRestore(ctx, store.GetDemoForRestoreParams{Slug: slug, RevNo: int32(rev)})
+		if err != nil || int(old.RevNo) != rev || old.RevisionDeletedAt.Valid || old.RevisionErasedAt.Valid {
+			previewError(w, r, http.StatusNotFound, previewMissingDetail)
+			return
+		}
+		kind, entry = old.DemoType, old.EntryPath.String
+	}
+	if demo.IsDownloadOnly(kind, entry) {
+		previewError(w, r, http.StatusNotFound, "本版仅供下载，无在线预览。")
+		return
+	}
+	if rel == "" {
 		if external != "" {
 			w.Header().Set("Cache-Control", "no-store")
 			http.Redirect(w, r, external, http.StatusFound)
 			return
 		}
-	}
-
-	if rel == "" {
-		// 没有文件名时**不猜**入口，而是跳过去。
-		//
-		// 以前这里直接回字节，入口靠一段代码推——推错了就是「投稿成功、预览页 404」
-		// （单文件作品的原件叫 index.svg，而代码推的是 index.html）。
-		// 改成 302 之后，「猜文件名」这个动作消失了：入口只从这一版的
-		// `entry_path` 取一次，结果直接摆在地址里。
-		//
-		// 跳过去而不是回字节，还顺手解决两件事：
-		//   - 地址可读：`/preview/111/v1/index.svg` 一眼看得出读的是哪个文件；
-		//   - 缓存：带版本号的地址永久不变，可以给 immutable。
-		//
-		// 读的是**这一版**的入口：作者在 `/preview/{slug}/v{n}/` 里看的就是第 n 版。
-		entry := ""
-		if privilegedView && int32(rev) == row.CurrentRevNo {
-			entry = row.CurrentEntryPath
-		} else if int32(rev) == row.PublishedRevNo {
-			entry = row.PublishedEntryPath
-		}
 		if entry == "" {
-			// 这一版没记入口：数据坏了（写入侧一定写），不要用默认值掩盖它。
+			// 需要入口的版本缺少数据，不能用默认值掩盖。
 			slog.Error("preview: 版本没有记录入口文件", "slug", slug, "rev", rev)
 			previewError(w, r, http.StatusInternalServerError, previewMissingEntryDetail)
 			return
 		}
-		target := fmt.Sprintf("/preview/%s/v%d/%s", url.PathEscape(slug), rev, entry)
+		target := previewBase(slug, rev) + (&url.URL{Path: entry}).EscapedPath()
 		// 不带版本号的那种跳转目标会随改稿变化，只能 no-store；
 		// 带版本号的目标是确定值，交给下游那次请求给 immutable。
 		w.Header().Set("Cache-Control", "no-store")
@@ -285,7 +256,11 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if len(body) > previewMaxHTMLBytes {
 			rest = f
 		} else {
-			body = injectBase(body, previewBase(slug, rev))
+			base := previewBase(slug, rev)
+			if dir, _ := path.Split(rel); dir != "" && strings.Contains(entry, "/") {
+				base += (&url.URL{Path: dir}).EscapedPath()
+			}
+			body = injectBase(body, base)
 		}
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {
@@ -391,14 +366,9 @@ func parseRevSegment(seg string) (int, bool) {
 	return n, true
 }
 
-// previewBase 是注入进 HTML 的 <base href>。
-//
-// 作品包里的相对路径（`./style.css`、`img/a.png`）原本相对于「解压后的目录」，
-// 现在页面地址是 `/preview/{slug}/v{rev}/index.html`，相对路径恰好落在同一个目录，
-// 本来就能用。注入 <base> 的理由是**子目录里的页面**（`sub/about.html`）：
-// 没有 base 时 `../style.css` 会解析到 `/preview/{slug}/style.css`，越出正确位置。
+// previewBase 指向版本根目录。子目录入口按页面所在目录解析相对资源。
 func previewBase(slug string, rev int) string {
-	return "/preview/" + slug + "/v" + strconv.Itoa(rev) + "/"
+	return "/preview/" + url.PathEscape(slug) + "/v" + strconv.Itoa(rev) + "/"
 }
 
 // contentTypeOf 按扩展名给 Content-Type。

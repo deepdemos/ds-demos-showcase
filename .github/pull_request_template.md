@@ -21,7 +21,7 @@ Closes #
 
 ## 范围
 
-一个 PR 只做一类修改；修改超过 500 行或 20 个文件请拆分。
+一个 PR 只做一类修改；`pr-guard` 只限**手写部分**改动文件数 ≤20（生成目录 `backend/internal/api/`、`backend/internal/store/`、`web/src/api/gen/` 与 `web/public/archive/fonts/` 下 `.woff2` 字体分片不计入；改动全部位于 `docs/` 下时豁免文件数上限，混入其它路径即恢复校验）；`pr-guard` 不限行数，单文件 >500 行告警、>800 行失败由 `file-size` 管（详见 `docs/development-workflow.md`）。
 必要的配套文档可以与代码同 PR，但必须在范围里说明，不能夹带无关改动。
 
 ## 验证

@@ -7,12 +7,12 @@
  * 当前范围：站点可用性、作品列表与详情、投稿与更新、审核队列与裁决、发布到渠道、
  * 生命周期（下架 / 重新上架 / 软删 / 恢复）、版本历史与回滚、浏览计数、模型目录、
  * 模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
- * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
+ * 作品榜与相关推荐、我的作品、渠道主数据与渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
  * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 113 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -33,6 +33,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { DemoAuthor } from './demoAuthor';
+import type { DemoFile } from './demoFile';
 import type { DemoLifecycleActions } from './demoLifecycleActions';
 import type { DemoRating } from './demoRating';
 import type { DemoSummary } from './demoSummary';
@@ -50,6 +51,8 @@ export type DemoDetail = DemoSummary & ({
      * 墓碑态为空串——墓碑不承载内容，也就没有类型可言。
      */
   demoType: string;
+  /** 当前可见版本是仅下载 ZIP 时为真。下载权限仍以 downloadable 为准。 */
+  downloadOnly?: boolean;
   /**
      * 当前调用者能不能编辑这个作品（只有作者本人在非墓碑态下为 `true`）。
      *
@@ -118,11 +121,35 @@ export type DemoDetail = DemoSummary & ({
      * - 空数组是正常状态：作品可以不声明模型（展示件未必用了模型）
      * - 墓碑态恒为空数组：墓碑不承载内容，也就不承载「用了什么模型」
      * - 每一项就是目录里的那个 `Model`（同一个 schema），只是这一份的
-     *   `checkpoint` 可能非空——版本挂在「作品 × 模型」这条关系上，
-     *   目录那份没有这个概念，所以那边恒为 `null`
+     *   `checkpoint` 与 `generationConfig` 可能非空——两者都挂在「作品版本 × 模型」
+     *   这条关系上，目录那份没有这个概念，所以那边恒为 `null` / 缺省
      * - `checkpoint` 为 `null` 时展示必须落到「未固定」：**不得**当成最新版
+     * - `generationConfig` 为缺省 / `null` 表示作者未填写生成配置；按版本返回，
+     *   作者看当前版本、访客看对外版本，改稿未过审前公开页仍是原版配置
      */
   models: Model[];
+  /**
+     * 当前可见版本的安全文件清单（普通成员，排除内部 `source.zip` 行），
+     * 按 `path` 升序，最多返回 500 条；完整数量见 `fileCount`。
+     * 每项只含路径 / 字节数 / MIME，不含哈希与存储 key，也不生成可预览成员链接。
+     * 可选字段：老服务端不返回它时，界面按空列表处理。
+     * @maxItems 500
+     */
+  files?: DemoFile[];
+  /**
+     * 当前可见版本的完整普通成员数（不含内部 `source.zip`），不因 `files`
+     * 的 500 条展示上限而截断；墓碑态、已删除态与没有版本时为 0。
+     * 可选字段：老服务端不返回它时按 0 处理。
+     * @minimum 0
+     */
+  fileCount?: number;
+  /**
+     * 当前可见版本全部普通成员的解压后总字节数（不含内部 `source.zip`）；
+     * 墓碑态、已删除态与没有版本时为 0。
+     * 可选字段：老服务端不返回它时按 0 处理。
+     * @minimum 0
+     */
+  totalBytes?: number;
   /**
      * 当前版本的审核态。
      *

@@ -7,12 +7,12 @@
  * 当前范围：站点可用性、作品列表与详情、投稿与更新、审核队列与裁决、发布到渠道、
  * 生命周期（下架 / 重新上架 / 软删 / 恢复）、版本历史与回滚、浏览计数、模型目录、
  * 模型目录同步与导入（含批量）、分类目录与筛选、作品评分（一人一票，可改可撤）、
- * 作品榜与相关推荐、我的作品、渠道上架与撤下、模型 × 基准总览，
+ * 作品榜与相关推荐、我的作品、渠道主数据与渠道上架与撤下、模型 × 基准总览，
  * 以及身份（注册 / 邮箱验证 / 登录 / 登出 / 我是谁 / 发验证码 / 找回密码）、
  * 管理端的模型列表、手动新建模型、厂商实体、候选确认、合并 / 撤销合并与下架 / 重新上架、
  * 精选位管理与首页精选展示、站点参数管理、审计日志检索、提交人读自己的提案、账号偏好、
  * 公开站点概况与访问统计、账号管理、作品运行时的能力令牌签发与公开身份，
- * 共 111 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
+ * 共 113 个端点。实现全部已接入并有集成测试覆盖。这个数字由 `scripts/check-api-doc.mjs` 核对
  * （它漂过两次：三个 → 18 → 24，都是 review 读出来的），改端点时不用记着手改。
  *
  * 不在契约里的两个端点：`GET /preview/{slug}/*` 与 `GET /download/{slug}`。
@@ -44,6 +44,7 @@ import type {
   DemoTimeline,
   DemoTypeList,
   Error,
+  InspectDemoPackageBody,
   ListDemosParams,
   ListModelsParams,
   ListMyDemosParams,
@@ -54,6 +55,7 @@ import type {
   ModelList,
   ModelProfile,
   MyDemoList,
+  PackageInspection,
   ProfileDemoList,
   PublicFeaturedList,
   RankingList,
@@ -776,7 +778,8 @@ export const getSubmitDemoUrl = () => {
  * 不是当初回执的快照（那条作品可能已经通过或被驳回）。
  *
  * `package` 支持两种形态：
- * - 一个 zip 包，**包根必须有 `index.html`**
+ * - 非空 ZIP。仅 `zip` 类型可提交没有已确认入口的文件包（`zip:download`），只供下载。
+ *   网页和 Godot 必须有入口，Godot 还须同时含引擎与资源包。
  * - 单个 `.html` / `.svg` 文件
  *
  * 服务端闸门（数值见 `docs/运行手册-可变常量.md` §3）：包体积、解压后体积、
@@ -793,6 +796,9 @@ formData.append(`demoType`, submitDemoBody.demoType);
 if(submitDemoBody.package !== undefined) {
  formData.append(`package`, submitDemoBody.package);
  }
+if(submitDemoBody.entryPath !== undefined) {
+ formData.append(`entryPath`, submitDemoBody.entryPath);
+ }
 if(submitDemoBody.externalUrl !== undefined) {
  formData.append(`externalUrl`, submitDemoBody.externalUrl);
  }
@@ -801,6 +807,9 @@ if(submitDemoBody.modelSlugs !== undefined) {
  }
 if(submitDemoBody.modelCalls !== undefined) {
  submitDemoBody.modelCalls.forEach(value => formData.append(`modelCalls`, value));
+ }
+if(submitDemoBody.modelConfigs !== undefined) {
+ submitDemoBody.modelConfigs.forEach(value => formData.append(`modelConfigs`, value));
  }
 if(submitDemoBody.modelProposals !== undefined) {
  submitDemoBody.modelProposals.forEach(value => formData.append(`modelProposals`, value));
@@ -823,6 +832,106 @@ if(submitDemoBody.classificationSlugs !== undefined) {
 
   const data: submitDemoResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as submitDemoResponse
+}
+
+
+export type inspectDemoPackageResponse200 = {
+  data: PackageInspection
+  status: 200
+}
+
+export type inspectDemoPackageResponse400 = {
+  data: Error
+  status: 400
+}
+
+export type inspectDemoPackageResponse401 = {
+  data: Error
+  status: 401
+}
+
+export type inspectDemoPackageResponse413 = {
+  data: Error
+  status: 413
+}
+
+export type inspectDemoPackageResponse415 = {
+  data: Error
+  status: 415
+}
+
+export type inspectDemoPackageResponse422 = {
+  data: Error
+  status: 422
+}
+
+export type inspectDemoPackageResponse429 = {
+  data: Error
+  status: 429
+}
+
+export type inspectDemoPackageResponse503 = {
+  data: Error
+  status: 503
+}
+
+export type inspectDemoPackageResponseSuccess = (inspectDemoPackageResponse200) & {
+  headers: Headers;
+};
+export type inspectDemoPackageResponseError = (inspectDemoPackageResponse400 | inspectDemoPackageResponse401 | inspectDemoPackageResponse413 | inspectDemoPackageResponse415 | inspectDemoPackageResponse422 | inspectDemoPackageResponse429 | inspectDemoPackageResponse503) & {
+  headers: Headers;
+};
+
+export type inspectDemoPackageResponse = (inspectDemoPackageResponseSuccess | inspectDemoPackageResponseError)
+
+export const getInspectDemoPackageUrl = () => {
+
+
+
+
+  return `/api/v1/demos/package-inspection`
+}
+
+/**
+ * 需要登录。上传一个 ZIP 包做提交前检查：复用投稿 / 换包同一套上传上限、
+ * 解压安全校验（路径、软链、隐藏文件、成员数、解压体积、压缩比、成员相对路径最长 500 字符）
+ * 与候选入口规则，返回包内容格式、自动选用的根入口、全部候选入口与安全文件清单。
+ *
+ * **不创建草稿、不进入审核队列、不执行包内代码**；临时暂存目录在请求结束时清理。
+ * 只有唯一且位于根目录的 `index.html` 或 `index.htm` 会自动填入 `entryPath`；
+ * 子目录候选或存在多个候选时 `entryPath` 为 `null`、全部候选项列在 `candidates`，
+ * 由作者明确确认；没有候选时 `candidates` 为空数组，不生成虚假入口路径。
+ * 提交与换包仍由 `POST /api/v1/demos` / `PUT /api/v1/demos/{slug}` 按同样的规则强校验。
+ *
+ * 包内成员按内容清单口径列出（最多 500 条，完整计数见 `fileCount` / `totalBytes`）；
+ * 内部原始包 `source.zip` 不在文件清单与计数里。成员相对路径按 Unicode 字符计最长 500，
+ * 超过的包按 422 拒绝且不截断，因此 `entryPath`、`candidates` 与 `files[].path` 都不会超过 500 字符。
+ *
+ * 限流（#872，按登录账号的进程内内存限额，仅当前 API 进程有效、不跨实例/重启共享）：
+ * 同一账号 5 次/分钟且 20 次/小时（滑动窗口；被并发拒绝或返回 429 不计数，准入后
+ * 解析/落盘/解压失败也计数）；同时在途检查每账号 1 路、全进程 4 路。超限在读取
+ * 请求体、落临时文件与解压之前立即返回 429 `rate_limited` 与 `Retry-After`
+ * （频率为窗口剩余秒数，并发已满为 1 秒），不排队；名额在请求结束、失败或取消时释放。
+ * @summary 检查 ZIP 包（候选入口与安全文件清单，不创建草稿）
+ */
+export const inspectDemoPackage = async (inspectDemoPackageBody: InspectDemoPackageBody, options?: RequestInit): Promise<inspectDemoPackageResponse> => {
+    const formData = new FormData();
+formData.append(`package`, inspectDemoPackageBody.package);
+
+  const res = await fetch(getInspectDemoPackageUrl(),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: inspectDemoPackageResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as inspectDemoPackageResponse
 }
 
 
@@ -1182,6 +1291,9 @@ if(updateDemoBody.demoType !== undefined) {
 if(updateDemoBody.package !== undefined) {
  formData.append(`package`, updateDemoBody.package);
  }
+if(updateDemoBody.entryPath !== undefined) {
+ formData.append(`entryPath`, updateDemoBody.entryPath);
+ }
 if(updateDemoBody.externalUrl !== undefined) {
  formData.append(`externalUrl`, updateDemoBody.externalUrl);
  }
@@ -1190,6 +1302,9 @@ if(updateDemoBody.modelSlugs !== undefined) {
  }
 if(updateDemoBody.modelCalls !== undefined) {
  updateDemoBody.modelCalls.forEach(value => formData.append(`modelCalls`, value));
+ }
+if(updateDemoBody.modelConfigs !== undefined) {
+ updateDemoBody.modelConfigs.forEach(value => formData.append(`modelConfigs`, value));
  }
 if(updateDemoBody.modelProposals !== undefined) {
  updateDemoBody.modelProposals.forEach(value => formData.append(`modelProposals`, value));
