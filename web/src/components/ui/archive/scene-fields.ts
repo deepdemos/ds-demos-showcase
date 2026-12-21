@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { surfaceName, surfaceRole, type SurfaceRole } from './archive-surfaces';
+import { canAutoLoadExploreMedia, claimCassette, forgetCassette } from './cassette-preload';
 import type { ArchiveCardStats } from './data';
 import { COLUMN_SPACING, ROW_SPACING, type ArchiveCell } from './archive-loop';
 
@@ -131,15 +132,44 @@ export function hasBakedCardSurface(root: THREE.Object3D): boolean {
   return found;
 }
 
+/**
+ * 自动加载守卫不满足时（后台页签、省流、离线或弱网）不发起模型下载/场景接管/自动重试；
+ * 以明确错误退出交给现有场景 fallback，恢复后由用户点击重试或重新挂载继续加载，且不缓存失败。
+ */
+function assertAutoLoadAllowed(url: string) {
+  if (canAutoLoadExploreMedia()) return;
+  // 守卫不满足时中止未被接管的默认投机预加载（含定制 URL），避免把预加载任务带入场景或在后台继续下载。
+  void claimCassette(url);
+  throw new Error('当前后台、弱网或省流状态下已暂停探索模型自动加载');
+}
+
 /** GLB 首次加载可能撞上开发服务器重启或瞬时网络抖动；重试 3 次后再交给启动兜底页。 */
 export async function loadGltfWithRetry(url: string, attempts = 3) {
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt++) {
+    let parsedPreloaded = false;
     try {
-      return await createArchiveGltfLoader().loadAsync(url);
+      assertAutoLoadAllowed(url);
+      const loader = createArchiveGltfLoader();
+      if (attempt === 0) {
+        const pending = claimCassette(url);
+        if (pending) {
+          // 预加载字节与回退加载都必须走 #812 的严格 CSP 兼容 loader（bufferView 贴图改走 <img>，不 fetch blob:）。
+          const bytes = await pending;
+          assertAutoLoadAllowed(url);
+          if (bytes) {
+            parsedPreloaded = true;
+            return await loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url));
+          }
+          throw new Error('预加载的档案模型不可用');
+        }
+      }
+      return await loader.loadAsync(url);
     } catch (error) {
+      if (parsedPreloaded) forgetCassette(url);
       lastError = error;
       if (attempt < attempts - 1) {
+        if (!canAutoLoadExploreMedia()) break;
         await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)));
       }
     }

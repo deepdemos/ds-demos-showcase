@@ -22,7 +22,8 @@
 - 主站 `web/package.json` 固定 `three@0.183.0`，devDependencies 固定 `@types/three@0.183.0`。
 - `web/tsconfig.json` 保持未改动（不启用 `allowImportingTsExtensions`，避免触发 `orval` 给 `web/src/api/gen/` 生成 `.ts` 后缀 diff）；档案模块内部相对导入已统一去掉 `.ts` 后缀。
 - 字体沿用上游 MiSans 4.3.1 分片（`fonts.css` 与组件 CSS Modules）；上游 Tailwind theme/utilities 不进入主站，避免重复全局样式。
-- 主站 wrapper `web/src/components/ui/archive-showcase.tsx` 通过动态 `import('./archive')` 加载场景。Three 只在 `/explore` 场景或 Dev Room 示例实际挂载时进入加载链。
+- 主站 wrapper `web/src/components/ui/archive-showcase.tsx` 通过动态 `import('./archive')` 加载场景，并导出共享的 `preloadArchiveShowcase`：正常可见、在线、非省流下，直达 `/explore` 时与公开列表同一轮并行预加载场景模块与默认模型；首页（含 `web/src/app/AppShell.tsx` 顶栏/移动导航与正文）只在悬停、聚焦、按下或激活探索入口等明确进入意图时经 `web/src/features/explore/preload.ts` 触发预加载，停留、空闲与首屏查询完成不触发。弱网、`Save-Data`、离线与后台页签守卫覆盖首页意图、直达 `/explore` 投机预加载、场景接管与自动重试：受限时跳过预加载且不自动重试/重新下载，但不阻断 ExplorePage 列表/页面正常渲染；正常状态保持加载/复用去重，恢复后用户重试或重新挂载可继续；动态导入失败时清空共享任务以允许后续重试。
+- 默认模型原始字节由 `web/src/components/ui/archive/cassette-preload.ts` 共享给预加载与场景加载：同一个页面生命周期内正常状态下复用进行中或已完成的字节（成功字节常驻内存约 1.1 MB 供慢网接管与重试复用）；守卫受限时 `warmCassette`/`claimCassette` 不复用、不启动并中止未被接管的投机请求，场景 `loadGltfWithRetry` 暂停自动加载与自动重试并以可重试错误交给现有 fallback（不缓存失败），恢复后用户重试或重新挂载继续加载。首页投机预加载在无人接管时 20 秒超时中止并清空、后续意图或场景可重新请求，正常守卫通过时直达 `/explore` 与场景接管会清除超时，慢网下载不被中止或二次下载；定制资源地址不消费默认预加载；预加载命中与回退都走 `createArchiveGltfLoader()`（#812 严格 CSP 兼容：bufferView 贴图经 `<img>` 加载，不 `fetch(blob:)`），解析失败丢弃已取回字节并按原有重试逻辑重新加载。
 - 场景加载或 WebGL 初始化失败时显示中文 fallback 与作品库入口；每次重试会创建新的 lazy loader，避免复用首次失败结果。
 
 ## 主站接入
