@@ -112,7 +112,7 @@ frontends.json              前端角色配置（default / enabled / sources）
 
 存储与备份边界：#838 已确认由本地 `STORAGE_ROOT` 承担在线读写与分发（上传走后端 multipart 中转，预览、下载等在线路径只读本地存储，不做 OSS 预签名直传、不依赖 OSS 读取）；OSS 仅用于异地备份，取回与恢复须按 [docs/部署.md](docs/部署.md) §11「存储、备份与恢复」单独授权。迁移只读取旧站本地数据，缺文件进入异常清单，不从 OSS 补齐。
 
-已接通数据库 migration、登录会话、投稿上传、审核发布、模型目录、通知、收藏、浏览历史、榜单、第三方基准与业务页面。契约共 110 个操作（`api/surface.json`：175 模型 / 69 枚举 / 110 端点）；契约外另有 preview / download / 前端变种切换处理器。完整端点以 `api/openapi.yaml` 与 `api/surface.json` 为准；无数据库时只有 `/healthz` 可用，业务端点返回 503。
+已接通数据库 migration、登录会话、投稿上传、审核发布、模型目录、通知、收藏、浏览历史、榜单、第三方基准与业务页面。契约共 111 个操作（统计基线 `cae34057`，2026-12-21；`api/surface.json`：178 模型 / 70 枚举 / 111 端点）；契约外另有 preview / download / 前端变种切换处理器。完整端点以 `api/openapi.yaml` 与 `api/surface.json` 为准；无数据库时只有 `/healthz` 可用，业务端点返回 503。
 
 本地起后端：
 
