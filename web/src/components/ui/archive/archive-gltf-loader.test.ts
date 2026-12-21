@@ -3,7 +3,9 @@ import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createArchiveGltfLoader, hasBakedCardSurface } from './scene-fields';
+import { assetUrl } from './asset-url';
+import { CASSETTE_PATH, forgetCassette, warmCassette } from './cassette-preload';
+import { createArchiveGltfLoader, hasBakedCardSurface, loadGltfWithRetry } from './scene-fields';
 
 const GLB_PATH = resolve(
   import.meta.dirname,
@@ -62,6 +64,7 @@ describe('archive GLB baked card texture loading', () => {
   let originalRevokeObjectURL: PropertyDescriptor | undefined;
 
   beforeEach(() => {
+    forgetCassette(assetUrl(CASSETTE_PATH));
     objectUrls = new Map();
     originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
     originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
@@ -98,6 +101,8 @@ describe('archive GLB baked card texture loading', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    forgetCassette(assetUrl(CASSETTE_PATH));
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     if (originalCreateObjectURL) {
@@ -177,5 +182,197 @@ describe('archive GLB baked card texture loading', () => {
       ),
     );
     expect(hasBakedCardSurface(legacy)).toBe(false);
+  });
+
+  function requestUrl(input: RequestInfo | URL): string {
+    if (typeof input === 'string') return input;
+    return input instanceof URL ? input.href : input.url;
+  }
+
+  // jsdom 下 Three 的 FileLoader 会对 response.body 建流；测试只提供它实际读取的字段。
+  function glbResponse(buffer: ArrayBuffer) {
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      body: undefined,
+      arrayBuffer: async () => buffer,
+    } as unknown as Response;
+  }
+
+  // jsdom 的 Request 不接受相对地址；浏览器会按文档地址解析，这里补上同样的解析。
+  function stubRequestUrlResolution() {
+    const NativeRequest = globalThis.Request;
+    vi.stubGlobal(
+      'Request',
+      class extends NativeRequest {
+        constructor(input: RequestInfo | URL, init?: RequestInit) {
+          super(
+            typeof input === 'string' && input.startsWith('/')
+              ? new URL(input, window.location.href).href
+              : input,
+            init,
+          );
+        }
+      },
+    );
+  }
+
+  it('loads preloaded cassette bytes through the CSP-safe loader without fetch(blob:)', async () => {
+    stubImageDecoding();
+    const cassetteUrl = assetUrl(CASSETTE_PATH);
+    const glb = readGlb();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (requestUrl(input).endsWith(cassetteUrl)) return glbResponse(glb.slice(0));
+      throw new TypeError('Failed to fetch (blocked by connect-src)');
+    });
+
+    const bytes = await warmCassette('low');
+    expect(bytes?.byteLength).toBeGreaterThan(1_000_000);
+
+    const gltf = await loadGltfWithRetry(cassetteUrl);
+    const material = cardPrintMaterial(gltf.scene);
+    expect(material.map).toBeInstanceOf(THREE.Texture);
+    expect(material.map?.image).toBeTruthy();
+    expect(hasBakedCardSurface(gltf.scene)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(requestUrl(fetchMock.mock.calls[0][0])).toBe(cassetteUrl);
+    expect(fetchMock.mock.calls.some(([url]) => requestUrl(url).startsWith('blob:'))).toBe(false);
+  });
+
+  it('falls back to the CSP-safe loader when preloaded bytes are unusable and clears the bad cache', async () => {
+    stubImageDecoding();
+    const cassetteUrl = assetUrl(CASSETTE_PATH);
+    const glb = readGlb();
+    let requests = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (!requestUrl(input).endsWith(cassetteUrl)) {
+        throw new TypeError('Failed to fetch (blocked by connect-src)');
+      }
+      requests += 1;
+      return requests === 1
+        ? glbResponse(new Uint8Array([1, 2, 3, 4]).buffer)
+        : glbResponse(glb.slice(0));
+    });
+    stubRequestUrlResolution();
+
+    const preloaded = await warmCassette('low');
+    expect(preloaded?.byteLength).toBe(4);
+
+    const gltf = await loadGltfWithRetry(cassetteUrl);
+    const material = cardPrintMaterial(gltf.scene);
+    expect(material.map).toBeInstanceOf(THREE.Texture);
+    expect(hasBakedCardSurface(gltf.scene)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.every(([url]) => requestUrl(url).endsWith(cassetteUrl))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => requestUrl(url).startsWith('blob:'))).toBe(false);
+  });
+
+  it('falls back to the CSP-safe loader when a preloaded fetch fails and does not cache the failure', async () => {
+    stubImageDecoding();
+    const cassetteUrl = assetUrl(CASSETTE_PATH);
+    const glb = readGlb();
+    let requests = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (!requestUrl(input).endsWith(cassetteUrl)) {
+        throw new TypeError('Failed to fetch (blocked by connect-src)');
+      }
+      requests += 1;
+      if (requests === 1) throw new TypeError('Failed to fetch (offline)');
+      return glbResponse(glb.slice(0));
+    });
+    stubRequestUrlResolution();
+
+    const gltf = await loadGltfWithRetry(cassetteUrl);
+    const material = cardPrintMaterial(gltf.scene);
+    expect(material.map).toBeInstanceOf(THREE.Texture);
+    expect(hasBakedCardSurface(gltf.scene)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.every(([url]) => requestUrl(url).endsWith(cassetteUrl))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => requestUrl(url).startsWith('blob:'))).toBe(false);
+  });
+
+  it.each([
+    ['后台页签', true, { onLine: true }],
+    ['离线', false, { onLine: false }],
+    ['Save-Data', false, { onLine: true, connection: { saveData: true } }],
+    ['slow-2g', false, { onLine: true, connection: { effectiveType: 'slow-2g' } }],
+    ['2g', false, { onLine: true, connection: { effectiveType: '2g' } }],
+    ['3g', false, { onLine: true, connection: { effectiveType: '3g' } }],
+  ])(
+    '守卫受限（%s）时不加载模型也不缓存失败，恢复后用户重试可正常加载',
+    async (_label, hiddenValue, navigatorValue) => {
+      stubImageDecoding();
+      const cassetteUrl = assetUrl(CASSETTE_PATH);
+      const glb = readGlb();
+      fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+        if (requestUrl(input).endsWith(cassetteUrl)) return glbResponse(glb.slice(0));
+        throw new TypeError('Failed to fetch (blocked by connect-src)');
+      });
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(hiddenValue);
+      vi.stubGlobal('navigator', navigatorValue);
+
+      await expect(loadGltfWithRetry(cassetteUrl)).rejects.toThrow('已暂停探索模型自动加载');
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      hidden.mockReturnValue(false);
+      vi.stubGlobal('navigator', { onLine: true });
+      const gltf = await loadGltfWithRetry(cassetteUrl);
+      expect(hasBakedCardSurface(gltf.scene)).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('失败后守卫变为受限时停止自动重试，恢复后再次调用可成功', async () => {
+    stubImageDecoding();
+    const cassetteUrl = assetUrl(CASSETTE_PATH);
+    const glb = readGlb();
+    let hiddenNow = false;
+    let requests = 0;
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hiddenNow);
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (!requestUrl(input).endsWith(cassetteUrl)) {
+        throw new TypeError('Failed to fetch (blocked by connect-src)');
+      }
+      requests += 1;
+      if (requests === 1) {
+        hiddenNow = true;
+        throw new TypeError('Failed to fetch (network)');
+      }
+      return glbResponse(glb.slice(0));
+    });
+
+    await expect(loadGltfWithRetry(cassetteUrl)).rejects.toThrow('已暂停探索模型自动加载');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    hiddenNow = false;
+    const gltf = await loadGltfWithRetry(cassetteUrl);
+    expect(hasBakedCardSurface(gltf.scene)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(hidden).toHaveBeenCalled();
+  });
+
+  it('受限时定制 URL 的 loadGltfWithRetry 仍会中止未被接管的默认投机预加载', async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    fetchMock.mockImplementation(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('aborted'));
+          });
+        }),
+    );
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const pending = warmCassette('low');
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    hidden.mockReturnValue(true);
+    await expect(loadGltfWithRetry('/custom.glb')).rejects.toThrow('已暂停探索模型自动加载');
+    expect(aborted).toBe(true);
+    expect(await pending).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

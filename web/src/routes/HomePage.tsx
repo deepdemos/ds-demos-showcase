@@ -12,6 +12,7 @@ import {
   type PublicFeaturedList,
 } from '@/api';
 import { DemoCard, authorLabel, demoTypeLabel, isRunnable } from '@/features/demo/demo-card';
+import { requestExplorePreload } from '@/features/explore/preload';
 import { pinPaletteFor } from '@/features/demo/FrostedStackFolder';
 import {
   useArchiveStack,
@@ -25,6 +26,14 @@ import styles from './HomePage.module.css';
 
 const ACTION_LINK_CLS =
   'border-b border-transparent pb-0.5 text-[var(--fs-small)] font-medium text-[var(--ink-3)] no-underline transition-colors hover:border-[var(--line-3)] hover:text-[var(--ink-1)]';
+
+// 只有明确准备进入探索页的操作才预加载；停留、空闲与首屏查询完成都不触发。
+const EXPLORE_INTENT_HANDLERS = {
+  onPointerEnter: () => void requestExplorePreload('low'),
+  onPointerDown: () => void requestExplorePreload('low'),
+  onFocus: () => void requestExplorePreload('low'),
+  onClick: () => void requestExplorePreload('low'),
+};
 
 const hasCover = (demo: DemoSummary) => Boolean(demo.coverUrl && demo.coverUrl.trim().length > 0);
 
@@ -397,7 +406,12 @@ export function HomePage() {
                 ['/rankings', '排行榜'],
                 ['/models', '模型目录'],
               ].map(([to, label]) => (
-                <Link key={to} to={to} className={ACTION_LINK_CLS}>
+                <Link
+                  key={to}
+                  to={to}
+                  className={ACTION_LINK_CLS}
+                  {...(to === '/explore' ? EXPLORE_INTENT_HANDLERS : {})}
+                >
                   {label}
                 </Link>
               ))}

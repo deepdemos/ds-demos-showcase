@@ -10,18 +10,54 @@ import {
   type ReactNode,
 } from 'react';
 import type { ArchiveShowcaseProps as UpstreamArchiveShowcaseProps } from './archive';
+import {
+  abortSpeculativeCassette,
+  canAutoLoadExploreMedia,
+  warmCassette,
+} from './archive/cassette-preload';
 import { MistDissolveSurface, type MistDissolveBlockSpec } from './archive/mist-dissolve-surface';
 import startupStyles from './archive/components/archive-showcase/ArchiveStartupOverlay.module.css';
 import { Button } from './button';
 import { EmptyState } from './empty-state';
 
 export type { ArchiveDatasetInput, ArchiveRecord, ArchiveRecordInput } from './archive';
+export { abortSpeculativeCassette, canAutoLoadExploreMedia };
 
 const FALLBACK_REVEAL_DURATION_MS = 460;
+const importArchive = () => import('./archive');
+let archiveModulePromise: ReturnType<typeof importArchive> | undefined;
+
+export type ArchivePreloadPriority = 'low' | 'high';
+export type ArchivePreloadOptions = { speculative?: boolean };
+export type ArchivePreloadResult = { moduleLoaded: boolean; cassetteLoaded: boolean };
+
+function loadArchive() {
+  // 共享同一次动态导入（含样式分块请求）；失败时清空，后续预加载或场景重试可以重新导入。
+  archiveModulePromise ??= importArchive().catch((error: unknown) => {
+    archiveModulePromise = undefined;
+    throw error;
+  });
+  return archiveModulePromise;
+}
+
+/** 预加载探索场景模块与默认模型字节；失败只返回结果，不缓存失败状态也不抛出未处理拒绝。 */
+export async function preloadArchiveShowcase(
+  priority: ArchivePreloadPriority = 'low',
+  options: ArchivePreloadOptions = {},
+): Promise<ArchivePreloadResult> {
+  const [moduleResult, cassetteResult] = await Promise.allSettled([
+    Promise.resolve().then(loadArchive),
+    Promise.resolve().then(() => warmCassette(priority, options)),
+  ]);
+  return {
+    moduleLoaded: moduleResult.status === 'fulfilled',
+    cassetteLoaded: cassetteResult.status === 'fulfilled' && cassetteResult.value !== undefined,
+  };
+}
 
 function createArchiveShowcaseLazy() {
   return lazy(async () => {
-    const module = await import('./archive');
+    const module = await loadArchive();
     return { default: module.ArchiveShowcase };
   });
 }

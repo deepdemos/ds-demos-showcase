@@ -72,8 +72,7 @@
               └─ web/public/archive assets
 ```
 
-`three` 只会在 `ArchiveShowcase` 实际挂载并动态导入 `./archive` 时进入加载
-链。列表加载与动态导入期间，wrapper 展示与原版 `ArchiveStartupOverlay` 同源的居中暖纸终端加载屏（`DEEPDEMOS / AI DEMO ARCHIVE`、`CONNECTING TO DEEPDEMOS` 与 180 px 细线），默认 `skipStartupGate = true`，模型装载与预热完成后立即进入 3.20 秒总览入场波浪；空记录时只渲染主站 `EmptyState`，不创建 WebGL 场景。
+`three` 与默认模型只能经 wrapper 加载：直达 `/explore` 时正常可见、在线、非省流下立即并行预加载场景模块与默认模型；首页（含顶栏/移动导航与正文探索入口）只在访客悬停、聚焦、按下或激活探索入口等明确进入意图时经 `web/src/features/explore/preload.ts` 触发一次预加载（去重，失败可由后续意图或场景重试），停留、空闲与首屏查询完成不触发。弱网、省流、离线与后台页签守卫覆盖首页意图、直达 `/explore` 投机预加载、场景接管与自动重试：受限时跳过预加载、不复用/不启动模型请求且不自动重试（不缓存失败，也不阻断列表/页面正常渲染），恢复后用户重试或重新挂载可继续；首页投机模型请求在无人接管时 20 秒超时中止并清空，正常状态下直达探索页与场景接管会清除超时且慢网不重复下载。场景仍只在 `ArchiveShowcase` 实际挂载并动态导入 `./archive` 后创建 WebGL。列表加载与动态导入期间，wrapper 展示与原版 `ArchiveStartupOverlay` 同源的居中暖纸终端加载屏（`DEEPDEMOS / AI DEMO ARCHIVE`、`CONNECTING TO DEEPDEMOS` 与 180 px 细线），默认 `skipStartupGate = true`，模型装载与预热完成后立即进入 3.20 秒总览入场波浪；空记录时只渲染主站 `EmptyState`，不创建 WebGL 场景。
 
 ## `/explore` 数据行为
 
