@@ -28,11 +28,12 @@ class HTMLMediaElement {
   set volume(value) { this._volume = value; }
   get muted() { return this._muted; }
   set muted(value) { this._muted = value; }
+  matches(selector) { return selector.includes("audio"); }
   play() { this.played = true; return Promise.resolve(); }
 }
 class AudioNode {
   constructor() { this.connections = []; }
-  connect(target) { this.connections.push(target); return this; }
+  connect(target) { this.connections.push(target); return target; }
   disconnect(target) { this.disconnected = target; return this; }
 }
 class GainNode extends AudioNode {
@@ -62,9 +63,17 @@ if (top.parent.messages.length !== 0) throw new Error("顶层直开不应发送�
 const invalid = makeWindow("unrelated");
 runShim(invalid.window, { querySelectorAll() { return []; } });
 if (invalid.window.name !== "unrelated") throw new Error("非法 window.name 不应被清除");
+const invalidMute = makeWindow("dd_audio:0.5:2");
+runShim(invalidMute.window, { querySelectorAll() { return []; } });
+if (invalidMute.window.name !== "dd_audio:0.5:2") throw new Error("非法静音位 window.name 不应被清除");
+const overRange = makeWindow("dd_audio:2.5:0");
+const overMedia = new HTMLMediaElement();
+runShim(overRange.window, { querySelectorAll() { return [overMedia]; } });
+if (overRange.window.name !== "" || overMedia._volume !== 1 || overMedia._muted !== false) throw new Error("超界 window.name 未 clamp 到 1");
 const env = makeWindow("dd_audio:0.70:1");
 const media = new HTMLMediaElement();
 const added = new HTMLMediaElement();
+const late = new HTMLMediaElement();
 const observer = { callback: null };
 class MutationObserver { constructor(callback) { observer.callback = callback; } observe() {} }
 const document = { querySelectorAll() { return [media]; } };
@@ -77,6 +86,15 @@ env.window.speechSynthesis = new SpeechSynthesis();
 runShim(env.window, document);
 if (env.window.name !== "") throw new Error("window.name 未清零");
 if (env.parent.messages.length !== 1 || env.parent.messages[0].type !== "deepdemos:audio-ready") throw new Error("未发送握手消息");
+if (Object.getPrototypeOf(env.window.AudioContext) === AudioContext) throw new Error("AudioContext 原型链不应暴露原生构造器");
+let illegalThrown = false;
+try { env.window.AudioContext(); } catch (err) { illegalThrown = err && err.name === "TypeError"; }
+if (!illegalThrown) throw new Error("非 new 调用 AudioContext 应抛 TypeError");
+class SubAudioContext extends env.window.AudioContext {}
+const subAudio = new SubAudioContext();
+if (!(subAudio instanceof SubAudioContext) || !(subAudio instanceof env.window.AudioContext)) throw new Error("AudioContext 子类 instanceof 语义被破坏");
+if (subAudio.gains[0].gain.value !== 0) throw new Error("初始静音下 AudioContext 主增益应为 0");
+subAudio.close();
 media.volume = 0.8;
 if (media.volume !== 0.8 || Math.abs(media._volume - 0.56) > 0.0001 || media._muted !== true) throw new Error("媒体逻辑音量或宿主静音态错误");
 env.listeners.message({ source: {}, data: { type: "deepdemos:audio", volume: 0.1, muted: false } });
@@ -84,23 +102,35 @@ if (Math.abs(media._volume - 0.56) > 0.0001 || media._muted !== true) throw new 
 env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0.5, muted: false } });
 if (media.volume !== 0.8 || Math.abs(media._volume - 0.4) > 0.0001 || media._muted !== false) throw new Error("媒体消息同步失败");
 observer.callback([{ addedNodes: [added] }]);
-added.play();
-if (!added.played || Math.abs(added._volume - 0.5) > 0.0001) throw new Error("MutationObserver 或 play 代理失败");
+if (Math.abs(added._volume - 0.5) > 0.0001 || added._muted !== false) throw new Error("MutationObserver 未立即追踪新增媒体节点");
+late.play();
+if (!late.played || Math.abs(late._volume - 0.5) > 0.0001) throw new Error("play 代理未套用宿主音量");
 const audio = new env.window.AudioContext();
 const source = new AudioNode();
-source.connect(audio.destination);
+const other = new AudioNode();
+const retDest = source.connect(audio.destination);
+const retOther = source.connect(other);
 const master = audio.gains[0];
 if (source.connections[0] !== master || master.gain.value !== 0.5) throw new Error("AudioContext 未重定向到主增益");
+if (retDest !== audio.destination || retOther !== other) throw new Error("connect 返回值未还原为原生目标节点");
 audio.state = "suspended";
 env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0.25, muted: false } });
 if (master.gain.value !== 0.25) throw new Error("suspended AudioContext 未同步增益");
 master.disconnect(audio.destination);
 if (master.disconnected !== audio.destination) throw new Error("主增益断链错误重定向");
 const utterance = new SpeechSynthesisUtterance();
-env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0, muted: false } });
-if (env.window.speechSynthesis.cancelled !== 1) throw new Error("零音量未取消 SpeechSynthesis");
+utterance.text = "hi";
+utterance.volume = 0.8;
 env.window.speechSynthesis.speak(utterance);
-if (env.window.speechSynthesis.spoken.length !== 0) throw new Error("零音量仍调用 SpeechSynthesis.speak");
+if (env.window.speechSynthesis.spoken.length !== 1 || Math.abs(env.window.speechSynthesis.spoken[0].volume - 0.2) > 0.0001 || utterance.volume !== 0.8) throw new Error("SpeechSynthesis 缩放错误或改写了原 utterance.volume");
+env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0.5, muted: true } });
+if (env.window.speechSynthesis.cancelled !== 1) throw new Error("静音未取消 SpeechSynthesis");
+env.window.speechSynthesis.speak(utterance);
+if (env.window.speechSynthesis.spoken.length !== 1 || env.window.speechSynthesis.cancelled !== 2) throw new Error("静音下仍调用 SpeechSynthesis.speak");
+env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0, muted: false } });
+if (env.window.speechSynthesis.cancelled !== 3) throw new Error("零音量未取消 SpeechSynthesis");
+env.window.speechSynthesis.speak(utterance);
+if (env.window.speechSynthesis.spoken.length !== 1 || env.window.speechSynthesis.cancelled !== 4) throw new Error("零音量仍调用 SpeechSynthesis.speak");
 audio.close();
 env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0.8, muted: false } });
 if (master.gain.value !== 0) throw new Error("close 后 AudioContext 仍被更新");
