@@ -20,7 +20,10 @@ server {
 
     location /api/ { proxy_pass http://deepdemos_api; }
     location = /healthz { proxy_pass http://deepdemos_api; }
-    location /preview/ { proxy_pass http://deepdemos_api; }
+    location /preview/ {
+        proxy_pass http://deepdemos_api;
+        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;
+    }
     location /download/ { proxy_pass http://deepdemos_api; }
     location /_frontend/ { proxy_pass http://deepdemos_api; }
 
@@ -72,6 +75,12 @@ add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 `;
 
+const goodPreviewHeaders = `
+add_header Content-Security-Policy "frame-ancestors 'self'" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+`;
+
 const goodUnit = `
 [Unit]
 Description=x
@@ -89,6 +98,7 @@ const run = (over = {}) =>
     nginx: over.nginx ?? goodNginx,
     dockerNginx: over.dockerNginx ?? '',
     headers: over.headers ?? goodHeaders,
+    previewHeaders: over.previewHeaders ?? goodPreviewHeaders,
     unit: over.unit ?? goodUnit,
   });
 
@@ -318,4 +328,30 @@ test('absolute_redirect off 缺失 → 红（Location 会带内部端口）', ()
     problems.some((p) => p.includes('absolute_redirect off')),
     problems.join('; '),
   );
+});
+
+test('/preview/ 少了独立预览安全头 include → 红', () => {
+  const broken = goodNginx.replace(
+    '        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;\n',
+    '',
+  );
+  const problems = checkEdgeCache(broken, 'fixture');
+  assert.ok(
+    problems.some((p) => p.includes('preview-security-headers.conf')),
+    problems.join('; '),
+  );
+});
+
+test('preview-security-headers.conf 混入 script-src 或缺 frame-ancestors self → 红', () => {
+  const withScriptSrc = run({
+    previewHeaders: `${goodPreviewHeaders}add_header Content-Security-Policy "script-src 'self'" always;\n`,
+  });
+  assert.equal(withScriptSrc.ok, false);
+  assert.ok(withScriptSrc.problems.some((p) => p.includes('script-src')));
+
+  const missingFrame = run({
+    previewHeaders: goodPreviewHeaders.replace(`frame-ancestors 'self'`, ''),
+  });
+  assert.equal(missingFrame.ok, false);
+  assert.ok(missingFrame.problems.some((p) => p.includes("frame-ancestors 'self'")));
 });

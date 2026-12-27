@@ -37,7 +37,7 @@ class AudioNode {
   disconnect(target) { this.disconnected = target; return this; }
 }
 class GainNode extends AudioNode {
-  constructor() { super(); this.gain = { value: 1, setTargetAtTime(value) { this.value = value; } }; }
+  constructor() { super(); this.gain = { value: 1, targeted: [], setTargetAtTime(value, time, tc) { this.targeted.push({ value, time, tc }); } }; }
 }
 class AudioContext {
   constructor() { this.destination = {}; this.state = "running"; this.currentTime = 0; this.gains = []; }
@@ -66,6 +66,9 @@ if (invalid.window.name !== "unrelated") throw new Error("非法 window.name 不
 const invalidMute = makeWindow("dd_audio:0.5:2");
 runShim(invalidMute.window, { querySelectorAll() { return []; } });
 if (invalidMute.window.name !== "dd_audio:0.5:2") throw new Error("非法静音位 window.name 不应被清除");
+const negativeName = makeWindow("dd_audio:-1:0");
+runShim(negativeName.window, { querySelectorAll() { return []; } });
+if (negativeName.window.name !== "dd_audio:-1:0") throw new Error("负值 window.name 不应被清除");
 const overRange = makeWindow("dd_audio:2.5:0");
 const overMedia = new HTMLMediaElement();
 runShim(overRange.window, { querySelectorAll() { return [overMedia]; } });
@@ -111,29 +114,40 @@ const other = new AudioNode();
 const retDest = source.connect(audio.destination);
 const retOther = source.connect(other);
 const master = audio.gains[0];
-if (source.connections[0] !== master || master.gain.value !== 0.5) throw new Error("AudioContext 未重定向到主增益");
+if (source.connections[0] !== master || master.gain.value !== 0.5 || master.gain.targeted.length !== 0) throw new Error("AudioContext 未重定向到主增益");
 if (retDest !== audio.destination || retOther !== other) throw new Error("connect 返回值未还原为原生目标节点");
+env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0.6, muted: false } });
+if (master.gain.targeted.length !== 1 || Math.abs(master.gain.targeted[0].value - 0.6) > 0.0001 || master.gain.value !== 0.5) throw new Error("running AudioContext 应走 setTargetAtTime");
 audio.state = "suspended";
 env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0.25, muted: false } });
-if (master.gain.value !== 0.25) throw new Error("suspended AudioContext 未同步增益");
+if (master.gain.targeted.length !== 1 || master.gain.value !== 0.25) throw new Error("suspended AudioContext 应直接写 gain.value 而不调 setTargetAtTime");
 master.disconnect(audio.destination);
 if (master.disconnected !== audio.destination) throw new Error("主增益断链错误重定向");
 const utterance = new SpeechSynthesisUtterance();
+const onEnd = () => {};
 utterance.text = "hi";
 utterance.volume = 0.8;
+utterance.onend = onEnd;
 env.window.speechSynthesis.speak(utterance);
-if (env.window.speechSynthesis.spoken.length !== 1 || Math.abs(env.window.speechSynthesis.spoken[0].volume - 0.2) > 0.0001 || utterance.volume !== 0.8) throw new Error("SpeechSynthesis 缩放错误或改写了原 utterance.volume");
+if (env.window.speechSynthesis.spoken.length !== 1 || env.window.speechSynthesis.spoken[0] === utterance || Math.abs(env.window.speechSynthesis.spoken[0].volume - 0.2) > 0.0001 || utterance.volume !== 0.8 || env.window.speechSynthesis.spoken[0].onend !== onEnd) throw new Error("SpeechSynthesis 缩放错误、改写了原 utterance 或丢失事件处理器");
+env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 2.5, muted: false } });
+if (Math.abs(media._volume - 0.8) > 0.0001 || media._muted !== false) throw new Error("消息超界 volume 未 clamp 到 1");
+env.window.speechSynthesis.speak(utterance);
+if (env.window.speechSynthesis.spoken.length !== 2 || env.window.speechSynthesis.spoken[1] !== utterance) throw new Error("hostVol=1 时不应无谓克隆 utterance");
+env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: -0.5, muted: false } });
+if (media._volume !== 0 || media._muted !== false) throw new Error("消息负值 volume 未 clamp 到 0");
+if (env.window.speechSynthesis.cancelled !== 1) throw new Error("clamp 到 0 未取消 SpeechSynthesis");
 env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0.5, muted: true } });
-if (env.window.speechSynthesis.cancelled !== 1) throw new Error("静音未取消 SpeechSynthesis");
+if (media._muted !== true || env.window.speechSynthesis.cancelled !== 2) throw new Error("静音未同步媒体或未取消 SpeechSynthesis");
 env.window.speechSynthesis.speak(utterance);
-if (env.window.speechSynthesis.spoken.length !== 1 || env.window.speechSynthesis.cancelled !== 2) throw new Error("静音下仍调用 SpeechSynthesis.speak");
+if (env.window.speechSynthesis.spoken.length !== 2 || env.window.speechSynthesis.cancelled !== 3) throw new Error("静音下仍调用 SpeechSynthesis.speak");
 env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0, muted: false } });
-if (env.window.speechSynthesis.cancelled !== 3) throw new Error("零音量未取消 SpeechSynthesis");
+if (media._volume !== 0 || media._muted !== false || env.window.speechSynthesis.cancelled !== 4) throw new Error("零音量未同步媒体或未取消 SpeechSynthesis");
 env.window.speechSynthesis.speak(utterance);
-if (env.window.speechSynthesis.spoken.length !== 1 || env.window.speechSynthesis.cancelled !== 4) throw new Error("零音量仍调用 SpeechSynthesis.speak");
+if (env.window.speechSynthesis.spoken.length !== 2 || env.window.speechSynthesis.cancelled !== 5) throw new Error("零音量仍调用 SpeechSynthesis.speak");
 audio.close();
 env.listeners.message({ source: env.parent, data: { type: "deepdemos:audio", volume: 0.8, muted: false } });
-if (master.gain.value !== 0) throw new Error("close 后 AudioContext 仍被更新");
+if (master.gain.value !== 0 || master.gain.targeted.length !== 1) throw new Error("close 后 AudioContext 仍被更新");
 `
 	harness = strings.Replace(harness, "SHIM", strconv.Quote(script), 1)
 	dir := t.TempDir()

@@ -453,16 +453,19 @@ func TestIntegrationPreviewHeaders(t *testing.T) {
 	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/xml") && !strings.HasPrefix(ct, "text/xml") {
 		t.Errorf("XML Content-Type 不符合预览类型：%q", ct)
 	}
+	if got, want := w.Body.String(), `<?xml version="1.0"?><root><script>alert(1)</script></root>`; got != want {
+		t.Errorf("XML 原文被改写：got=%q want=%q", got, want)
+	}
 	w = previewGet(p, "/preview/pv-published/v1/evil.svg", "")
-	if ct := w.Header().Get("Content-Type"); ct != "image/svg+xml" || !strings.Contains(w.Body.String(), "<svg") {
+	if ct := w.Header().Get("Content-Type"); ct != "image/svg+xml" || w.Body.String() != `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>` {
 		t.Errorf("SVG 响应内容或类型错误：type=%q body=%q", ct, w.Body.String())
 	}
 	w = previewGet(p, "/preview/pv-published/v1/large.html", "")
 	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
 		t.Fatalf("超限 HTML 响应错误：status=%d type=%q", w.Code, w.Header().Get("Content-Type"))
 	}
-	if len(w.Body.Bytes()) <= previewMaxHTMLBytes || bytes.Contains(w.Body.Bytes(), []byte(previewAudioBridgeMarker)) || bytes.Contains(w.Body.Bytes(), []byte(`<base href=`)) {
-		t.Fatal("超限 HTML 应原样返回，不能注入 base 或 Audio Bridge Shim")
+	if !bytes.Equal(w.Body.Bytes(), large) {
+		t.Fatalf("超限 HTML 应逐字节原样返回，实际长度 %d，期望 %d", len(w.Body.Bytes()), len(large))
 	}
 	headReq := httptest.NewRequest(http.MethodHead, "/preview/pv-published/v1/index.html", nil)
 	head := httptest.NewRecorder()

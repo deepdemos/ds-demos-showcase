@@ -96,6 +96,9 @@ export function checkDockerDeploy({ compose, apiDockerfile, webDockerfile, front
   if (!/nginx\.conf\.template/.test(webDockerfile)) {
     problems.push('web 镜像没有把 nginx.conf.template 放进 templates 目录（上游地址会写死）');
   }
+  if (!/preview-security-headers\.conf\s+\/etc\/nginx\/snippets\/preview-security-headers\.conf/.test(webDockerfile)) {
+    problems.push('web 镜像没有把 preview-security-headers.conf 拷进 /etc/nginx/snippets/（/preview/ 会加载失败）');
+  }
 
   const distTargets = [...webDockerfile.matchAll(/^COPY\s+--from=build\s+\/src\/web\/dist\s+(\S+)\s*$/gm)].map((match) =>
     match[1].replace(/\/$/, ''),

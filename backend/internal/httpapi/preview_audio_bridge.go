@@ -31,7 +31,7 @@ AudioNode.prototype.connect=function(){try{var a=[].slice.call(arguments),target
 AudioNode.prototype.disconnect=function(){try{var a=[].slice.call(arguments);contexts.forEach(function(c){if(a[0]===c.destination&&this!==ctxGains.get(c))a[0]=ctxGains.get(c)}.bind(this));return dp.apply(this,a)}catch(_){try{return dp.apply(this,arguments)}catch(__){return this}}};
 window.AudioContext=wrap;if(window.webkitAudioContext===Original)window.webkitAudioContext=wrap}
 }catch(_){ }
-try{if(window.speechSynthesis&&window.SpeechSynthesis&&SpeechSynthesis.prototype.speak){var speak=SpeechSynthesis.prototype.speak;function scaled(u){if(!u||typeof u.volume!=="number"||!window.SpeechSynthesisUtterance)return u;try{var v=new window.SpeechSynthesisUtterance;v.text=u.text;v.lang=u.lang;v.voice=u.voice;v.rate=u.rate;v.pitch=u.pitch;v.volume=clamp(u.volume)*hostVol;return v}catch(_){return u}}SpeechSynthesis.prototype.speak=function(u){try{if(hostMuted||hostVol<=0){window.speechSynthesis.cancel();return}return speak.call(this,scaled(u))}catch(_){return}}}}catch(_){ }
+try{if(window.speechSynthesis&&window.SpeechSynthesis&&SpeechSynthesis.prototype.speak){var speak=SpeechSynthesis.prototype.speak;function scaled(u){if(!u||hostVol===1||typeof u.volume!=="number"||!window.SpeechSynthesisUtterance)return u;try{var v=new window.SpeechSynthesisUtterance;v.text=u.text;v.lang=u.lang;v.voice=u.voice;v.rate=u.rate;v.pitch=u.pitch;v.volume=clamp(u.volume)*hostVol;["onstart","onend","onerror","onpause","onresume","onboundary","onmark"].forEach(function(k){if(u[k])v[k]=u[k]});return v}catch(_){return u}}SpeechSynthesis.prototype.speak=function(u){try{if(hostMuted||hostVol<=0){window.speechSynthesis.cancel();return}return speak.call(this,scaled(u))}catch(_){return}}}}catch(_){ }
 window.addEventListener("message",function(e){try{var d=e.data;if(e.source!==window.parent||!d||d.type!=="deepdemos:audio")return;if(typeof d.volume==="number")hostVol=clamp(d.volume);if(typeof d.muted==="boolean")hostMuted=d.muted;apply()}catch(_){}});
 try{window.parent.postMessage({type:"deepdemos:audio-ready",version:1},"*")}catch(_){ }
 }catch(_){}})();</script>`
@@ -47,7 +47,7 @@ func injectPreviewHTML(doc []byte, base string) []byte {
 }
 
 func hasPreviewAudioBridgeScript(doc []byte) bool {
-	lower := bytes.ToLower(doc)
+	lower := asciiLower(doc)
 	marker := []byte(previewAudioBridgeMarker)
 	for from := 0; from < len(lower); {
 		i := bytes.Index(lower[from:], []byte("<script"))
@@ -67,4 +67,17 @@ func hasPreviewAudioBridgeScript(doc []byte) bool {
 
 func shouldInjectPreviewHTML(contentType string, size int) bool {
 	return strings.HasPrefix(contentType, "text/html") && size <= previewMaxHTMLBytes
+}
+
+// asciiLower 只把 ASCII 大写字母转小写，保证返回切片与原字节切片长度和偏移一一对应，
+// 避免 bytes.ToLower 遇到 U+0130（İ）等非 ASCII 字符时改变字节数导致切分错位。
+func asciiLower(doc []byte) []byte {
+	out := make([]byte, len(doc))
+	for i, b := range doc {
+		if b >= 'A' && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		out[i] = b
+	}
+	return out
 }

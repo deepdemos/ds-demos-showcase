@@ -137,6 +137,12 @@ func TestInjectBaseKeepsBytesAfterInsertion(t *testing.T) {
 	if n := strings.Count(got, "<base href="); n != 1 {
 		t.Fatalf("应恰好注入一次，实际 %d 次", n)
 	}
+	// 非 ASCII 字符（如 U+0130 İ，ToLower 会改变 UTF-8 字节数）不得导致插入点错位。
+	nonASCII := "İ<!doctype html><html><head></head><body></body></html>"
+	wantNonASCII := `İ<!doctype html><html><head><base href="/p/v1/"></head><body></body></html>`
+	if gotNonASCII := string(injectBase([]byte(nonASCII), "/p/v1/")); gotNonASCII != wantNonASCII {
+		t.Fatalf("非 ASCII 前缀导致插入点错位:\n 得到 %q\n 期望 %q", gotNonASCII, wantNonASCII)
+	}
 }
 
 func TestInjectPreviewHTMLAddsAudioBridgeAfterBase(t *testing.T) {
@@ -163,10 +169,14 @@ func TestInjectPreviewHTMLIsIdempotent(t *testing.T) {
 }
 
 func TestInjectPreviewHTMLIgnoresCommentMarker(t *testing.T) {
-	doc := []byte(`<!-- data-deepdemos-audio-bridge="1" --><html><head></head></html>`)
+	doc := []byte(`<!-- <script data-deepdemos-audio-bridge="1"></script> --><html><head></head></html>`)
 	got := injectPreviewHTML(doc, "/preview/x/v1/")
 	if n := bytes.Count(got, []byte(previewAudioBridgeMarker)); n != 2 {
-		t.Fatalf("注释里的标记不应阻止注入，实际标记数 %d", n)
+		t.Fatalf("注释里的 script 标记不应阻止注入，实际标记数 %d", n)
+	}
+	wantPrefix := `<head><base href="/preview/x/v1/"><script data-deepdemos-audio-bridge="1">`
+	if !strings.Contains(string(got), wantPrefix) {
+		t.Fatalf("注释含 script 标记时仍应在 head 后注入 base 与垫片：%q", string(got))
 	}
 }
 

@@ -44,6 +44,7 @@ ENTRYPOINT ["/app/entrypoint.sh"]
 const goodWeb = `
 FROM nginx:1.27-alpine
 COPY deploy/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY deploy/nginx/preview-security-headers.conf /etc/nginx/snippets/preview-security-headers.conf
 COPY --from=build /src/web/dist /usr/share/nginx/html/classic
 `;
 
@@ -140,6 +141,20 @@ test('web 镜像没把模板放进 templates → 红（上游地址会写死）'
   assert.equal(r.ok, false);
   assert.ok(
     r.problems.some((p) => p.includes('nginx.conf.template')),
+    r.problems.join('; '),
+  );
+});
+
+test('web 镜像没拷预览安全头片段 → 红（/preview/ 会加载失败）', () => {
+  const r = run({
+    webDockerfile: goodWeb.replace(
+      'COPY deploy/nginx/preview-security-headers.conf /etc/nginx/snippets/preview-security-headers.conf\n',
+      '',
+    ),
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.problems.some((p) => p.includes('preview-security-headers.conf')),
     r.problems.join('; '),
   );
 });

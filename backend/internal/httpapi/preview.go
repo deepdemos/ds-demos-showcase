@@ -277,9 +277,7 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = io.Copy(w, f)
-	}
+	_, _ = io.Copy(w, f)
 }
 
 // resolveKey 决定这个请求去存储里读哪个 key。
@@ -465,7 +463,7 @@ func injectBase(doc []byte, base string) []byte {
 }
 
 func previewHTMLInsertionOffset(doc []byte) int {
-	lower := bytes.ToLower(doc)
+	lower := asciiLower(doc)
 	if i := bytes.Index(lower, []byte("<head")); i >= 0 {
 		if j := bytes.IndexByte(doc[i:], '>'); j >= 0 {
 			return i + j + 1
