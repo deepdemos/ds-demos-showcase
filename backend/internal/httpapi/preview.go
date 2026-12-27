@@ -240,6 +240,10 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if needsSandbox(ct) {
 		w.Header().Set("Content-Security-Policy", previewCSP)
 	}
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 
 	// 只有需要注入 <base> 的 HTML 才整体读进内存。
 	if strings.HasPrefix(ct, "text/html") {
@@ -265,11 +269,9 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.WriteHeader(http.StatusOK)
-		if r.Method != http.MethodHead {
-			_, _ = w.Write(body)
-			if rest != nil {
-				_, _ = io.Copy(w, rest)
-			}
+		_, _ = w.Write(body)
+		if rest != nil {
+			_, _ = io.Copy(w, rest)
 		}
 		return
 	}
@@ -459,18 +461,19 @@ func cacheControlOf(published, versioned bool) string {
 // 不做完整 HTML 解析：那要引 golang.org/x/net/html，为一个字符串插入不值得。
 func injectBase(doc []byte, base string) []byte {
 	tag := []byte(`<base href="` + base + `">`)
-	lower := bytes.ToLower(doc)
+	return splice(doc, previewHTMLInsertionOffset(doc), tag)
+}
 
+func previewHTMLInsertionOffset(doc []byte) int {
+	lower := bytes.ToLower(doc)
 	if i := bytes.Index(lower, []byte("<head")); i >= 0 {
 		if j := bytes.IndexByte(doc[i:], '>'); j >= 0 {
-			at := i + j + 1
-			return splice(doc, at, tag)
+			return i + j + 1
 		}
 	}
 	if i := bytes.Index(lower, []byte("<html")); i >= 0 {
 		if j := bytes.IndexByte(doc[i:], '>'); j >= 0 {
-			at := i + j + 1
-			return splice(doc, at, tag)
+			return i + j + 1
 		}
 	}
 	// 找不到 <head> / <html>：按 HTML 规范 doctype 必须是第一个 token，
@@ -478,10 +481,10 @@ func injectBase(doc []byte, base string) []byte {
 	// 有 doctype 就插在它之后。
 	if i := bytes.Index(lower, []byte("<!doctype")); i == 0 {
 		if j := bytes.IndexByte(doc, '>'); j >= 0 {
-			return splice(doc, j+1, tag)
+			return j + 1
 		}
 	}
-	return splice(doc, 0, tag)
+	return 0
 }
 
 func splice(doc []byte, at int, ins []byte) []byte {

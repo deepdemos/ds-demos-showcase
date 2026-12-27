@@ -153,10 +153,20 @@ func TestInjectPreviewHTMLAddsAudioBridgeAfterBase(t *testing.T) {
 }
 
 func TestInjectPreviewHTMLIsIdempotent(t *testing.T) {
-	doc := []byte(`<html><head>` + previewAudioBridgeScript + `</head><body></body></html>`)
-	got := injectPreviewHTML(doc, "/preview/x/v1/")
+	got := injectPreviewHTML(injectPreviewHTML([]byte(`<html><head></head><body></body></html>`), "/preview/x/v1/"), "/preview/x/v1/")
 	if n := bytes.Count(got, []byte(previewAudioBridgeMarker)); n != 1 {
 		t.Fatalf("已有垫片不应重复注入，实际 %d 次", n)
+	}
+	if n := bytes.Count(got, []byte(`<base href="/preview/x/v1/">`)); n != 1 {
+		t.Fatalf("已有垫片不应重复注入 base，实际 %d 次", n)
+	}
+}
+
+func TestInjectPreviewHTMLIgnoresCommentMarker(t *testing.T) {
+	doc := []byte(`<!-- data-deepdemos-audio-bridge="1" --><html><head></head></html>`)
+	got := injectPreviewHTML(doc, "/preview/x/v1/")
+	if n := bytes.Count(got, []byte(previewAudioBridgeMarker)); n != 2 {
+		t.Fatalf("注释里的标记不应阻止注入，实际标记数 %d", n)
 	}
 }
 

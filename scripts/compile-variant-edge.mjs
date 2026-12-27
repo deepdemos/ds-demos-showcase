@@ -84,6 +84,7 @@ export const EDGE_TARGETS = Object.freeze({
     apiUpstream: '127.0.0.1:8080',
     siteRoot: '/srv/deepdemos/web',
     securityInclude: '/etc/nginx/conf.d/deepdemos-security-headers.conf',
+    previewSecurityInclude: '/etc/nginx/conf.d/deepdemos-preview-security-headers.conf',
     tls: true,
     output: join(ROOT_DIR(), 'deploy', 'nginx', 'deepdemos.conf'),
   }),
@@ -92,6 +93,7 @@ export const EDGE_TARGETS = Object.freeze({
     apiUpstream: '${API_UPSTREAM}',
     siteRoot: '/usr/share/nginx/html',
     securityInclude: '/etc/nginx/snippets/security-headers.conf',
+    previewSecurityInclude: '/etc/nginx/snippets/preview-security-headers.conf',
     listen: '80',
     tls: false,
     output: join(ROOT_DIR(), 'deploy', 'docker', 'nginx.conf.template'),
@@ -455,6 +457,7 @@ server {
         proxy_set_header X-Real-IP  $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_request_buffering off;
+        include ${target.previewSecurityInclude};
     }
 
     location /download/ {
@@ -553,6 +556,7 @@ server {
         proxy_set_header X-Real-IP       $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_request_buffering off;
+        include ${target.previewSecurityInclude};
     }
 
     location /download/ {

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -393,6 +394,11 @@ func TestIntegrationPreviewHeaders(t *testing.T) {
 	dir := t.TempDir()
 	seedPreviewWorld(t, pool, dir)
 	p := newPreview(t, pool, dir)
+	large := append([]byte("<!doctype html><html><head></head><body>"), bytes.Repeat([]byte("x"), previewMaxHTMLBytes)...)
+	large = append(large, []byte("</body></html>")...)
+	if err := os.WriteFile(filepath.Join(dir, "demos", "pv-published", "r1", "large.html"), large, 0o644); err != nil {
+		t.Fatalf("写超限 HTML 失败: %v", err)
+	}
 
 	// 已发布 + 版本化：永久缓存 + CSP 沙箱 + 注入 base。
 	w := previewGet(p, "/preview/pv-published/v1/index.html", "")
@@ -433,6 +439,9 @@ func TestIntegrationPreviewHeaders(t *testing.T) {
 	// 「SVG 预览可以执行脚本」锁死在测试里。
 	for _, name := range []string{"evil.svg", "evil.xhtml", "evil.xml"} {
 		w = previewGet(p, "/preview/pv-published/v1/"+name, "")
+		if w.Code != http.StatusOK {
+			t.Errorf("%s 状态码 = %d，想要 200", name, w.Code)
+		}
 		csp := w.Header().Get("Content-Security-Policy")
 		if !strings.Contains(csp, "sandbox") {
 			t.Errorf("%s 是可执行脚本的文档类型，必须带 CSP sandbox，实际 %q", name, csp)
@@ -440,6 +449,26 @@ func TestIntegrationPreviewHeaders(t *testing.T) {
 		if strings.Contains(w.Body.String(), previewAudioBridgeMarker) {
 			t.Errorf("%s 不应注入 Audio Bridge Shim", name)
 		}
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/xml") && !strings.HasPrefix(ct, "text/xml") {
+		t.Errorf("XML Content-Type 不符合预览类型：%q", ct)
+	}
+	w = previewGet(p, "/preview/pv-published/v1/evil.svg", "")
+	if ct := w.Header().Get("Content-Type"); ct != "image/svg+xml" || !strings.Contains(w.Body.String(), "<svg") {
+		t.Errorf("SVG 响应内容或类型错误：type=%q body=%q", ct, w.Body.String())
+	}
+	w = previewGet(p, "/preview/pv-published/v1/large.html", "")
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("超限 HTML 响应错误：status=%d type=%q", w.Code, w.Header().Get("Content-Type"))
+	}
+	if len(w.Body.Bytes()) <= previewMaxHTMLBytes || bytes.Contains(w.Body.Bytes(), []byte(previewAudioBridgeMarker)) || bytes.Contains(w.Body.Bytes(), []byte(`<base href=`)) {
+		t.Fatal("超限 HTML 应原样返回，不能注入 base 或 Audio Bridge Shim")
+	}
+	headReq := httptest.NewRequest(http.MethodHead, "/preview/pv-published/v1/index.html", nil)
+	head := httptest.NewRecorder()
+	NewRouter(&stub{}, p, nil).ServeHTTP(head, headReq)
+	if head.Code != http.StatusOK || head.Body.Len() != 0 || head.Header().Get("Content-Security-Policy") == "" {
+		t.Fatalf("HEAD 预览应只返回头：status=%d body=%d csp=%q", head.Code, head.Body.Len(), head.Header().Get("Content-Security-Policy"))
 	}
 
 	// 纯资源（CSS）：不该注入 base，也不该带 CSP sandbox。
