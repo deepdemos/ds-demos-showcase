@@ -145,7 +145,7 @@ test('web 镜像没把模板放进 templates → 红（上游地址会写死）'
   );
 });
 
-test('web 镜像没拷预览安全头片段 → 红（/preview/ 会加载失败）', () => {
+test('web 镜像没拷预览安全头片段或仅注释 COPY → 红（/preview/ 会加载失败）', () => {
   const r = run({
     webDockerfile: goodWeb.replace(
       'COPY deploy/nginx/preview-security-headers.conf /etc/nginx/snippets/preview-security-headers.conf\n',
@@ -156,6 +156,18 @@ test('web 镜像没拷预览安全头片段 → 红（/preview/ 会加载失败�
   assert.ok(
     r.problems.some((p) => p.includes('preview-security-headers.conf')),
     r.problems.join('; '),
+  );
+
+  const commented = run({
+    webDockerfile: goodWeb.replace(
+      'COPY deploy/nginx/preview-security-headers.conf',
+      '# COPY deploy/nginx/preview-security-headers.conf',
+    ),
+  });
+  assert.equal(commented.ok, false);
+  assert.ok(
+    commented.problems.some((p) => p.includes('preview-security-headers.conf')),
+    commented.problems.join('; '),
   );
 });
 

@@ -61,7 +61,29 @@ export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
 const PROXY_PATHS = ['/api/', '/healthz', '/preview/', '/download/', '/_frontend/'];
 
-const CSP_MUST = ['script-src', 'frame-ancestors', "object-src 'none'", "default-src 'self'"];
+const CSP_MUST = ['script-src', "frame-ancestors 'none'", "object-src 'none'", "default-src 'self'"];
+
+function extractLocationBlocks(config) {
+  const blocks = [];
+  const head = /location\s+([^\n{]+?)\s*\{/g;
+  let match;
+  while ((match = head.exec(config)) !== null) {
+    const start = head.lastIndex;
+    let depth = 1;
+    let index = start;
+    while (index < config.length && depth > 0) {
+      const ch = config[index];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+      index += 1;
+    }
+    if (depth === 0) {
+      blocks.push({ selector: match[1].trim(), body: config.slice(start, index - 1) });
+      head.lastIndex = index;
+    }
+  }
+  return blocks;
+}
 
 /**
  * 边缘配置的缓存头/安全头逐块检查（宿主与容器两份配置都要过）。
@@ -76,10 +98,7 @@ export function checkEdgeCache(config, label) {
     problems.push(`${label} 没有 absolute_redirect off（302/308 会带内部端口）`);
   }
 
-  const blocks = [...config.matchAll(/location\s+([^\n{]+?)\s*\{([^{}]*)\}/g)].map((match) => ({
-    selector: match[1].trim(),
-    body: match[2],
-  }));
+  const blocks = extractLocationBlocks(config);
   if (blocks.length === 0) problems.push(`${label} 没有 location 块`);
 
   let documents = 0;
@@ -91,6 +110,9 @@ export function checkEdgeCache(config, label) {
       }
       if (/include\s+\S*(?<!preview-)security-headers\.conf/.test(body)) {
         problems.push(`${label} 的 location /preview/ 不得 include 站点级 security-headers.conf`);
+      }
+      if (/add_header\s+Content-Security-Policy\b/i.test(body)) {
+        problems.push(`${label} 的 location /preview/ 不得直接追加 Content-Security-Policy（由预览安全头片段与 Go 处理器分层控制）`);
       }
     } else if (/add_header/.test(body) && !/include\s+\S*(?<!preview-)security-headers\.conf/.test(body)) {
       problems.push(`${label} 的 location ${selector} 有 add_header 却没有 include 安全头（会整体覆盖 server 级）`);
@@ -231,8 +253,10 @@ export function checkDeploy({ nginx, dockerNginx = '', headers, previewHeaders =
     if (!headers.includes(part)) problems.push(`CSP 里缺少 ${part}`);
   }
 
-  if (previewHeaders) {
-    const activePreviewHeaders = previewHeaders.replace(/^\s*#.*$/gm, '');
+  const activePreviewHeaders = previewHeaders.replace(/^\s*#.*$/gm, '');
+  if (!activePreviewHeaders.trim()) {
+    problems.push('preview-security-headers.conf 不能为空');
+  } else {
     if (!/X-Content-Type-Options\s+"?nosniff/i.test(activePreviewHeaders)) {
       problems.push('preview-security-headers.conf 里没有 nosniff');
     }

@@ -342,7 +342,29 @@ test('/preview/ 少了独立预览安全头 include → 红', () => {
   );
 });
 
-test('preview-security-headers.conf 混入 script-src 或缺 frame-ancestors self → 红', () => {
+test('/preview/ 含嵌套花括号且漏掉预览安全头，或直接追加 CSP → 红', () => {
+  const nestedMissing = goodNginx.replace(
+    '        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;',
+    '        if ($arg_x) { return 403; }',
+  );
+  assert.ok(
+    checkEdgeCache(nestedMissing, 'fixture').some((p) => p.includes('preview-security-headers.conf')),
+  );
+
+  const extraCsp = goodNginx.replace(
+    '        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;',
+    '        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;\n        add_header Content-Security-Policy "script-src \'self\'" always;',
+  );
+  assert.ok(
+    checkEdgeCache(extraCsp, 'fixture').some((p) => p.includes('不得直接追加 Content-Security-Policy')),
+  );
+});
+
+test('preview-security-headers.conf 为空、混入 script-src 或站点级 frame-ancestors 放宽 → 红', () => {
+  const emptyPreview = run({ previewHeaders: '' });
+  assert.equal(emptyPreview.ok, false);
+  assert.ok(emptyPreview.problems.some((p) => p.includes('preview-security-headers.conf 不能为空')));
+
   const withScriptSrc = run({
     previewHeaders: `${goodPreviewHeaders}add_header Content-Security-Policy "script-src 'self'" always;\n`,
   });
@@ -354,4 +376,10 @@ test('preview-security-headers.conf 混入 script-src 或缺 frame-ancestors sel
   });
   assert.equal(missingFrame.ok, false);
   assert.ok(missingFrame.problems.some((p) => p.includes("frame-ancestors 'self'")));
+
+  const looseSiteFrame = run({
+    headers: goodHeaders.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+  });
+  assert.equal(looseSiteFrame.ok, false);
+  assert.ok(looseSiteFrame.problems.some((p) => p.includes("frame-ancestors 'none'")));
 });

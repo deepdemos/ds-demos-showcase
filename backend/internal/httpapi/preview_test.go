@@ -178,6 +178,14 @@ func TestInjectPreviewHTMLIgnoresCommentMarker(t *testing.T) {
 	if !strings.Contains(string(got), wantPrefix) {
 		t.Fatalf("注释含 script 标记时仍应在 head 后注入 base 与垫片：%q", string(got))
 	}
+	nonASCIIComment := []byte(`İ<!-- <script data-deepdemos-audio-bridge="1"></script> --><html><head></head></html>`)
+	if hasPreviewAudioBridgeScript(nonASCIIComment) {
+		t.Fatal("带非 ASCII 前缀的注释内标记不应被误判为已注入")
+	}
+	nonASCIIReal := []byte(`İ<html><head><SCRIPT DATA-DEEPDEMOS-AUDIO-BRIDGE="1"></SCRIPT></head></html>`)
+	if !hasPreviewAudioBridgeScript(nonASCIIReal) {
+		t.Fatal("带非 ASCII 前缀的大写 script 标记应识别为已注入")
+	}
 }
 
 func TestShouldInjectPreviewHTML(t *testing.T) {
