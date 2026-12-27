@@ -409,6 +409,9 @@ func TestIntegrationPreviewHeaders(t *testing.T) {
 	if !strings.Contains(body, `<base href="/preview/pv-published/v1/">`) {
 		t.Errorf("HTML 未注入 base：%q", body)
 	}
+	if !strings.Contains(body, previewAudioBridgeMarker) {
+		t.Errorf("HTML 未注入 Audio Bridge Shim")
+	}
 	if nosniff := w.Header().Get("X-Content-Type-Options"); nosniff != "nosniff" {
 		t.Errorf("缺 nosniff，实际 %q", nosniff)
 	}
@@ -433,6 +436,9 @@ func TestIntegrationPreviewHeaders(t *testing.T) {
 		csp := w.Header().Get("Content-Security-Policy")
 		if !strings.Contains(csp, "sandbox") {
 			t.Errorf("%s 是可执行脚本的文档类型，必须带 CSP sandbox，实际 %q", name, csp)
+		}
+		if strings.Contains(w.Body.String(), previewAudioBridgeMarker) {
+			t.Errorf("%s 不应注入 Audio Bridge Shim", name)
 		}
 	}
 
