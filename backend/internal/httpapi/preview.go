@@ -260,7 +260,9 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if dir, _ := path.Split(rel); dir != "" && strings.Contains(entry, "/") {
 				base += (&url.URL{Path: dir}).EscapedPath()
 			}
-			body = injectBase(body, base)
+			if shouldInjectPreviewHTML(ct, len(body)) {
+				body = injectPreviewHTML(body, base)
+			}
 		}
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {

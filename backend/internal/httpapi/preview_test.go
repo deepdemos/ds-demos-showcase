@@ -139,6 +139,41 @@ func TestInjectBaseKeepsBytesAfterInsertion(t *testing.T) {
 	}
 }
 
+func TestInjectPreviewHTMLAddsAudioBridgeAfterBase(t *testing.T) {
+	doc := []byte(`<!doctype html><html><head><title>t</title></head><body></body></html>`)
+	got := string(injectPreviewHTML(doc, "/preview/x/v1/"))
+	base := `<base href="/preview/x/v1/">`
+	marker := `<script data-deepdemos-audio-bridge="1">`
+	if !strings.Contains(got, base+marker) {
+		t.Fatalf("垫片未紧跟 base：%q", got)
+	}
+	if n := strings.Count(got, `data-deepdemos-audio-bridge="1"`); n != 1 {
+		t.Fatalf("垫片应恰好注入一次，实际 %d 次", n)
+	}
+}
+
+func TestInjectPreviewHTMLIsIdempotent(t *testing.T) {
+	doc := []byte(`<html><head>` + previewAudioBridgeScript + `</head><body></body></html>`)
+	got := injectPreviewHTML(doc, "/preview/x/v1/")
+	if n := bytes.Count(got, []byte(previewAudioBridgeMarker)); n != 1 {
+		t.Fatalf("已有垫片不应重复注入，实际 %d 次", n)
+	}
+}
+
+func TestShouldInjectPreviewHTML(t *testing.T) {
+	for _, ct := range []string{"image/svg+xml", "text/javascript; charset=utf-8", "text/css; charset=utf-8"} {
+		if shouldInjectPreviewHTML(ct, 12) {
+			t.Errorf("%s 不应注入音频垫片", ct)
+		}
+	}
+	if !shouldInjectPreviewHTML("text/html; charset=utf-8", previewMaxHTMLBytes) {
+		t.Fatal("上限内的 text/html 应注入音频垫片")
+	}
+	if shouldInjectPreviewHTML("text/html; charset=utf-8", previewMaxHTMLBytes+1) {
+		t.Fatal("超过上限的 text/html 不应注入音频垫片")
+	}
+}
+
 func TestPreviewRejectsNonGet(t *testing.T) {
 	p := NewPreview(nil, nil, nil)
 	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
