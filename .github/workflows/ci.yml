@@ -43,6 +43,9 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - name: gofmt
         run: test -z "$(gofmt -l .)"
       # 分层门禁放 gofmt 之后：格式先过关，再看结构。

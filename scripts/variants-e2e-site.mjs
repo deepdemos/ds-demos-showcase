@@ -45,6 +45,7 @@ export const DEFAULT_PORT = 8081;
 export const DEFAULT_API = '127.0.0.1:8080';
 
 const SECURITY_HEADERS = join(ROOT, 'deploy', 'nginx', 'security-headers.conf');
+const PREVIEW_SECURITY_HEADERS = join(ROOT, 'deploy', 'nginx', 'preview-security-headers.conf');
 
 const MIME_TYPES = `types {
     text/html                 html htm;
@@ -246,6 +247,9 @@ export function prepareVariantsSite({
   if (!existsSync(SECURITY_HEADERS)) {
     throw new Error(`缺少 ${SECURITY_HEADERS}；两产物站点要用仓库里同一份安全头`);
   }
+  if (!existsSync(PREVIEW_SECURITY_HEADERS)) {
+    throw new Error(`缺少 ${PREVIEW_SECURITY_HEADERS}；预览站点要用独立安全头`);
+  }
 
   const inputs = buildFixtureInputs({ ghostSource: toPosix(join(target, E2E_VARIANT_ID)) });
   assertDist(distDir, inputs.defaultId);
@@ -276,6 +280,7 @@ export function prepareVariantsSite({
         siteRoot: toPosix(target),
         apiUpstream,
         securityInclude: toPosix(SECURITY_HEADERS),
+        previewSecurityInclude: toPosix(PREVIEW_SECURITY_HEADERS),
         listen: `127.0.0.1:${port}`,
       },
     },

@@ -20,7 +20,10 @@ server {
 
     location /api/ { proxy_pass http://deepdemos_api; }
     location = /healthz { proxy_pass http://deepdemos_api; }
-    location /preview/ { proxy_pass http://deepdemos_api; }
+    location /preview/ {
+        proxy_pass http://deepdemos_api;
+        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;
+    }
     location /download/ { proxy_pass http://deepdemos_api; }
     location /_frontend/ { proxy_pass http://deepdemos_api; }
 
@@ -72,6 +75,12 @@ add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 `;
 
+const goodPreviewHeaders = `
+add_header Content-Security-Policy "frame-ancestors 'self'" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+`;
+
 const goodUnit = `
 [Unit]
 Description=x
@@ -89,6 +98,7 @@ const run = (over = {}) =>
     nginx: over.nginx ?? goodNginx,
     dockerNginx: over.dockerNginx ?? '',
     headers: over.headers ?? goodHeaders,
+    previewHeaders: over.previewHeaders ?? goodPreviewHeaders,
     unit: over.unit ?? goodUnit,
   });
 
@@ -318,4 +328,58 @@ test('absolute_redirect off 缺失 → 红（Location 会带内部端口）', ()
     problems.some((p) => p.includes('absolute_redirect off')),
     problems.join('; '),
   );
+});
+
+test('/preview/ 少了独立预览安全头 include → 红', () => {
+  const broken = goodNginx.replace(
+    '        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;\n',
+    '',
+  );
+  const problems = checkEdgeCache(broken, 'fixture');
+  assert.ok(
+    problems.some((p) => p.includes('preview-security-headers.conf')),
+    problems.join('; '),
+  );
+});
+
+test('/preview/ 含嵌套花括号且漏掉预览安全头，或直接追加 CSP → 红', () => {
+  const nestedMissing = goodNginx.replace(
+    '        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;',
+    '        if ($arg_x) { return 403; }',
+  );
+  assert.ok(
+    checkEdgeCache(nestedMissing, 'fixture').some((p) => p.includes('preview-security-headers.conf')),
+  );
+
+  const extraCsp = goodNginx.replace(
+    '        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;',
+    '        include /etc/nginx/conf.d/deepdemos-preview-security-headers.conf;\n        add_header Content-Security-Policy "script-src \'self\'" always;',
+  );
+  assert.ok(
+    checkEdgeCache(extraCsp, 'fixture').some((p) => p.includes('不得直接追加 Content-Security-Policy')),
+  );
+});
+
+test('preview-security-headers.conf 为空、混入 script-src 或站点级 frame-ancestors 放宽 → 红', () => {
+  const emptyPreview = run({ previewHeaders: '' });
+  assert.equal(emptyPreview.ok, false);
+  assert.ok(emptyPreview.problems.some((p) => p.includes('preview-security-headers.conf 不能为空')));
+
+  const withScriptSrc = run({
+    previewHeaders: `${goodPreviewHeaders}add_header Content-Security-Policy "script-src 'self'" always;\n`,
+  });
+  assert.equal(withScriptSrc.ok, false);
+  assert.ok(withScriptSrc.problems.some((p) => p.includes('script-src')));
+
+  const missingFrame = run({
+    previewHeaders: goodPreviewHeaders.replace(`frame-ancestors 'self'`, ''),
+  });
+  assert.equal(missingFrame.ok, false);
+  assert.ok(missingFrame.problems.some((p) => p.includes("frame-ancestors 'self'")));
+
+  const looseSiteFrame = run({
+    headers: goodHeaders.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+  });
+  assert.equal(looseSiteFrame.ok, false);
+  assert.ok(looseSiteFrame.problems.some((p) => p.includes("frame-ancestors 'none'")));
 });

@@ -137,6 +137,69 @@ func TestInjectBaseKeepsBytesAfterInsertion(t *testing.T) {
 	if n := strings.Count(got, "<base href="); n != 1 {
 		t.Fatalf("应恰好注入一次，实际 %d 次", n)
 	}
+	// 非 ASCII 字符（如 U+0130 İ，ToLower 会改变 UTF-8 字节数）不得导致插入点错位。
+	nonASCII := "İ<!doctype html><html><head></head><body></body></html>"
+	wantNonASCII := `İ<!doctype html><html><head><base href="/p/v1/"></head><body></body></html>`
+	if gotNonASCII := string(injectBase([]byte(nonASCII), "/p/v1/")); gotNonASCII != wantNonASCII {
+		t.Fatalf("非 ASCII 前缀导致插入点错位:\n 得到 %q\n 期望 %q", gotNonASCII, wantNonASCII)
+	}
+}
+
+func TestInjectPreviewHTMLAddsAudioBridgeAfterBase(t *testing.T) {
+	doc := []byte(`<!doctype html><html><head><title>t</title></head><body></body></html>`)
+	got := string(injectPreviewHTML(doc, "/preview/x/v1/"))
+	base := `<base href="/preview/x/v1/">`
+	marker := `<script data-deepdemos-audio-bridge="1">`
+	if !strings.Contains(got, base+marker) {
+		t.Fatalf("垫片未紧跟 base：%q", got)
+	}
+	if n := strings.Count(got, `data-deepdemos-audio-bridge="1"`); n != 1 {
+		t.Fatalf("垫片应恰好注入一次，实际 %d 次", n)
+	}
+}
+
+func TestInjectPreviewHTMLIsIdempotent(t *testing.T) {
+	got := injectPreviewHTML(injectPreviewHTML([]byte(`<html><head></head><body></body></html>`), "/preview/x/v1/"), "/preview/x/v1/")
+	if n := bytes.Count(got, []byte(previewAudioBridgeMarker)); n != 1 {
+		t.Fatalf("已有垫片不应重复注入，实际 %d 次", n)
+	}
+	if n := bytes.Count(got, []byte(`<base href="/preview/x/v1/">`)); n != 1 {
+		t.Fatalf("已有垫片不应重复注入 base，实际 %d 次", n)
+	}
+}
+
+func TestInjectPreviewHTMLIgnoresCommentMarker(t *testing.T) {
+	doc := []byte(`<!-- <script data-deepdemos-audio-bridge="1"></script> --><html><head></head></html>`)
+	got := injectPreviewHTML(doc, "/preview/x/v1/")
+	if n := bytes.Count(got, []byte(previewAudioBridgeMarker)); n != 2 {
+		t.Fatalf("注释里的 script 标记不应阻止注入，实际标记数 %d", n)
+	}
+	wantPrefix := `<head><base href="/preview/x/v1/"><script data-deepdemos-audio-bridge="1">`
+	if !strings.Contains(string(got), wantPrefix) {
+		t.Fatalf("注释含 script 标记时仍应在 head 后注入 base 与垫片：%q", string(got))
+	}
+	nonASCIIComment := []byte(`İ<!-- <script data-deepdemos-audio-bridge="1"></script> --><html><head></head></html>`)
+	if hasPreviewAudioBridgeScript(nonASCIIComment) {
+		t.Fatal("带非 ASCII 前缀的注释内标记不应被误判为已注入")
+	}
+	nonASCIIReal := []byte(`İ<html><head><SCRIPT DATA-DEEPDEMOS-AUDIO-BRIDGE="1"></SCRIPT></head></html>`)
+	if !hasPreviewAudioBridgeScript(nonASCIIReal) {
+		t.Fatal("带非 ASCII 前缀的大写 script 标记应识别为已注入")
+	}
+}
+
+func TestShouldInjectPreviewHTML(t *testing.T) {
+	for _, ct := range []string{"image/svg+xml", "text/javascript; charset=utf-8", "text/css; charset=utf-8"} {
+		if shouldInjectPreviewHTML(ct, 12) {
+			t.Errorf("%s 不应注入音频垫片", ct)
+		}
+	}
+	if !shouldInjectPreviewHTML("text/html; charset=utf-8", previewMaxHTMLBytes) {
+		t.Fatal("上限内的 text/html 应注入音频垫片")
+	}
+	if shouldInjectPreviewHTML("text/html; charset=utf-8", previewMaxHTMLBytes+1) {
+		t.Fatal("超过上限的 text/html 不应注入音频垫片")
+	}
 }
 
 func TestPreviewRejectsNonGet(t *testing.T) {

@@ -53,6 +53,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const NGINX = join(ROOT, 'deploy', 'nginx', 'deepdemos.conf');
 export const DOCKER_NGINX = join(ROOT, 'deploy', 'docker', 'nginx.conf.template');
 export const HEADERS = join(ROOT, 'deploy', 'nginx', 'security-headers.conf');
+export const PREVIEW_HEADERS = join(ROOT, 'deploy', 'nginx', 'preview-security-headers.conf');
 export const UNIT = join(ROOT, 'deploy', 'systemd', 'deepdemos-api.service');
 
 /** 契约允许 200 MiB 的压缩包；nginx 侧不能比它小。 */
@@ -60,7 +61,29 @@ export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
 const PROXY_PATHS = ['/api/', '/healthz', '/preview/', '/download/', '/_frontend/'];
 
-const CSP_MUST = ['script-src', 'frame-ancestors', "object-src 'none'", "default-src 'self'"];
+const CSP_MUST = ['script-src', "frame-ancestors 'none'", "object-src 'none'", "default-src 'self'"];
+
+function extractLocationBlocks(config) {
+  const blocks = [];
+  const head = /location\s+([^\n{]+?)\s*\{/g;
+  let match;
+  while ((match = head.exec(config)) !== null) {
+    const start = head.lastIndex;
+    let depth = 1;
+    let index = start;
+    while (index < config.length && depth > 0) {
+      const ch = config[index];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+      index += 1;
+    }
+    if (depth === 0) {
+      blocks.push({ selector: match[1].trim(), body: config.slice(start, index - 1) });
+      head.lastIndex = index;
+    }
+  }
+  return blocks;
+}
 
 /**
  * 边缘配置的缓存头/安全头逐块检查（宿主与容器两份配置都要过）。
@@ -75,16 +98,23 @@ export function checkEdgeCache(config, label) {
     problems.push(`${label} 没有 absolute_redirect off（302/308 会带内部端口）`);
   }
 
-  const blocks = [...config.matchAll(/location\s+([^\n{]+?)\s*\{([\s\S]*?)\n\s*\}/g)].map((match) => ({
-    selector: match[1].trim(),
-    body: match[2],
-  }));
+  const blocks = extractLocationBlocks(config);
   if (blocks.length === 0) problems.push(`${label} 没有 location 块`);
 
   let documents = 0;
   let assets = 0;
   for (const { selector, body } of blocks) {
-    if (/add_header/.test(body) && !/include\s+\S*security-headers\.conf/.test(body)) {
+    if (selector === '/preview/') {
+      if (!/include\s+\S*preview-security-headers\.conf/.test(body)) {
+        problems.push(`${label} 的 location /preview/ 必须 include preview-security-headers.conf（避免继承站点 CSP）`);
+      }
+      if (/include\s+\S*(?<!preview-)security-headers\.conf/.test(body)) {
+        problems.push(`${label} 的 location /preview/ 不得 include 站点级 security-headers.conf`);
+      }
+      if (/add_header\s+Content-Security-Policy\b/i.test(body)) {
+        problems.push(`${label} 的 location /preview/ 不得直接追加 Content-Security-Policy（由预览安全头片段与 Go 处理器分层控制）`);
+      }
+    } else if (/add_header/.test(body) && !/include\s+\S*(?<!preview-)security-headers\.conf/.test(body)) {
       problems.push(`${label} 的 location ${selector} 有 add_header 却没有 include 安全头（会整体覆盖 server 级）`);
     }
 
@@ -183,7 +213,7 @@ export function parseBodySize(text) {
   return value * scale;
 }
 
-export function checkDeploy({ nginx, dockerNginx = '', headers, unit }) {
+export function checkDeploy({ nginx, dockerNginx = '', headers, previewHeaders = '', unit }) {
   const problems = [...checkEdgeCache(nginx, 'deepdemos.conf')];
   if (dockerNginx) problems.push(...checkEdgeCache(dockerNginx, 'nginx.conf.template'));
 
@@ -223,6 +253,26 @@ export function checkDeploy({ nginx, dockerNginx = '', headers, unit }) {
     if (!headers.includes(part)) problems.push(`CSP 里缺少 ${part}`);
   }
 
+  const activePreviewHeaders = previewHeaders.replace(/^\s*#.*$/gm, '');
+  if (!activePreviewHeaders.trim()) {
+    problems.push('preview-security-headers.conf 不能为空');
+  } else {
+    if (!/X-Content-Type-Options\s+"?nosniff/i.test(activePreviewHeaders)) {
+      problems.push('preview-security-headers.conf 里没有 nosniff');
+    }
+    if (!/Referrer-Policy/i.test(activePreviewHeaders)) {
+      problems.push('preview-security-headers.conf 里没有 Referrer-Policy');
+    }
+    if (!/Content-Security-Policy\s+"[^"]*frame-ancestors 'self'/i.test(activePreviewHeaders)) {
+      problems.push("preview-security-headers.conf 里缺少 frame-ancestors 'self'");
+    }
+    for (const forbidden of ['script-src', 'default-src', "frame-ancestors 'none'", 'allow-same-origin']) {
+      if (activePreviewHeaders.includes(forbidden)) {
+        problems.push(`preview-security-headers.conf 不得包含 ${forbidden}`);
+      }
+    }
+  }
+
   if (!/^EnvironmentFile=/m.test(unit)) problems.push('systemd 单元没有 EnvironmentFile=（密钥只能从那来）');
   if (!/^ExecStart=/m.test(unit)) problems.push('systemd 单元没有 ExecStart=');
   if (!/^\[Install\]/m.test(unit) || !/^WantedBy=/m.test(unit)) {
@@ -246,6 +296,7 @@ function main() {
     nginx: readOrExit(NGINX, '裸机 nginx 配置'),
     dockerNginx: readOrExit(DOCKER_NGINX, '容器 nginx 配置'),
     headers: readOrExit(HEADERS, '安全头文件'),
+    previewHeaders: readOrExit(PREVIEW_HEADERS, '预览安全头文件'),
     unit,
   });
   const docs = readOrExit(join(ROOT, 'docs', '部署.md'), '部署文档');

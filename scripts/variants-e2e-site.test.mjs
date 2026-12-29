@@ -53,6 +53,7 @@ test('两产物站点：默认版产物原样 /<id>/，fixture 变种只声明 /
   assert.ok(config.includes('worker_processes'), '必须是可独立启动的主配置');
   assert.ok(config.includes('events {') && config.includes('http {'), '必须包出 events/http');
   assert.ok(config.includes(join('deploy', 'nginx', 'security-headers.conf').split('\\').join('/')));
+  assert.ok(config.includes(join('deploy', 'nginx', 'preview-security-headers.conf').split('\\').join('/')));
 });
 
 test('产物没构建时给出可执行的下一步，而不是 ENOENT', (t) => {
