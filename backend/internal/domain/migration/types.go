@@ -1,10 +1,12 @@
 // Package migration 是旧站到新版迁移工具的核心：读取 #841 导出的批次包、做完整性校验、
 // 预演差异、持久化映射账本、手动增量导入与批次回滚。
 //
-// 边界（#842 经 HXHndj 确认）：
-//   - 本包只实现通用引擎、账本契约与内置 fixture 适配器（仅合成演练/测试）；
-//   - #843 模型/标签/题目、#844 作者、#845 作品版本文件、#846 互动统计的真实实体处理器
-//     后续按票实现 Adapter 并复用 migration_records / migration_changes / migration_file_refs；
+// 边界：
+//   - 本包实现通用引擎、账本契约、内置 fixture 适配器（仅合成演练/测试）与旧站实体映射处理器；
+//   - #843 模型/分类标签/题目映射复用本包的 Engine、Adapter、迁移账本与 legacy-migrate CLI，
+//     不另建独立账本或 CLI；
+//   - #844 作者、#845 作品版本文件、#846 互动统计的真实实体处理器后续按票实现 Adapter 并复用
+//     migration_records / migration_changes / migration_file_refs；
 //   - 工具不访问 OSS、不接触生产凭据、不写 audit_log、不新增权限键。
 package migration
 
@@ -357,6 +359,7 @@ type PlanResult struct {
 	Preflight           PreflightReport   `json:"preflight"`
 	Items               []PlanItem        `json:"items"`
 	MissingFiles        []ManifestMissing `json:"missingFiles"`
+	Legacy              *LegacyReport     `json:"legacy,omitempty"`
 }
 
 type ImportCounts struct {
@@ -395,6 +398,7 @@ type ImportResult struct {
 	Items               []ChangeItem    `json:"items"`
 	Preflight           PreflightReport `json:"preflight"`
 	Estimated           EstimatedUsage  `json:"estimated"`
+	Legacy              *LegacyReport   `json:"legacy,omitempty"`
 }
 
 type VerifyCheck struct {
@@ -416,6 +420,7 @@ type VerifyResult struct {
 	Preflight           PreflightReport `json:"preflight"`
 	RecordsChecked      int             `json:"recordsChecked"`
 	FilesChecked        int             `json:"filesChecked"`
+	Legacy              *LegacyReport   `json:"legacy,omitempty"`
 }
 
 type RollbackCounts struct {
@@ -440,3 +445,43 @@ type RollbackResult struct {
 	Items     []ChangeItem    `json:"items"`
 	Preflight PreflightReport `json:"preflight"`
 }
+
+// #843 旧站模型 / 分类标签 / 题目映射的常量与报告类型。
+//
+// 账本复用 #842 的 migration_records / migration_changes / migration_batches 与 0053 迁移：
+//   - 实体与关系映射写入 migration_records（entity_type 为下列实体名，old_id 为来源 ID，
+//     new_id 为目标 ID 字符串，metadata 保存 matchKind/status/reason/verified 等）；
+//   - 待核项写入 migration_records（entity_type=pending_claim，old_id 为去重键摘要，
+//     metadata 保存 claimKind/oldId/demoOldId/rawValue/reason/details/status）；
+//   - 批次报告写入 migration_batches.report，不新增表、不新增迁移。
+
+const (
+	LegacyAdapterName = "legacy-entities"
+
+	LegacyMatchSite    = "site"
+	LegacyMatchCatalog = "catalog"
+	LegacyMatchAlias   = "alias"
+	LegacyMatchNew     = "new"
+	LegacyMatchPending = "pending"
+	LegacyMatchSkipped = "skipped"
+	LegacyMatchRel     = "relation"
+
+	LegacyMappedStatus  = "mapped"
+	LegacyPendingStatus = "pending"
+	LegacySkippedStatus = "skipped"
+
+	LegacyClaimPending   = "pending"
+	LegacyClaimResolved  = "resolved"
+	LegacyClaimDismissed = "dismissed"
+
+	LegacyEntityModel               = "model"
+	LegacyEntityModelAlias          = "model_alias"
+	LegacyEntityModelTag            = "model_tag"
+	LegacyEntityModelClaim          = "model_claim"
+	LegacyEntityClassification      = "classification"
+	LegacyEntityClassificationClaim = "classification_claim"
+	LegacyEntityTask                = "task"
+	LegacyEntityTaskClaim           = "task_claim"
+	LegacyEntityTag                 = "tag"
+	LegacyEntityPendingClaim        = "pending_claim"
+)

@@ -36,6 +36,19 @@ func upsertRollbackChange(ctx context.Context, q *store.Queries, batchID int64, 
 	return err
 }
 
+// legacyBatchReport 识别 #843 legacy 映射批次（report 含 legacy 键）。
+func legacyBatchReport(report []byte) bool {
+	if len(report) == 0 {
+		return false
+	}
+	var parsed map[string]json.RawMessage
+	if json.Unmarshal(report, &parsed) != nil {
+		return false
+	}
+	_, ok := parsed["legacy"]
+	return ok
+}
+
 func cleanupUnreferencedFiles(ctx context.Context, q *store.Queries, adapter Adapter, env, source string, refs []store.MigrationFileRef, keep map[string]bool) (deleted int, keptShared int, err error) {
 	// 仍可回滚的更新前快照所需的文件必须保留，否则后续回滚更新项时无法恢复原文件与引用。
 	beforeImageRows, err := q.ListRollbackBeforeImageFiles(ctx, store.ListRollbackBeforeImageFilesParams{Env: env, Source: source})
@@ -108,6 +121,17 @@ func (e *Engine) Rollback(ctx context.Context, opts TargetOptions) (*RollbackRes
 			return res, fmt.Errorf("%w: %s", ErrBatchNotFound, opts.Batch)
 		}
 		return res, fmt.Errorf("读取批次失败: %w", err)
+	}
+	// #843 legacy 映射批次不写 migration_changes，不能按 #842 业务回滚执行：在启动前校验通过后显式拒绝，
+	// 不改写 batch.status/report（保留 report.legacy），也不触碰业务表实体/关系。
+	if opts.AdapterName == LegacyAdapterName || legacyBatchReport(batch.Report) {
+		res.Status = StatusRollbackPartial
+		res.Counts.Skipped = 1
+		res.Items = append(res.Items, ChangeItem{
+			EntityType: "legacy_entities", OldID: opts.Batch, Action: ActionRollback,
+			Status: ChangeSkipped, Reason: "legacy-rollback-unsupported: #843 映射批次不写 migration_changes，拒绝回滚并保留批次报告",
+		})
+		return res, nil
 	}
 	changes, err := q.ListMigrationChangesForRollback(ctx, batch.ID)
 	if err != nil {

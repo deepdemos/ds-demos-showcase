@@ -50,6 +50,9 @@ func pendingChangeForResume(ctx context.Context, q *store.Queries, batchID int64
 // Plan 只读预演：不写目标业务数据、不写账本；输出新增/更新/冲突/撤回/删除/未变化/缺失与预计占用。
 func (e *Engine) Plan(ctx context.Context, opts TargetOptions, pkg *Package) (*PlanResult, error) {
 	opts = normalizeTargetOptions(opts)
+	if opts.AdapterName == LegacyAdapterName {
+		return e.legacyPlan(ctx, opts, pkg)
+	}
 	res := &PlanResult{
 		Status:              StatusPlanned,
 		Complete:            pkg.Complete,
@@ -340,4 +343,77 @@ func countItems(counts *PlanCounts, items []PlanItem) {
 			counts.Unchanged++
 		}
 	}
+}
+
+func legacyDecodeRows[T any](pkg *Package, table string) ([]T, error) {
+	rows, err := pkg.ReadTableRows(table)
+	if err != nil {
+		return nil, fmt.Errorf("读取表 %s 失败: %w", table, err)
+	}
+	out := make([]T, 0, len(rows))
+	for i, raw := range rows {
+		var row T
+		if err := json.Unmarshal(raw, &row); err != nil {
+			return nil, fmt.Errorf("表 %s 第 %d 行解码失败: %w", table, i+1, err)
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// ExtractLegacyEntities 从已通过 LoadPackage 完整性校验的批次包抽取 #843 的多实体来源：
+// 模型、模型别名、作品-模型声明、标签、作品-标签声明、题目、作品-题目声明与作品锚点。
+// 批次包路径/摘要/行数校验完全复用 #842 的 LoadPackage 与 Package.ReadTableRows。
+
+func ExtractLegacyEntities(pkg *Package) (*LegacySource, error) {
+	if pkg == nil {
+		return nil, fmt.Errorf("%w: 批次包为空", ErrInvalidPackage)
+	}
+	src := &LegacySource{}
+	for _, d := range pkg.Demos() {
+		src.Demos = append(src.Demos, LegacyDemoRef{
+			ID: d.ID, Slug: d.Slug, Title: d.Title, Status: d.Status, Sites: d.Sites, ModelHint: d.ModelHint,
+		})
+	}
+	var err error
+	if src.Models, err = legacyDecodeRows[LegacyModelRow](pkg, "models"); err != nil {
+		return nil, err
+	}
+	if src.ModelAliases, err = legacyDecodeRows[LegacyModelAliasRow](pkg, "model_aliases"); err != nil {
+		return nil, err
+	}
+	if src.DemoModels, err = legacyDecodeRows[LegacyDemoModelRow](pkg, "demo_models"); err != nil {
+		return nil, err
+	}
+	if src.Tags, err = legacyDecodeRows[LegacyTagRow](pkg, "tags"); err != nil {
+		return nil, err
+	}
+	if src.DemoTags, err = legacyDecodeRows[LegacyDemoTagRow](pkg, "demo_tags"); err != nil {
+		return nil, err
+	}
+	if src.Tasks, err = legacyDecodeRows[LegacyTaskRow](pkg, "tasks"); err != nil {
+		return nil, err
+	}
+	if src.DemoTasks, err = legacyDecodeRows[LegacyDemoTaskRow](pkg, "demo_tasks"); err != nil {
+		return nil, err
+	}
+	return src, nil
+}
+
+func newLegacyReport(opts TargetOptions, pkg *Package, dryRun bool) *LegacyReport {
+	status := StatusCompleted
+	if dryRun {
+		status = StatusPlanned
+	}
+	report := &LegacyReport{
+		Status: status, DryRun: dryRun, Env: opts.Env, Source: opts.Source,
+		Counts:          LegacyCounts{SkippedTagKeys: map[string]int{}},
+		Pending:         []LegacyPendingItem{},
+		PendingByReason: map[string]int{},
+	}
+	if pkg != nil {
+		report.Batch = pkg.Manifest.Batch
+		report.AllowlistVersion = pkg.Manifest.AllowlistVersion
+	}
+	return report
 }
