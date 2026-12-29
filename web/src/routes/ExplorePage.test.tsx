@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
 }));
 
 const archive = vi.hoisted(() => ({
+  preload: vi.fn(),
+  guarded: false,
   mountCount: 0,
   lastProps: null as null | {
     records: Array<{
@@ -37,6 +39,9 @@ vi.mock('@/api', () => ({
 vi.mock('@/components/ui/archive-showcase', async () => {
   const React = await import('react');
   return {
+    abortSpeculativeCassette: vi.fn(),
+    canAutoLoadExploreMedia: () => !archive.guarded,
+    preloadArchiveShowcase: archive.preload,
     ArchiveShowcase: (props: NonNullable<typeof archive.lastProps>) => {
       React.useEffect(() => {
         archive.mountCount += 1;
@@ -135,6 +140,9 @@ describe('ExplorePage', () => {
   beforeEach(() => {
     api.listDemos.mockReset();
     api.getDemo.mockReset();
+    archive.preload.mockReset();
+    archive.preload.mockResolvedValue({ moduleLoaded: true, cassetteLoaded: true });
+    archive.guarded = false;
     archive.mountCount = 0;
     archive.lastProps = null;
   });
@@ -233,6 +241,52 @@ describe('ExplorePage', () => {
     expect(screen.queryByRole('status', { name: '正在加载探索作品' })).not.toBeInTheDocument();
     expect(archive.lastProps?.loading).toBe(true);
     expect(api.getDemo).not.toHaveBeenCalled();
+    expect(archive.preload).toHaveBeenCalledExactlyOnceWith('high', { speculative: false });
+  });
+
+  test('直达探索页立即与列表并行调度高优先级预加载，翻页不重复调度', async () => {
+    let releaseList!: (value: ReturnType<typeof pageResult>) => void;
+    const callOrder: string[] = [];
+    api.listDemos.mockImplementation(() => {
+      callOrder.push('listDemos');
+      return new Promise((resolve) => {
+        releaseList = resolve;
+      });
+    });
+    api.getDemo.mockImplementation(async (slug: string) => ({
+      status: 200,
+      data: detail(slug),
+    }));
+    archive.preload.mockImplementation((priority: string) => {
+      callOrder.push(`preload:${priority}`);
+      return Promise.resolve({ moduleLoaded: true, cassetteLoaded: true });
+    });
+
+    renderPage();
+
+    expect(api.listDemos).toHaveBeenCalledOnce();
+    expect(archive.preload).toHaveBeenCalledExactlyOnceWith('high', { speculative: false });
+    expect(callOrder).toEqual(['listDemos', 'preload:high']);
+    expect(screen.getByRole('status', { name: '正在加载档案场景' })).toBeInTheDocument();
+
+    releaseList(pageResult(1));
+    expect(await screen.findByTestId('archive-showcase')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '下一页' }));
+    await waitFor(() => expect(api.listDemos).toHaveBeenCalledTimes(2));
+    expect(archive.preload).toHaveBeenCalledOnce();
+  });
+
+  test('守卫受限时直达探索页不发起并行预加载，但列表/详情请求与组件挂载正常（真实场景由守卫 fallback 承接）', async () => {
+    archive.guarded = true;
+    api.listDemos.mockResolvedValue(pageResult(1, 1, 1));
+    api.getDemo.mockResolvedValue({ status: 200, data: detail('alpha-0') });
+
+    renderPage();
+
+    expect(api.listDemos).toHaveBeenCalledOnce();
+    expect(archive.preload).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('archive-showcase')).toBeInTheDocument();
+    await waitFor(() => expect(archive.lastProps?.records[0].abstract).toBe('简介 alpha-0'));
   });
 
   test('详情是墓碑或空内容时不 hydrate，内嵌错误提示可重试', async () => {

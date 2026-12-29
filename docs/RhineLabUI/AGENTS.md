@@ -48,7 +48,7 @@ RhineLabUI **只负责探索界面的前端开发**，不越界承担主站其�
   [`use-explore-data.ts`](../../web/src/features/explore/use-explore-data.ts)。
 - 静态资源位于 [`web/public/archive/`](../../web/public/archive/)。
 - 页面保留主站 `AppShell` 顶部导航，移除旧 `<Page>` 居中白底外壳，内容区以全宽沉浸式暖纸画布挂载档案场景。
-- Three.js 和模型不能绕过 wrapper 直接进入页面；只有真实挂载 `ArchiveShowcase` 时才通过动态 `import('./archive')` 进入场景加载链。字体沿用上游内置 MiSans 4.3.1 分片（`web/public/archive/fonts/` + `web/src/components/ui/archive/fonts.css`）。
+- Three.js 和模型只能经主站 wrapper（`web/src/components/ui/archive-showcase.tsx`）加载：`ArchiveShowcase` 实际挂载时通过动态 `import('./archive')` 进入场景加载链。直达 `/explore` 时正常可见、在线、非省流下立即并行预加载模块与默认模型；首页（含顶栏/移动导航与正文探索入口）仅在悬停、聚焦、按下或激活探索入口等明确进入意图时经 `web/src/features/explore/preload.ts` 触发预加载，停留、空闲与首屏查询完成不触发。弱网、`Save-Data`、离线或后台页签守卫覆盖首页意图、直达 `/explore` 投机预加载、场景接管与自动重试：受限时跳过预加载、不复用/不启动模型请求且不自动重试（不缓存失败，也不阻断 ExplorePage 列表/页面正常渲染），正常可见、在线、非省流时保持加载与复用去重，恢复后由用户重试或重新挂载继续。首页投机模型请求在无人接管时 20 秒超时中止并清空，直达探索页与场景接管会清除超时且慢网不重复下载。字体沿用上游内置 MiSans 4.3.1 分片（`web/public/archive/fonts/` + `web/src/components/ui/archive/fonts.css`）。
 
 ## 控件与 Dev Room
 

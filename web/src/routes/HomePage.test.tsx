@@ -15,6 +15,14 @@ const auth = vi.hoisted(() => ({
   me: null as null | { sub: string; username: string; displayName: string },
 }));
 
+const preload = vi.hoisted(() => ({
+  requestExplorePreload: vi.fn(),
+}));
+
+vi.mock('@/features/explore/preload', () => ({
+  requestExplorePreload: preload.requestExplorePreload,
+}));
+
 vi.mock('@/features/auth/AuthContext', () => ({
   useAuth: () => ({
     me: auth.me,
@@ -37,6 +45,7 @@ function renderHome() {
 }
 
 beforeEach(() => {
+  preload.requestExplorePreload.mockReset();
   vi.mocked(listDemos).mockResolvedValue({
     status: 200,
     data: { items: [], page: 1, pageSize: 3, total: 0 },
@@ -61,6 +70,53 @@ describe('HomePage', () => {
     expect(screen.getByRole('link', { name: '排行榜' })).toHaveAttribute('href', '/rankings');
     expect(screen.getByRole('link', { name: '登录' })).toHaveAttribute('href', '/login');
     expect(screen.queryByRole('link', { name: '投稿' })).toBeNull();
+  });
+
+  test('停留、页面空闲或首屏查询完成都不触发探索预加载', async () => {
+    auth.me = null;
+    const idle = vi.fn();
+    vi.stubGlobal('requestIdleCallback', idle);
+    try {
+      renderHome();
+      expect(await screen.findByText('还没有公开作品。')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(listDemos).toHaveBeenCalled();
+        expect(listClassifications).toHaveBeenCalled();
+        expect(listFeaturedDemos).toHaveBeenCalled();
+      });
+      window.dispatchEvent(new Event('load'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(idle).not.toHaveBeenCalled();
+      expect(preload.requestExplorePreload).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('悬停探索入口触发预加载意图，其它入口不触发', () => {
+    auth.me = null;
+    renderHome();
+
+    fireEvent.pointerEnter(screen.getByRole('link', { name: '排行榜' }));
+    fireEvent.pointerEnter(screen.getByRole('link', { name: /浏览作品库/ }));
+    expect(preload.requestExplorePreload).not.toHaveBeenCalled();
+
+    fireEvent.pointerEnter(screen.getByRole('link', { name: '探索' }));
+    expect(preload.requestExplorePreload).toHaveBeenCalledExactlyOnceWith('low');
+  });
+
+  test.each([
+    ['悬停', (link: HTMLElement) => fireEvent.pointerEnter(link)],
+    ['指针按下', (link: HTMLElement) => fireEvent.pointerDown(link)],
+    ['键盘聚焦', (link: HTMLElement) => fireEvent.focus(link)],
+    ['点击激活', (link: HTMLElement) => fireEvent.click(link)],
+  ])('探索入口%s触发预加载意图', (_name, trigger) => {
+    auth.me = null;
+    renderHome();
+
+    trigger(screen.getByRole('link', { name: '探索' }));
+    expect(preload.requestExplorePreload).toHaveBeenCalledExactlyOnceWith('low');
   });
 
   test('已登录：把登录换成投稿', () => {

@@ -6,6 +6,7 @@ import { DeskBackdrop } from '@/components/desk-backdrop';
 import { SwitchToDefaultLink, VariantFallbackNotice } from '@/components/layout/variant-rescue';
 import { Button, Icon, Input, Menu, NavList, type MenuItem } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
+import { requestExplorePreload } from '@/features/explore/preload';
 import { primaryNav, userNav } from './navigation';
 import { RouteTitle } from './RouteTitle';
 import { pages, type PageEntry } from './routes';
@@ -77,6 +78,13 @@ export function AppShell({ entries = pages }: { entries?: readonly PageEntry[] }
 
   const current = location.pathname + location.search;
   const loginTo = '/login?return_to=' + encodeURIComponent(current);
+  const isHome = location.pathname === '/';
+  const onExploreIntent = (event: React.SyntheticEvent<HTMLElement>) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest('a')?.getAttribute('href') === '/explore') {
+      void requestExplorePreload('low');
+    }
+  };
   const showGridBg =
     location.pathname === '/demos' ||
     location.pathname === '/explore' ||
@@ -129,7 +137,13 @@ export function AppShell({ entries = pages }: { entries?: readonly PageEntry[] }
         </div>
       ) : null}
 
-      <header className="pp-topbar-wrap shrink-0">
+      <header
+        className="pp-topbar-wrap shrink-0"
+        onPointerOver={isHome ? onExploreIntent : undefined}
+        onPointerDown={isHome ? onExploreIntent : undefined}
+        onFocus={isHome ? onExploreIntent : undefined}
+        onClick={isHome ? onExploreIntent : undefined}
+      >
         <div className="pp-topbar">
           <div className="pp-topbar__group">
             <div className="pp-pill">

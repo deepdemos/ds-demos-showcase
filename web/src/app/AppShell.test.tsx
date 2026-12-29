@@ -13,6 +13,14 @@ const auth = vi.hoisted(() => ({
   signOut: vi.fn(),
 }));
 
+const preload = vi.hoisted(() => ({
+  requestExplorePreload: vi.fn(),
+}));
+
+vi.mock('@/features/explore/preload', () => ({
+  requestExplorePreload: preload.requestExplorePreload,
+}));
+
 vi.mock('@/features/auth/AuthContext', () => ({
   useAuth: () => ({
     ...auth,
@@ -48,6 +56,7 @@ function renderShell(initialPath = '/', entries?: readonly PageEntry[]) {
         <Routes>
           <Route element={<AppShell entries={entries} />}>
             <Route path="/" element={<div>正文</div>} />
+            <Route path="/explore" element={<div>探索正文</div>} />
             <Route path="/full-canvas" element={<div>全屏画布</div>} />
           </Route>
         </Routes>
@@ -57,6 +66,7 @@ function renderShell(initialPath = '/', entries?: readonly PageEntry[]) {
 }
 
 beforeEach(() => {
+  preload.requestExplorePreload.mockReset();
   auth.me = me();
   auth.isLoading = false;
   vi.mocked(getUnreadNotificationCount).mockReset();
@@ -111,6 +121,60 @@ describe('AppShell 导航', () => {
     const nav = screen.getByRole('navigation', { name: '主导航（移动端）' });
     expect(within(nav).getByRole('link', { name: '作品库' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: '登录' }).length).toBeGreaterThan(0);
+  });
+
+  test('首页顶栏探索入口的明确意图触发预加载，其它入口不触发', () => {
+    renderShell('/');
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    fireEvent.pointerOver(within(nav).getByRole('link', { name: '作品库' }));
+    fireEvent.pointerOver(within(nav).getByRole('link', { name: '排行榜' }));
+    fireEvent.pointerOver(screen.getByRole('link', { name: 'DeepDemos 展示' }));
+    expect(preload.requestExplorePreload).not.toHaveBeenCalled();
+
+    const explore = within(nav).getByRole('link', { name: '探索' });
+    fireEvent.pointerOver(explore);
+    expect(preload.requestExplorePreload).toHaveBeenCalledExactlyOnceWith('low');
+  });
+
+  test.each([
+    ['悬停', (link: HTMLElement) => fireEvent.pointerOver(link)],
+    ['指针按下', (link: HTMLElement) => fireEvent.pointerDown(link)],
+    ['键盘聚焦', (link: HTMLElement) => fireEvent.focus(link)],
+    ['点击激活', (link: HTMLElement) => fireEvent.click(link)],
+  ])('首页顶栏探索入口%s触发预加载意图', (_name, trigger) => {
+    renderShell('/');
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    trigger(within(nav).getByRole('link', { name: '探索' }));
+    expect(preload.requestExplorePreload).toHaveBeenCalledExactlyOnceWith('low');
+  });
+
+  test('首页移动导航探索入口悬停、聚焦与点击触发预加载，其它入口不触发', () => {
+    renderShell('/');
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    const nav = screen.getByRole('navigation', { name: '主导航（移动端）' });
+    const other = within(nav).getByRole('link', { name: '作品库' });
+    fireEvent.pointerOver(other);
+    fireEvent.focus(other);
+    expect(preload.requestExplorePreload).not.toHaveBeenCalled();
+
+    const explore = within(nav).getByRole('link', { name: '探索' });
+    fireEvent.pointerOver(explore);
+    expect(preload.requestExplorePreload).toHaveBeenCalledExactlyOnceWith('low');
+
+    preload.requestExplorePreload.mockClear();
+    fireEvent.focus(explore);
+    expect(preload.requestExplorePreload).toHaveBeenCalledExactlyOnceWith('low');
+
+    preload.requestExplorePreload.mockClear();
+    fireEvent.click(explore);
+    expect(preload.requestExplorePreload).toHaveBeenCalledExactlyOnceWith('low');
+  });
+
+  test('非首页路径的探索导航入口不触发投机预加载', () => {
+    renderShell('/full-canvas');
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    fireEvent.pointerOver(within(nav).getByRole('link', { name: '探索' }));
+    expect(preload.requestExplorePreload).not.toHaveBeenCalled();
   });
 
   test('页脚有切回默认版的出口，且不写死当前 default', () => {
