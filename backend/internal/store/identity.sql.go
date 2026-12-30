@@ -270,6 +270,7 @@ FROM accounts a
 JOIN account_emails e ON e.account_id = a.id
 JOIN profiles p ON p.account_id = a.id
 WHERE lower(e.email) = lower($1::text)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id)
 `
 
 type GetAccountByEmailRow struct {
@@ -313,6 +314,7 @@ FROM accounts a
 JOIN profiles p ON p.account_id = a.id
 JOIN account_emails e ON e.account_id = a.id
 WHERE lower(e.email) = lower($1::text)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id)
 `
 
 type GetAccountForVerificationRow struct {
@@ -355,6 +357,7 @@ JOIN profiles p ON p.account_id = a.id
 JOIN account_emails e ON e.account_id = a.id AND e.is_primary
 JOIN credentials c ON c.account_id = a.id AND c.kind = 'password'
 WHERE lower(e.email) = lower($1)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id)
 `
 
 type GetLoginByEmailRow struct {
@@ -399,6 +402,7 @@ JOIN profiles p ON p.account_id = a.id
 JOIN account_emails e ON e.account_id = a.id AND e.is_primary
 JOIN credentials c ON c.account_id = a.id AND c.kind = 'password'
 WHERE lower(p.username) = lower($1)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id)
 `
 
 type GetLoginByUsernameRow struct {
@@ -453,6 +457,8 @@ WHERE s.id = $1
   AND s.revoked_at IS NULL
   AND s.expires_at > now()
   AND a.status <> 'deleted'
+  -- 试迁身份永不可登录：即使误建了会话或凭据，会话回读也一律当未认证。
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id)
 `
 
 type GetMeBySessionRow struct {
@@ -499,6 +505,7 @@ JOIN profiles p ON p.account_id = a.id
 JOIN account_emails e ON e.account_id = a.id AND e.is_primary
 JOIN credentials c ON c.account_id = a.id AND c.kind = 'password'
 WHERE lower(e.email) = lower($1)
+  AND NOT EXISTS (SELECT 1 FROM trial_authors t WHERE t.account_id = a.id)
 `
 
 type GetPasswordResetTargetRow struct {
